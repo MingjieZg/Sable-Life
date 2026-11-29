@@ -44,7 +44,7 @@
 
 ### Stability fixes
 
-- With Let it Walk! Redstone Control 1.2.0 and Photomancy 1.0.1 installed, Redstone Receivers placed by the blueprint tool reconnect to the Walker cores placed with them and retain their wireless frequencies. Existing blueprints can restore links when both the Receiver and its target core were saved. If the target was left out, bind the Receiver again after placement.
+- With Photomancy 1.0.1, Let it Walk! Redstone Control 1.2.0 and later can use this compatibility bridge when the Receiver passes the startup binding-data check. Redstone Receivers placed by the blueprint tool reconnect to the Walker cores placed with them and retain their wireless frequencies. Existing blueprints can restore links when both the Receiver and its target core were saved. If the target was left out, bind the Receiver again after placement.
 - Let it Walk! 1.0.0 Connector and Create-powered Walkers share the existing leg damage routing, hit deduplication, and hull-death cleanup. Version 0.1.5 is still supported.
 - Fixed deactivation for multipart creatures with Force Chunk Loading enabled. Both the core screen and the Creative Release Tool now clear the creature's loading tickets while preserving tickets owned by other creatures.
 - The Survival Heart Core tank can be emptied once the confirmation check mark is visible. A change to the tank contents requires a fresh confirmation.

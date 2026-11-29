@@ -10,8 +10,10 @@ import dev.rew1nd.sableschematicapi.api.blueprint.SableBlueprintEvent;
 import dev.rew1nd.sableschematicapi.api.blueprint.SableBlueprintEventRegistry;
 import dev.rew1nd.sableschematicapi.api.blueprint.SableBlueprintMapperRegistry;
 import dev.sablelife.SableLife;
+import dev.sablelife.compat.ModVersion;
 import dev.sablelife.compat.OptionalMod;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -20,6 +22,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.jetbrains.annotations.Nullable;
 
@@ -61,7 +65,7 @@ final class WalkerRemoteBlueprintCompat implements SableBlueprintBlockMapper {
         if (remote.isEmpty()) return;
         String walker = OptionalMod.version(WALKER);
         String photo = OptionalMod.version("sable_schematic_api");
-        if (!remote.equals("1.2.0") || !photo.equals("1.0.1")
+        if (!ModVersion.atLeast(remote, "1.2.0") || !photo.equals("1.0.1")
                 || !Set.of("0.1.5", "1.0.0").contains(walker)) {
             LOGGER.info("Sable Life skipped unverified Walker Remote blueprint combination (Remote {}, Walker {}, Photomancy {})",
                     remote, walker, photo);
@@ -89,6 +93,7 @@ final class WalkerRemoteBlueprintCompat implements SableBlueprintBlockMapper {
                         .ifPresent(blocks::add);
             }
             if (blocks.isEmpty()) return;
+            verifyReceiverNbt(receiverType, receiver.defaultBlockState());
             var mapper = new WalkerRemoteBlueprintCompat(WalkerAccess.open(walker), blocks);
             var legacy = new LegacyCoreMapper(mapper);
             for (var block : blocks) {
@@ -102,6 +107,27 @@ final class WalkerRemoteBlueprintCompat implements SableBlueprintBlockMapper {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             LOGGER.warn("Sable Life skipped Walker Remote blueprint compatibility", failure);
         }
+    }
+
+    private static void verifyReceiverNbt(BlockEntityType<?> type, BlockState state) {
+        var receiver = type.create(BlockPos.ZERO, state);
+        if (receiver == null || receiver.getType() != type || receiver.getLevel() != null)
+            throw new IllegalStateException("Incompatible Walker Remote receiver type");
+        var registries = RegistryAccess.EMPTY;
+        var unbound = receiver.saveWithoutMetadata(registries);
+        if (unbound.contains(LINK))
+            throw new IllegalStateException("Incompatible Walker Remote receiver linkedWalker NBT");
+        for (UUID id : List.of(UUID.randomUUID(), PENDING)) {
+            var bound = unbound.copy();
+            bound.putUUID(LINK, id);
+            receiver.loadWithComponents(bound, registries);
+            var saved = receiver.saveWithoutMetadata(registries);
+            if (!saved.hasUUID(LINK) || !id.equals(saved.getUUID(LINK)))
+                throw new IllegalStateException("Incompatible Walker Remote receiver linkedWalker NBT");
+        }
+        receiver.loadWithComponents(unbound, registries);
+        if (receiver.saveWithoutMetadata(registries).contains(LINK))
+            throw new IllegalStateException("Incompatible Walker Remote receiver linkedWalker NBT");
     }
 
     @Override
@@ -270,14 +296,10 @@ final class WalkerRemoteBlueprintCompat implements SableBlueprintBlockMapper {
                                 Method locatedLevel, Method locatedPos) {
         static WalkerAccess open(String version) throws ReflectiveOperationException {
             var loader = WalkerRemoteBlueprintCompat.class.getClassLoader();
-            var receiver = Class.forName("com.glaiden.letitwalkremote.receiver.WalkerReceiverBlockEntity", false, loader);
-            var link = receiver.getDeclaredField(LINK);
             var core = Class.forName("dev.letitwalk.content.WalkerCoreBlockEntity", false, loader);
             var tracker = Class.forName("dev.letitwalk.walker.WalkerTracker", false, loader);
             var location = Class.forName("dev.letitwalk.walker.WalkerTracker$Located", false, loader);
-            if (!BlockEntity.class.isAssignableFrom(receiver) || !BlockEntity.class.isAssignableFrom(core)
-                    || link.getType() != UUID.class || Modifier.isStatic(link.getModifiers()))
-                throw new NoSuchFieldException("Walker Remote receiver binding");
+            if (!BlockEntity.class.isAssignableFrom(core)) throw new NoSuchMethodException("Walker core block entity");
             var resolver = version.equals("1.0.0") ? method(core, "of", core, true, BlockEntity.class) : null;
             return new WalkerAccess(core, resolver, method(core, "walkerId", UUID.class, false),
                     method(tracker, "find", location, true, UUID.class),
