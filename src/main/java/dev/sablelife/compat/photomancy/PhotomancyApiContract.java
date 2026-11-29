@@ -41,6 +41,21 @@ public final class PhotomancyApiContract {
         }
     }
 
+    static Result inspectOptionalBridge(Function<String,byte[]> consumers, Function<String,byte[]> provider, String... names) {
+        try {
+            var api = new HashMap<String,ClassNode>();
+            for (String name : names) {
+                var node = read(consumers, name.replace('.', '/'));
+                if (node == null) return new Result(false, "Missing bridge bytecode: " + name);
+                String failure = inspectConsumer(node, provider, api);
+                if (failure != null) return new Result(false, failure);
+            }
+            return new Result(true, "Optional blueprint API is present");
+        } catch (RuntimeException failure) {
+            return new Result(false, "Cannot inspect optional blueprint API: " + failure.getClass().getSimpleName());
+        }
+    }
+
     private static String inspectConsumer(ClassNode consumer,Function<String,byte[]> provider,Map<String,ClassNode> cache) {
         var members=new LinkedHashSet<Member>();var types=new LinkedHashSet<String>();
         for(String itf:consumer.interfaces)if(itf.startsWith(API)) {
