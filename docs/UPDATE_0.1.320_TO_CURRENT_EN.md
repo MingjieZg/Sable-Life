@@ -44,6 +44,7 @@
 
 ### Stability fixes
 
+- Let it Walk! 1.0.0 Connector and Create-powered Walkers share the existing leg damage routing, hit deduplication, and hull-death cleanup. Version 0.1.5 is still supported.
 - Fixed deactivation for multipart creatures with Force Chunk Loading enabled. Both the core screen and the Creative Release Tool now clear the creature's loading tickets while preserving tickets owned by other creatures.
 - The Survival Heart Core tank can be emptied once the confirmation check mark is visible. A change to the tank contents requires a fresh confirmation.
 - Circular and square arenas check the configured blueprint spawn point, including offsets. Rotated blueprints still align to that point when using Bottom Center.

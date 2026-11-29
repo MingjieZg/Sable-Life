@@ -21,6 +21,7 @@ import org.jetbrains.annotations.Nullable;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.*;
 
 /** Optional adapter that validates the Walker attachment fields before traversing them. */
@@ -35,7 +36,8 @@ public final class WalkerLegDamage {
     private record Snapshot(long tick, Map<UUID, Leg> legs) {}
 
     private record Access(Class<?> walker, Class<?> hinge, Field tracked, Field legs, Field built,
-                          Field segments, Field joints, Field parent, Field child, Field anchor, Method hingeChild) {
+                          Field segments, Field joints, Field parent, Field child, Field anchor,
+                          Method hingeChild, @Nullable Method walkerOf) {
         static Access open() throws ReflectiveOperationException {
             var walker = Class.forName("dev.letitwalk.content.WalkerCoreBlockEntity", false, WalkerLegDamage.class.getClassLoader());
             var hinge = Class.forName("dev.letitwalk.content.LegJointBlockEntity", false, walker.getClassLoader());
@@ -45,10 +47,10 @@ public final class WalkerLegDamage {
             var joint = Class.forName("dev.letitwalk.walker.BuiltLeg$Joint", false, walker.getClassLoader());
             var tracked = tracker.getDeclaredField("CORES");
             var hingeChild = hinge.getMethod("child");
-            if (tracked.getType() != Map.class || !java.lang.reflect.Modifier.isStatic(tracked.getModifiers())
+            if (tracked.getType() != Map.class || !Modifier.isStatic(tracked.getModifiers())
                     || !tracked.trySetAccessible() || hingeChild.getReturnType() != UUID.class
-                    || java.lang.reflect.Modifier.isStatic(hingeChild.getModifiers())
-                    || java.lang.reflect.Modifier.isStatic(built.getModifiers())
+                    || Modifier.isStatic(hingeChild.getModifiers())
+                    || Modifier.isStatic(built.getModifiers())
                     || !built.getType().getName().equals("dev.letitwalk.walker.BuiltLeg")
                     || !BlockEntity.class.isAssignableFrom(walker) || !BlockEntity.class.isAssignableFrom(hinge)) {
                 throw new NoSuchFieldException("Let it Walk tracker or hinge");
@@ -56,12 +58,32 @@ public final class WalkerLegDamage {
             return new Access(walker, hinge, tracked, field(walker, "legs", List.class), built,
                     field(built.getType(), "segments", List.class), field(built.getType(), "joints", List.class),
                     field(joint, "parent", UUID.class), field(joint, "child", UUID.class),
-                    field(joint, "parentPlot", Vec3.class), hingeChild);
+                    field(joint, "parentPlot", Vec3.class), hingeChild, walkerResolver(walker));
+        }
+
+        private static @Nullable Method walkerResolver(Class<?> walker) {
+            try {
+                var resolver = walker.getMethod("of", BlockEntity.class);
+                return Modifier.isStatic(resolver.getModifiers()) && resolver.getReturnType() == walker
+                        && resolver.canAccess(null) ? resolver : null;
+            } catch (NoSuchMethodException missing) {
+                return null;
+            }
+        }
+
+        @Nullable BlockEntity resolveWalker(@Nullable BlockEntity host) throws ReflectiveOperationException {
+            if (host == null || host.isRemoved()) return null;
+            if (walker.isInstance(host)) return host;
+            if (walkerOf == null) return null;
+            // Let it Walk 1.0 exposes the Create-powered core through a delegate at the same block.
+            var resolved = (BlockEntity) walkerOf.invoke(null, host);
+            return resolved != null && !resolved.isRemoved() && resolved.getLevel() == host.getLevel()
+                    && resolved.getBlockPos().equals(host.getBlockPos()) ? resolved : null;
         }
 
         private static Field field(Class<?> owner, String name, Class<?> type) throws NoSuchFieldException {
             var field = owner.getField(name);
-            if (field.getType() != type || java.lang.reflect.Modifier.isStatic(field.getModifiers()))
+            if (field.getType() != type || Modifier.isStatic(field.getModifiers()))
                 throw new NoSuchFieldException(owner.getName() + "." + name);
             return field;
         }
@@ -160,8 +182,8 @@ public final class WalkerLegDamage {
             if (!(entry.getKey() instanceof UUID hull) || !(entry.getValue() instanceof BlockPos pos)) continue;
             var body = container.getSubLevel(hull);
             if (body == null || body.isRemoved() || Sable.HELPER.getContaining(level, pos) != body) continue;
-            var walker = loadedBlockEntity(level, pos);
-            if (!api.walker.isInstance(walker)) continue;
+            var walker = api.resolveWalker(loadedBlockEntity(level, pos));
+            if (walker == null) continue;
             for (var leg : (List<?>) api.legs.get(walker)) {
                 var built = api.built.get(leg);
                 if (built == null) continue;
@@ -221,10 +243,10 @@ public final class WalkerLegDamage {
         if (candidate == null) return null;
         var runtime = candidate.runtime.get();
         if (runtime == null) return null;
-        var walker = loadedBlockEntity(level, candidate.walker);
         var hull = Sable.HELPER.getContaining(level, candidate.walker);
-        if (!api.walker.isInstance(walker) || hull == null || hull.isRemoved()
-                || !candidate.hull.equals(hull.getUniqueId()) || !((List<?>) api.legs.get(walker)).contains(runtime)) return null;
+        if (hull == null || hull.isRemoved() || !candidate.hull.equals(hull.getUniqueId())) return null;
+        var walker = api.resolveWalker(loadedBlockEntity(level, candidate.walker));
+        if (walker == null || !((List<?>) api.legs.get(walker)).contains(runtime)) return null;
         var container = SubLevelContainer.getContainer(level);
         if (container == null) return null;
         if (checkJoints) for (var joint : candidate.joints) {
