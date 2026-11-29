@@ -26,6 +26,9 @@ public final class NumericWheelSteps {
         if(type.equals("entity_hitbox")&&Set.of("hitboxWidth","hitboxHeight","hitboxDepth","hitboxOffsetX","hitboxOffsetY","hitboxOffsetZ").contains(key))return 1;
         if(type.equals("health_bar")&&key.equals("healthBarNameSize"))return .05;
         if(type.equals("health_bar")&&key.equals("healthBarNameGap"))return .01;
+        if(key.equals("trailLineWidth"))return .01;
+        if (key.equals("trailOpacity") || key.equals("trailOffsetX") || key.equals("trailOffsetY")
+                || key.equals("trailOffsetZ")) return .05;
         if(key.equals("impactCount")||key.equals("impactSpreadRadius"))return 1;
         if(Set.of("summonTurnSpeed","summonYaw","summonPitch","summonFormationRoll","summonFormationYaw","summonFan").contains(key))return 5;
         if(Set.of("summonCount","summonRadius","summonSpacing").contains(key))return 1;

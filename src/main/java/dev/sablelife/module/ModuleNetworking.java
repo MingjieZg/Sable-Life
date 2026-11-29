@@ -181,6 +181,8 @@ public final class ModuleNetworking {
         registrar.playToClient(FreezeStatePacket.TYPE,FreezeStatePacket.CODEC,(p,ctx)->dev.sablelife.client.FreezeClient.receive(p));
         registrar.playToClient(TerrainDebrisPacket.TYPE,TerrainDebrisPacket.CODEC,(p,ctx)->dev.sablelife.client.TerrainDebrisClient.receive(p));
         registrar.playToClient(DistortionTrailPacket.TYPE,DistortionTrailPacket.CODEC,(p,ctx)->dev.sablelife.client.DistortionTrailClient.receive(p));
+        registrar.optional().playToClient(WingtipTrailPacket.TYPE, WingtipTrailPacket.CODEC,
+                (packet, context) -> dev.sablelife.client.WingtipTrailClient.receive(packet));
         registrar.playToClient(VisualFilterPacket.TYPE,VisualFilterPacket.CODEC,(p,ctx)->dev.sablelife.client.ShockwaveClient.receive(p));
         registrar.playToClient(ShockwaveZoomPacket.TYPE,ShockwaveZoomPacket.CODEC,(p,ctx)->dev.sablelife.client.ShockwaveClient.receive(p));
         registrar.playToClient(PatternVisual.TYPE,PatternVisual.CODEC,(p,ctx)->dev.sablelife.client.PatternVisualClient.receive(p));

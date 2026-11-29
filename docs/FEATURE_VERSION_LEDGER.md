@@ -250,3 +250,5 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 139. 待发布。场地边界可设为方形，以标记点为中心并沿世界 X、Z 轴对齐。越界判定、阶段继承、召唤和预览按选定形状运行。原有场地沿用圆形，玩家警告范围独立设置。 / Arena boundary can use a square aligned with the world's X and Z axes around the marked center. Boundary checks, inherited stages, summons, and preview use the selected shape. Existing arenas retain Circle and the player warning range remains separate. Unreleased.
 
 140. 待发布。管理员可短时采样核心的服务端耗时和模块执行频率，按排行找出热点，并查询真实世界中的峰值位置、现位或卸载前的最后记录。 / Operators can briefly profile core tick times and module activity, rank cores, and look up peak, current, and last recorded world positions. Unreleased.
+
+141. 待发布。「扭曲拖尾」新增「翼尖尾迹」。每个标记翼尖可在移动时留下白色细线，尾迹留在生成位置并逐渐淡去。可调节部件局部 X、Y、Z 偏移、线宽、不透明度和寿命，已有模块沿用折射带。手册修订 268。 / Distortion trail gains a Wingtip trail style. Each moving marked wingtip can leave a thin white line that stays in place and fades. Local X, Y, and Z offsets, line width, opacity, and lifetime are adjustable. Existing modules keep Refraction ribbon. Unreleased, manual revision 268.

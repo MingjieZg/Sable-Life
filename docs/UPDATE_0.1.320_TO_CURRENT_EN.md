@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Wingtip trail
+
+- Distortion trail has a Wingtip trail style. Refraction ribbon remains the default, and existing modules keep their original effect.
+- Use a separate module and face mark for each wingtip. Preview shows the emission point. Set each offset from −64 to 64 blocks along the marked part’s local X, Y, or Z axis. Each defaults to zero. Motion above the threshold leaves a thin white line. Existing sections stay in place and fade. Adjust line width, opacity, lifetime, and viewing range. Entry 141, manual revision 268.
+
 ### Core performance diagnostics
 
 - Operators and the server console can run `/sablelife profile start [seconds]` to sample briefly, for 15 seconds by default or any duration from 1 to 60 seconds. Use `/sablelife profile report cost` for core tick times or `/sablelife profile report activity` for recorded operation rates. `/sablelife profile stop` ends the sample early.
