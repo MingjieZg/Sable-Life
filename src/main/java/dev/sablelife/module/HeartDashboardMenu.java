@@ -193,7 +193,9 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
                 return revision == heart.modules().revision() && ModuleRedstone.validIndex(module, value, false)
                         && MarkingSessions.showOutputFace(server, heart, module, (int) value);
             }
-            if (ModuleLinearMovement.worldDestination(module)) {
+            if (TargetNavigation.worldPoint(module)) {
+                if (!MarkingSessions.canPreviewNavigationPoint(heart, module)) return false;
+            } else if (ModuleLinearMovement.worldDestination(module)) {
                 if (!HeartModules.status(module, heart).equals("valid")) return false;
             } else if (module.type().equals("damage_accumulation")) {
                 if (!module.listensToPart() || !List.of("valid", "disabled").contains(HeartModules.status(module, heart))) return false;
@@ -305,6 +307,9 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
                 if (key.equals(ModuleRedstone.OUTPUT_FACE)) {
                     return ModuleRedstone.validIndex(module, value, true)
                             && MarkingSessions.startOutputFace(player, heart, module, (int) value);
+                }
+                if (key.equals(MarkingSessions.NAVIGATION_POINT)) {
+                    return value == 0 && text.isEmpty() && MarkingSessions.startNavigationPoint(player, heart, module);
                 }
                 boolean watchedPart = key.equals(ModuleNetworking.Action.WATCHED_PART);
                 return (key.isEmpty() || watchedPart) && module != null && module.known()

@@ -54,6 +54,10 @@ final class InspectionGeometry {
             if (!module.invalidated() && first != null && ModulePartBreak.validSelection(module, marks)
                     && (!module.area() || second(heart, first, marks) != null)) markBox(out, heart, first, marks, false);
             watchedPart(out, heart, module);
+        } else if (TargetNavigation.worldPoint(module)) {
+            if (TargetNavigation.hasWorldPoint(heart, module))
+                out.add(make(CROSS, null, null, true, module.arenaCenter(), uniformly(.55), IDENTITY));
+            if (first != null && !module.invalidated()) marked(out, heart, module, first, marks);
         } else if (ModuleLinearMovement.worldDestination(module)) {
             if (ModuleLinearMovement.hasWorldDestination(heart, module))
                 out.add(make(CROSS, null, null, true, module.arenaCenter(), uniformly(.55), IDENTITY));
@@ -136,8 +140,10 @@ final class InspectionGeometry {
                 var front = TargetNavigation.front(module);
                 for (var direction : List.of(front, front.getClockWise(), front.getCounterClockWise(), front.getOpposite(), Direction.UP, Direction.DOWN))
                     arrow(out, mark, Vec3.ZERO, Vec3.atLowerCornerOf(direction.getNormal()), direction == front ? 3 : 2.4);
-                sphere(out, mark, Vec3.ZERO, module.value("radius"));
-                sphere(out, mark, Vec3.ZERO, module.value("innerRadius"));
+                if (!TargetNavigation.worldPoint(module)) {
+                    sphere(out, mark, Vec3.ZERO, module.value("radius"));
+                    sphere(out, mark, Vec3.ZERO, module.value("innerRadius"));
+                }
             }
             case "gyroscope" -> {
                 var down = UP.scale(-1);

@@ -58,7 +58,8 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
         }
         if(page==0&&!survival()){var heal=button(Component.empty(),150,177,170,()->edit("killHeal",menu.snapshot().getBoolean("killHeal")?0:1,""));LifeUiStyle.reverse(heal,heal::onPress);heal.setTooltip(Tooltip.create(tr("killHeal_help")));toggles.put("killHeal",heal);experienceMode=button(Component.empty(),100,105,44,this::switchExperience);experienceMode.setTooltip(Tooltip.create(tr("xp_units_help")));}
         if(page==1) {
-            targetPriority=button(Component.empty(),150,31,170,()->edit("targetPriority",Math.floorMod(menu.snapshot().getInt("targetPriority")+1,4),""));LifeUiStyle.reverse(targetPriority,()->edit("targetPriority",Math.floorMod(menu.snapshot().getInt("targetPriority")-1,4),""));targetPriority.setTooltip(Tooltip.create(tr("target_priority_help")));
+            targetPriority=button(Component.empty(),150,31,170,()->minecraft.setScreen(new TargetPriorityScreen(this,(key,value)->edit(key,value,""))));
+            targetPriority.setTooltip(Tooltip.create(tr("target_priority_help")));
             String[] options=survival()?new String[]{"explosion","bossbar"}:new String[]{"breaking","miningDrops","explosion","survivalInteraction","bossbar","lifeAttacks","forceChunkLoading"};
             for(int i=0;i<options.length;i++) { String key=options[i];var b=button(Component.empty(),150,49+i*16+(survival()?i*2:0),170,()->toggleSetting(key,1));b.setHeight(15);LifeUiStyle.reverse(b,()->toggleSetting(key,-1));toggles.put(key,b);
                 if(key.equals("bossbar")){
@@ -126,7 +127,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
     private void sync() {
         var data=menu.snapshot();boolean ready=data.getBoolean("Ready"),live=ready&&data.getBoolean("LiveControls");
         relations.active=ready;
-        if(targetPriority!=null){targetPriority.active=live;targetPriority.setMessage(tr("target_priority_"+Math.clamp(data.getInt("targetPriority"),0,3)));}
+        if(targetPriority!=null){targetPriority.active=live;targetPriority.setMessage(TargetPriorityScreen.summary(data).copy().append("  ›"));}
         if(bossColor!=null){bossColor.active=live;var color=net.minecraft.world.BossEvent.BossBarColor.values()[Math.clamp(data.getInt("bossbarColor"),0,6)];bossColor.setMessage(tr("bossbar_color_"+color.name().toLowerCase(Locale.ROOT)));}
         if(release!=null)release.active=ready&&data.getBoolean("ReleaseAllowed");
         if(preview!=null)preview.active=live;

@@ -9,6 +9,7 @@ import dev.sablelife.module.ModuleAnchor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
 import java.util.HashSet;
@@ -220,12 +221,14 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
         context.deferAfterBlockEntities(() -> {
             for (var entry : modules) {
                 var tag = (CompoundTag) entry;
-                if (!tag.contains(ARENA) || !tag.hasUUID("Id")) continue;
+                if (!tag.contains(ARENA, Tag.TAG_COMPOUND) || !tag.hasUUID("Id")) continue;
                 var module = heart.modules().find(tag.getUUID("Id"));
                 if (module == null || !module.supportsFixedPoint() || module.type().equals("arena")) continue;
                 var offset = tag.getCompound(ARENA);
+                if (module.type().equals("navigation") && (!offset.contains("X", Tag.TAG_ANY_NUMERIC)
+                        || !offset.contains("Y", Tag.TAG_ANY_NUMERIC) || !offset.contains("Z", Tag.TAG_ANY_NUMERIC))) continue;
                 var local = context.storagePos().getCenter().add(offset.getDouble("X"), offset.getDouble("Y"), offset.getDouble("Z"));
-                if (module.type().equals("linear_movement")) {
+                if (module.type().equals("linear_movement") || module.type().equals("navigation")) {
                     // Photomancy finalizes the body's center of mass and pose after the block entity hooks.
                     heart.deferBlueprintWaypoint(module.id(), local);
                 } else {

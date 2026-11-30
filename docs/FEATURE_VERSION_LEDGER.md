@@ -252,3 +252,7 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 140. 待发布。管理员可短时采样核心的服务端耗时和模块执行频率，按排行找出热点，并查询真实世界中的峰值位置、现位或卸载前的最后记录。 / Operators can briefly profile core tick times and module activity, rank cores, and look up peak, current, and last recorded world positions. Unreleased.
 
 141. 待发布。「扭曲拖尾」新增「翼尖尾迹」。每个标记翼尖可在移动时留下白色细线，尾迹留在生成位置并逐渐淡去。可调节部件局部 X、Y、Z 偏移、线宽、不透明度和寿命，已有模块沿用折射带。手册修订 268。 / Distortion trail gains a Wingtip trail style. Each moving marked wingtip can leave a thin white line that stays in place and fades. Local X, Y, and Z offsets, line width, opacity, and lifetime are adjustable. Existing modules keep Refraction ribbon. Unreleased, manual revision 268.
+
+142. 待发布。「目标对准」可用独立于正面的世界标记持续对准指定地点。沿用六方向信号，指挥棒指令结束后恢复该地点，蓝图复制时重映射地点。手册修订 269。 / Target Alignment can aim at a specified world location with a mark separate from its front mark. It uses the six directional signals, returns to the saved location after Command Wand orders, and remaps it on blueprint placement. Unreleased, manual revision 269.
+
+143. 待发布。生命核心设置增加目标优先级面板及默认关闭的「近期伤害优先」。反击期间使用最近 5 秒实际受到的伤害，冷却期间按所选策略索敌。两段时长可独立设置为 1–30 秒，默认各 3 秒。 / Heart Core settings add a priority panel with optional, default-off recent damage ranking. Counterattacks use actual damage the core took over the last five seconds, and cooldown uses the selected strategy. Each duration can be set from 1 to 30 seconds and defaults to 3 seconds. Unreleased.

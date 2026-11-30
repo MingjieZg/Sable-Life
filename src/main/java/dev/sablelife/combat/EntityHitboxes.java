@@ -195,7 +195,7 @@ public final class EntityHitboxes {
             if(direct!=null&&!blast&&ExternalProjectileDamageSource.singleImpact(hit.source)){var data=direct.getPersistentData();var seen=data.getCompound("SableLifeHitCreatures");var id=core.creatureId().toString();if(seen.getBoolean(id))continue;if(seen.getAllKeys().size()>=64)continue;seen.putBoolean(id,true);data.put("SableLifeHitCreatures",seen);}
             float fraction=acceptedFraction(hit);if(fraction<=0)continue;
             var attackerEntity=hit.source.getEntity();
-            float before=core.health().current();boolean applied=core.damageFromHit(hit.part,hit.damage*fraction,attackerEntity!=null?attackerEntity:direct);float actual=Math.max(0,before-core.health().current());
+            float before=core.health().current();boolean applied=core.damageFromHit(hit.part,hit.damage*fraction,attackerEntity!=null?attackerEntity:direct,hit.source,null);float actual=Math.max(0,before-core.health().current());
             if(applied){
                 if(hit.retaliates && actual>0 && core.health().state()==HeartState.ALIVE) rememberAttacker(core,hit.source);
                 if(hit.block!=null)BodyCombat.feedback((ServerLevel)core.getLevel(),hit.block,core,actual,hit.source.getEntity() instanceof net.minecraft.world.entity.player.Player player?player:null,false);
@@ -207,10 +207,11 @@ public final class EntityHitboxes {
         }
     }
     /** Our life-target adapter remains one target, and resolves protection against the closest live receiver. */
-    public boolean lifeHit(HeartBlockEntity core,DamageSource source,float raw){
+    public boolean lifeHit(HeartBlockEntity core,DamageSource source,float raw){return lifeHit(core,source,raw,null);}
+    public boolean lifeHit(HeartBlockEntity core,DamageSource source,float raw,UUID creatureAttacker){
         if(!allowed(core,source))return false;var origin=source.getSourcePosition();var candidates=selected(core);if(candidates.isEmpty())return false;
         var m=origin==null?candidates.getFirst():candidates.stream().min(Comparator.comparingDouble(v->center(core,v).distanceToSqr(origin))).orElseThrow();
-        var a=m.anchors().getFirst();var part=a.position(a.body(core));return core.damageFromHit(part,ModuleArmor.damage(core,part,raw,hitType(source,core.getLevel().getGameTime())),source.getEntity()!=null?source.getEntity():source.getDirectEntity());
+        var a=m.anchors().getFirst();var part=a.position(a.body(core));return core.damageFromHit(part,ModuleArmor.damage(core,part,raw,hitType(source,core.getLevel().getGameTime())),source.getEntity()!=null?source.getEntity():source.getDirectEntity(),source,creatureAttacker);
     }
     public static void endTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event){
         for(var level:event.getServer().getAllLevels())for(var core:dev.sablelife.ownership.LoadedCoreIndex.all(level))core.modules().damageBoxes.flush(core);

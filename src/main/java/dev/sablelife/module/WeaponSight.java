@@ -18,7 +18,7 @@ import java.util.stream.Stream;
 
 /** Keeps the last successful selection between casts. Only live sight can authorize a new cast. */
 public final class WeaponSight {
-    private record Lock(VirtualModule module, SightMemory memory) {}
+    private record Lock(VirtualModule module, SightMemory memory, boolean damageFocus) {}
     private final Map<UUID, Lock> locks = new HashMap<>();
     private int revision = Integer.MIN_VALUE;
 
@@ -131,12 +131,31 @@ public final class WeaponSight {
             return ModuleTargets.aimedResults(level, heart, bounds, eligible, order, result, inherited, multiple);
         refreshRevision(heart);
         var lock = locks.get(module.id());
+        long now = level.getGameTime();
+        if (lock != null && lock.damageFocus() && heart.damagePriorityCooldown(now) != 0) {
+            locks.remove(module.id());
+            lock = null;
+        }
         var authored = lock == null ? heart.modules().find(module.id()) : lock.module();
         if (authored == null || !authored.type().equals(module.type()) || !SightMemory.configurable(authored) || SightMemory.ticks(authored) == 0)
             return ModuleTargets.aimedResults(level, heart, bounds, eligible, order, result, inherited, multiple);
         if (lock != null) {
             var target = ModuleTargets.resolve(level, lock.memory().id(), heart.creatureId());
             if (target != null && refresh(level, heart, module, lock.memory(), target)) {
+                var challengers = ModuleTargets.damageChallengers(level, heart, target.getUUID(), null);
+                if (!challengers.isEmpty()) {
+                    for (var candidate : challengers.stream().filter(eligible)
+                            .filter(entity -> bounds.intersects(entity.getBoundingBox())).sorted(order).toList()) {
+                        T preferred = result.apply(candidate);
+                        if (preferred == null) continue;
+                        var memory = new SightMemory();
+                        memory.see(candidate.getUUID(), rangePoint(level, module, candidate));
+                        locks.put(module.id(), new Lock(authored, memory, true));
+                        return ModuleTargets.aimedResults(level, heart, bounds, eligible, order,
+                                entity -> entity.getUUID().equals(candidate.getUUID()) ? preferred : result.apply(entity),
+                                candidate.getUUID(), multiple);
+                    }
+                }
                 if (lock.memory().obscured()) return Stream.empty();
                 if (bounds.intersects(target.getBoundingBox()) && eligible.test(target)) {
                     T first = result.apply(target);
@@ -152,7 +171,7 @@ public final class WeaponSight {
             if (selected != null && !locks.containsKey(module.id())) {
                 var memory = new SightMemory();
                 memory.see(target.getUUID(), rangePoint(level, module, target));
-                locks.put(module.id(), new Lock(authored, memory));
+                locks.put(module.id(), new Lock(authored, memory, heart.targetDamageScore(target.getUUID(), now) > 0));
             }
             return selected;
         }, null, multiple);

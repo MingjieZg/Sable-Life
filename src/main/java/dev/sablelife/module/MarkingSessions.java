@@ -20,8 +20,10 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.*;
 
 public final class MarkingSessions {
+    public static final String NAVIGATION_POINT = "facingPoint";
     private record Session(HeartBlockEntity heart, UUID module, int revision, long expires, List<ModuleAnchor> points,
-                           boolean watchedPart, boolean remote, int outputFace, ChannelFace channelFace) {}
+                           boolean watchedPart, boolean remote, int outputFace, ChannelFace channelFace,
+                           boolean navigationPoint) {}
     private record ChannelFace(int channel, dev.sablelife.heart.WirelessChannel identity, List<ModuleAnchor> faces) {}
     private static final Map<UUID, Session> sessions = new HashMap<>();
     private record Preview(HeartBlockEntity heart, UUID module, long expires, int outputFace, int revision) {}
@@ -41,7 +43,7 @@ public final class MarkingSessions {
         var target = new ChannelFace(channelIndex,channel,channel.outputFaces());
         if (!sameChannel(heart,target)) return false;
         sessions.put(player.getUUID(), new Session(heart,null,0,player.level().getGameTime()+2400,
-                new ArrayList<>(),false,CoreRemoteItem.isRemoteEditor(server,heart),index,target));
+                new ArrayList<>(),false,CoreRemoteItem.isRemoteEditor(server,heart),index,target,false));
         player.closeContainer();
         PacketDistributor.sendToPlayer(server,new ModuleNetworking.MarkState(true));
         player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_output_face",index+1),true);
@@ -79,9 +81,16 @@ public final class MarkingSessions {
         }
         if(module.type().equals("visual_shockwave"))ModuleShockwave.preview(player,heart,module);
         beginPreview(player, heart, module);
-        if(List.of("visual_shockwave", "part_break", "damage_accumulation").contains(module.type()))previewModule(player,heart,module);
+        if (TargetNavigation.worldPoint(module)
+                || List.of("visual_shockwave", "part_break", "damage_accumulation").contains(module.type()))
+            previewModule(player, heart, module);
         if(module.type().equals("blueprint_spawn"))dev.sablelife.ownership.BlueprintSpawns.preview(player,heart,module,true);
         player.closeContainer();
+    }
+    static boolean canPreviewNavigationPoint(HeartBlockEntity heart, VirtualModule module) {
+        var anchors = module.anchors();
+        return TargetNavigation.hasWorldPoint(heart, module)
+                || !module.invalidated() && !anchors.isEmpty() && anchors.getFirst().status(heart).equals("valid");
     }
     private static void beginPreview(ServerPlayer player, HeartBlockEntity heart, VirtualModule module) {
         beginPreview(player, heart, module, -1);
@@ -104,27 +113,32 @@ public final class MarkingSessions {
     }
     public static boolean start(Player player, HeartBlockEntity heart, VirtualModule module, boolean watchedPart) {
         if (module.type().equals("wireless_redstone") && !watchedPart) return startOutputFace(player, heart, module, 0);
-        return start(player, heart, module, watchedPart, -1);
+        return start(player, heart, module, watchedPart, -1, false);
     }
     public static boolean startOutputFace(Player player, HeartBlockEntity heart, VirtualModule module, int index) {
-        return ModuleRedstone.validIndex(module, index, true) && start(player, heart, module, false, index);
+        return ModuleRedstone.validIndex(module, index, true) && start(player, heart, module, false, index, false);
     }
-    private static boolean start(Player player, HeartBlockEntity heart, VirtualModule module, boolean watchedPart, int outputFace) {
+    static boolean startNavigationPoint(Player player, HeartBlockEntity heart, VirtualModule module) {
+        return module != null && TargetNavigation.worldPoint(module) && start(player, heart, module, false, -1, true);
+    }
+    private static boolean start(Player player, HeartBlockEntity heart, VirtualModule module, boolean watchedPart,
+                                 int outputFace, boolean navigationPoint) {
         if (!ModuleAvailability.enabled(heart,module) || (watchedPart ? !module.listensToPart() : module.coreModule())) return false;
         if (!(player instanceof ServerPlayer server) || !heart.canEdit(player)) return false;
         sessions.put(player.getUUID(), new Session(heart, module.id(), heart.modules().revision(), player.level().getGameTime() + 2400,
-                new ArrayList<>(), watchedPart, CoreRemoteItem.isRemoteEditor(server, heart), outputFace, null));
+                new ArrayList<>(), watchedPart, CoreRemoteItem.isRemoteEditor(server, heart), outputFace, null, navigationPoint));
         player.closeContainer(); PacketDistributor.sendToPlayer(server, new ModuleNetworking.MarkState(true));
         if (module.type().equals("part_break")) {
             previews.remove(player.getUUID());
             previewModule(server, heart, module);
         }
         if (outputFace >= 0) player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_output_face", outputFace + 1), true);
-        else prompt(player,module,watchedPart,false);
+        else prompt(player, module, watchedPart, navigationPoint, false);
         return true;
     }
-    private static void prompt(Player player, VirtualModule module, boolean watchedPart, boolean second) {
-        String key = watchedPart ? "watched_part" : switch (module.type()) {
+    private static void prompt(Player player, VirtualModule module, boolean watchedPart, boolean navigationPoint,
+                               boolean second) {
+        String key = navigationPoint ? "navigation_world_point" : watchedPart ? "watched_part" : switch (module.type()) {
             case "blueprint_spawn" -> dev.sablelife.ownership.BlueprintSpawnPlacement.follows(module) ? "blueprint_follow" : "blueprint_point";
             case "arena" -> "arena_point";
             case "linear_movement" -> ModuleLinearMovement.worldDestination(module) ? "move_world_point" : "point";
@@ -158,6 +172,8 @@ public final class MarkingSessions {
         boolean cleared = true;
         if (session.outputFace >= 0) cleared = module.removeRedstoneFace(session.outputFace);
         else if (session.watchedPart) module.watchedPart(null);
+        else if (session.navigationPoint) module.clearFixedPoint();
+        else if (module.type().equals("navigation")) module.anchors(List.of());
         else if (module.type().equals("linear_movement")) {
             if (ModuleLinearMovement.worldDestination(module)) module.clearFixedPoint();
             else module.anchors(List.of());
@@ -178,7 +194,9 @@ public final class MarkingSessions {
                 && s.heart.canEdit(player) && s.heart.editorInRange(player,64)
                 && (!s.remote || player instanceof ServerPlayer server && CoreRemoteItem.hasAuthorizedSession(server,s.heart))
                 && player.level().getGameTime()<s.expires && sameChannel(s.heart,s.channelFace);
-        return player.level() == s.heart.getLevel() && s.heart.canEdit(player) && ModuleAvailability.enabled(s.heart,s.heart.modules().find(s.module)) && s.heart.modules().find(s.module) != null
+        var module = s.heart.modules().find(s.module);
+        return player.level() == s.heart.getLevel() && s.heart.canEdit(player) && module != null
+                && ModuleAvailability.enabled(s.heart, module) && (!s.navigationPoint || TargetNavigation.worldPoint(module))
                 && (!s.remote || player instanceof ServerPlayer server && CoreRemoteItem.hasAuthorizedSession(server, s.heart))
                 && s.heart.modules().revision() == s.revision && player.level().getGameTime() < s.expires;
     }
@@ -196,7 +214,8 @@ public final class MarkingSessions {
             return;
         }
         var module = session.heart.modules().find(session.module);
-        if (session.channelFace == null && (ModuleLinearMovement.worldDestination(module) || module.type().equals("arena") || module.type().equals("blueprint_spawn")&&!dev.sablelife.ownership.BlueprintSpawnPlacement.follows(module))) {
+        if (session.channelFace == null && (session.navigationPoint || ModuleLinearMovement.worldDestination(module)
+                || module.type().equals("arena") || module.type().equals("blueprint_spawn")&&!dev.sablelife.ownership.BlueprintSpawnPlacement.follows(module))) {
             // Fixed points use a world-space server ray, independently of ordinary limb marking.
             // Sable returns plot block coordinates for body hits; terrain hits remain world blocks.
             Vec3 eye = player.getEyePosition();
@@ -235,20 +254,21 @@ public final class MarkingSessions {
             finishChannelFace(player,session,"mark_saved");
             return true;
         }
-        boolean movementDestination = ModuleLinearMovement.worldDestination(module);
-        if (movementDestination || module.type().equals("arena") || module.type().equals("blueprint_spawn")&&!dev.sablelife.ownership.BlueprintSpawnPlacement.follows(module)) {
+        boolean terrainDestination = session.navigationPoint || ModuleLinearMovement.worldDestination(module);
+        if (terrainDestination || module.type().equals("arena") || module.type().equals("blueprint_spawn")&&!dev.sablelife.ownership.BlueprintSpawnPlacement.follows(module)) {
             if (player.level().getBlockState(pos).isAir()) return false;
             var body = dev.ryanhcode.sable.Sable.HELPER.getContaining(player.level(), pos);
-            if (movementDestination && body != null) {
-                prompt(player, module, false, false);
+            if (terrainDestination && body != null) {
+                prompt(player, module, false, session.navigationPoint, false);
                 return false;
             }
-            Vec3 center = movementDestination ? pos.above().getCenter()
+            Vec3 center = terrainDestination ? pos.above().getCenter()
                     : body == null ? pos.getCenter() : body.logicalPose().transformPosition(pos.getCenter());
-            if (movementDestination && (player.level().isOutsideBuildHeight(pos.above())
+            if (terrainDestination && (player.level().isOutsideBuildHeight(pos.above())
                     || !player.level().getWorldBorder().isWithinBounds(pos.above()))) return false;
             module.arenaCenter(center, player.level().dimension().location().toString());
-            if (movementDestination) player.displayClientMessage(Component.translatable("dashboard.sablelife.move_world_marked",
+            if (terrainDestination) player.displayClientMessage(Component.translatable(session.navigationPoint
+                    ? "dashboard.sablelife.navigation_world_marked" : "dashboard.sablelife.move_world_marked",
                     coordinates(center)), false);
             else player.displayClientMessage(Component.translatable("dashboard.sablelife.arena_marked",
                     String.format(java.util.Locale.ROOT, "%.1f", center.x), String.format(java.util.Locale.ROOT, "%.1f", center.z)), false);
@@ -326,7 +346,8 @@ public final class MarkingSessions {
             var module = p.heart.modules().find(p.module);
             if (player == null || !p.heart.canAccessEditor(player) || player.level() != p.heart.getLevel() || p.heart.isRemoved()
                     || module == null || !ModuleAvailability.enabled(p.heart, module)
-                    || module.invalidated() && !ModuleLinearMovement.worldDestination(module) && !module.type().equals("part_break")
+                    || module.invalidated() && !ModuleLinearMovement.worldDestination(module)
+                    && !TargetNavigation.worldPoint(module) && !module.type().equals("part_break")
                     || p.outputFace >= 0 && p.revision != p.heart.modules().revision()
                     || player.level().getGameTime() >= p.expires
                     || SableBodyProbe.toWorld(player.level(), player.getEyePosition()).distanceToSqr(SableBodyProbe.toWorld(player.level(), p.heart.getBlockPos().getCenter())) > 4096) {
@@ -348,7 +369,7 @@ public final class MarkingSessions {
                     player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_output_face",session.outputFace+1),true);
                     continue;
                 }
-                prompt(player,module,session.watchedPart,!session.points.isEmpty());
+                prompt(player, module, session.watchedPart, session.navigationPoint, !session.points.isEmpty());
                 if (module.type().equals("part_break")) previewPartBreak(player, session.heart, module, session.points);
                 else preview(player, session.heart, session.points);
                 if(module.type().equals("visual_shockwave")&&session.points.isEmpty())previewModule(player,session.heart,module);
@@ -596,7 +617,19 @@ public final class MarkingSessions {
                 particle(player.serverLevel(),player,center.add(switch(plane){case 0->new Vec3(a,b,0);case 1->new Vec3(a,0,b);default->new Vec3(0,a,b);}));
             }return;
         }
-        if (module.anchors().isEmpty() || !module.anchors().getFirst().status(heart).equals("valid")) return;
+        boolean worldPoint = TargetNavigation.worldPoint(module);
+        boolean destinationMarked = worldPoint && TargetNavigation.hasWorldPoint(heart, module);
+        if (destinationMarked) {
+            Vec3 point = module.arenaCenter();
+            MarkOutline.send(player, MarkOutline.Kind.DETAIL, 0x4DE6FF, List.of(
+                    point.add(-.5, 0, 0), point.add(.5, 0, 0), point.add(0, -.5, 0), point.add(0, .5, 0),
+                    point.add(0, 0, -.5), point.add(0, 0, .5)));
+        }
+        if (worldPoint && module.invalidated() || module.anchors().isEmpty()
+                || !module.anchors().getFirst().status(heart).equals("valid")) {
+            if (destinationMarked) player.displayClientMessage(Component.translatable("dashboard.sablelife.navigation_world_preview_help"), true);
+            return;
+        }
         var level = (ServerLevel) player.level();
         if (module.type().equals("melee")) {
             var geometry=MeleeGeometry.frame(heart,module);
@@ -645,9 +678,12 @@ public final class MarkingSessions {
                 }
                 MarkOutline.send(player, kinds[d], colors[d], edges);
             }
-            previewSphere(level, player, center, module.value("radius"));
-            previewSphere(level, player, center, module.value("innerRadius"));
-            player.displayClientMessage(Component.translatable("dashboard.sablelife.navigation_preview_help"), true);
+            if (!worldPoint) {
+                previewSphere(level, player, center, module.value("radius"));
+                previewSphere(level, player, center, module.value("innerRadius"));
+            }
+            player.displayClientMessage(Component.translatable(worldPoint ? "dashboard.sablelife.navigation_world_preview_help"
+                    : "dashboard.sablelife.navigation_preview_help"), true);
         } else if (module.type().equals("sensor")) {
             var center = ModuleCombat.origin(heart, module, false); double radius = module.value("radius");
             if (module.value("shape") == 0) {

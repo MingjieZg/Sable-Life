@@ -78,7 +78,31 @@ public final class ModuleTargets {
             default -> 0;
         };
     }
-    public static Comparator<LivingEntity> comparator(HeartBlockEntity owner,java.util.function.ToDoubleFunction<LivingEntity> distance){return Comparator.<LivingEntity>comparingInt(e->rank(owner,e)).thenComparingDouble(distance);}
+    public static Comparator<LivingEntity> comparator(HeartBlockEntity owner, java.util.function.ToDoubleFunction<LivingEntity> distance) {
+        var base = Comparator.<LivingEntity>comparingInt(entity -> rank(owner, entity)).thenComparingDouble(distance);
+        if (owner == null || !owner.relations().targetDamagePriority() || owner.getLevel() == null) return base;
+        long now = owner.getLevel().getGameTime();
+        if (!owner.damagePriorityActive(now)) return base;
+        return Comparator.<LivingEntity>comparingDouble(entity -> owner.targetDamageScore(entity.getUUID(), now))
+                .reversed().thenComparing(base);
+    }
+
+    /** A valid lock only considers actual recent attackers, without another spatial query. */
+    static List<LivingEntity> damageChallengers(ServerLevel level, HeartBlockEntity heart, UUID current, VirtualModule module) {
+        long now = level.getGameTime();
+        if (!heart.damagePriorityActive(now)) return List.of();
+        double currentDamage = heart.targetDamageScore(current, now);
+        double threshold = currentDamage + Math.max(1, currentDamage * .2);
+        List<LivingEntity> challengers = null;
+        for (var id : heart.recentAttackers(now)) {
+            if (id.equals(current) || heart.targetDamageScore(id, now) < threshold) continue;
+            var target = module == null ? resolve(level, id, heart.creatureId()) : resolveForModule(level, id, heart, module);
+            if (target == null || !target.isAlive() || target.isRemoved()) continue;
+            if (challengers == null) challengers = new ArrayList<>();
+            challengers.add(target);
+        }
+        return challengers == null ? List.of() : challengers;
+    }
     public static void refresh(LivingEntity target) { if(target instanceof LifeTarget life) life.refresh(); }
     public static boolean visible(ServerLevel level,UUID owner,Vec3 start,LivingEntity target) {
         refresh(target);
@@ -284,7 +308,7 @@ public final class ModuleTargets {
         @Override public boolean isAlive() { return heart!=null && !heart.isRemoved() && heart.health().state()==HeartState.ALIVE; }
         @Override public float getHealth() { return heart==null ? super.getHealth() : heart.health().current(); }
         @Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source,float amount) {
-            boolean alive=isAlive();boolean hit=alive&&heart.acceptsLifeAttack(attacker)&&(dev.sablelife.combat.EntityHitboxes.mode(heart)?heart.modules().damageBoxes.lifeHit(heart,source,amount):heart.damageAt(heart.getBlockPos(),amount,null,dev.sablelife.combat.EntityHitboxes.hitType(source,level().getGameTime())));
+            boolean alive=isAlive();boolean hit=alive&&heart.acceptsLifeAttack(attacker)&&(dev.sablelife.combat.EntityHitboxes.mode(heart)?heart.modules().damageBoxes.lifeHit(heart,source,amount,attacker):heart.damageAt(heart.getBlockPos(),amount,null,dev.sablelife.combat.EntityHitboxes.hitType(source,level().getGameTime()),source,attacker));
             if(hit&&!isAlive()&&level() instanceof ServerLevel server)dev.sablelife.attack.CombatEventHooks.emit(server,source,0,2,heart.creatureId());return hit;
         }
     }

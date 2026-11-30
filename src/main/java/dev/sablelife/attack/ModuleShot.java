@@ -302,7 +302,7 @@ public final class ModuleShot extends Entity implements ItemSupplier {
                 }
             } else if (block.getType() == HitResult.Type.BLOCK) {
                 var heart = dev.sablelife.combat.BodyCombat.findDamageHeart(world, block.getBlockPos());
-                if (heart != null && heart.acceptsLifeAttack(owner)){float before=heart.health().current();if(heart.damageAt(block.getBlockPos(), damage, null, true)){AttackHitCredit.record(this,Math.max(0,before-heart.health().current()));CombatEventHooks.killed(this,heart);}}
+                if (heart != null && heart.acceptsLifeAttack(owner)){float before=heart.health().current();if(heart.damageAtFromCreature(block.getBlockPos(), damage, owner, dev.sablelife.module.ArmorRules.HitType.PROJECTILE)){AttackHitCredit.record(this,Math.max(0,before-heart.health().current()));CombatEventHooks.killed(this,heart);}}
                 stop = stop.add(net.minecraft.world.phys.Vec3.atLowerCornerOf(block.getDirection().getNormal()).scale(.03));
             }
             if (tracer != null) tracer.send(world, getId(), start, stop);

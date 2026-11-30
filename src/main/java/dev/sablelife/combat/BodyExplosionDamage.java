@@ -43,7 +43,7 @@ public final class BodyExplosionDamage {
   var seen=SEEN.computeIfAbsent(explosion,e->new HashSet<>());
   for(var entry:BodySphereQuery.candidates(level,new AABB(center,center).inflate(range)).entrySet()){
    var core=entry.getKey();
-   if(core.isControlCore()||EntityHitboxes.blocksStructure(core)||core.health().state()!=HeartState.ALIVE||seen.contains(core.creatureId()))continue;var hit=nearestVisible(level,core,center,range,entry.getValue());if(hit==null)continue;seen.add(core.creatureId());float amount=(float)damageAtDistance.applyAsDouble(hit.distance);if(Float.isFinite(amount)&&amount>0){if(EntityHitboxes.hybrid(core))core.modules().damageBoxes.bodyExplosion(core,source,hit.block,Math.min(amount,HeartHealth.MAX_CONFIGURED_HEALTH));else core.damageAt(hit.block,Math.min(amount,HeartHealth.MAX_CONFIGURED_HEALTH),source.getEntity()!=null?source.getEntity():source.getDirectEntity());}
+   if(core.isControlCore()||EntityHitboxes.blocksStructure(core)||core.health().state()!=HeartState.ALIVE||seen.contains(core.creatureId()))continue;var hit=nearestVisible(level,core,center,range,entry.getValue());if(hit==null)continue;seen.add(core.creatureId());float amount=(float)damageAtDistance.applyAsDouble(hit.distance);if(Float.isFinite(amount)&&amount>0){if(EntityHitboxes.hybrid(core))core.modules().damageBoxes.bodyExplosion(core,source,hit.block,Math.min(amount,HeartHealth.MAX_CONFIGURED_HEALTH));else core.damageAt(hit.block,Math.min(amount,HeartHealth.MAX_CONFIGURED_HEALTH),source.getEntity()!=null?source.getEntity():source.getDirectEntity(),dev.sablelife.module.ArmorRules.HitType.OTHER,source,null);}
   }
  }
  private static Hit nearestVisible(ServerLevel level,HeartBlockEntity core,Vec3 center,double range,Set<SubLevel> legs){

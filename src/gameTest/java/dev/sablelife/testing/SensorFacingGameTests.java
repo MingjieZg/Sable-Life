@@ -23,6 +23,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @GameTestHolder("sablelife_sensor_facing_tests")
@@ -643,6 +644,136 @@ public final class SensorFacingGameTests {
         } finally {
             cow.discard();
             command.clear();
+        }
+    }
+
+    @GameTest(template = "combat", batch = "alignment_world_point")
+    public static void FixedWorldPointUsesMarkedAxesAndLoadedLineOfSight(GameTestHelper h) {
+        var level = h.getLevel();
+        var heart = fixture(h, SableLife.HEART.get());
+        var module = alignment(heart, 0);
+        h.assertTrue(module.edit("facingSource", 2, ""), "World-point source was rejected");
+        h.assertTrue(new VirtualModule("navigation").value("lineOfSight") == 0, "Alignment no longer defaults to LOS On");
+        module.edit("lineOfSight", 0, "");
+        module.edit("priorityOnly", 1, "");
+        module.edit("radius", 1, "");
+        enableAlignmentChannels(heart, module);
+        var anchor = module.anchors().getFirst();
+        var center = anchor.world(heart, false);
+        var point = center.add(8, 4, -4);
+        var dimension = level.dimension().location().toString();
+        h.assertTrue(HeartModules.status(module, heart).equals("unmarked"), "Missing point was marked ready");
+        module.arenaCenter(point, dimension);
+        var wall = BlockPos.containing(center.lerp(point, .5));
+        var oldWall = level.getBlockState(wall);
+        var cow = namedCow(h, "Wand target", center.add(-3, -2, 4));
+        var command = heart.modules().commandTarget();
+        var events = heart.modules().events();
+        var navigation = events.navigation();
+        try {
+            heart.tryActivate(TestActors.creative(level));
+            events.tick(heart);
+            assertAlignmentChannels(h, heart, module, Set.of(0, 2, 4));
+
+            command.entity(cow, level.getGameTime() + 20, CommandTarget.TARGET_ALIGNMENT);
+            events.tick(heart);
+            h.assertTrue(navigation.name(module.id()).equals(cow.getName().getString()), "Wand did not override the point");
+            assertAlignmentChannels(h, heart, module, Set.of(1, 3, 5));
+
+            module.arenaCenter(point, "minecraft:the_nether");
+            events.tick(heart);
+            assertAlignmentChannels(h, heart, module, Set.of(1, 3, 5));
+            command.clear();
+            events.tick(heart);
+            h.assertTrue(HeartModules.status(module, heart).equals("unloaded"), "Wrong-dimension point was marked ready");
+            assertAlignmentChannels(h, heart, module, Set.of());
+
+            module.arenaCenter(point, dimension);
+            events.tick(heart);
+            assertAlignmentChannels(h, heart, module, Set.of(0, 2, 4));
+
+            level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+            events.tick(heart);
+            assertAlignmentChannels(h, heart, module, Set.of());
+            module.edit("lineOfSight", 1, "");
+            events.tick(heart);
+            assertAlignmentChannels(h, heart, module, Set.of(0, 2, 4));
+
+            var far = center.add(1000000, 0, 0);
+            var farBlock = BlockPos.containing(far);
+            h.assertTrue(!level.hasChunkAt(farBlock), "Distant test chunk was unexpectedly loaded");
+            module.arenaCenter(far, dimension);
+            events.tick(heart);
+            assertAlignmentChannels(h, heart, module, Set.of(4));
+            module.edit("lineOfSight", 0, "");
+            events.tick(heart);
+            assertAlignmentChannels(h, heart, module, Set.of());
+            h.assertTrue(!level.hasChunkAt(farBlock), "Fixed world aiming loaded its target chunk");
+            h.succeed();
+        } finally {
+            level.setBlockAndUpdate(wall, oldWall);
+            cow.discard();
+            command.clear();
+        }
+    }
+
+    @GameTest(template = "combat", batch = "alignment_world_point_move")
+    public static void MoveSetPowersFixedAlignmentWithoutChangingItsPoint(GameTestHelper h) {
+        var heart = fixture(h, SableLife.HEART.get());
+        var module = alignment(heart, 0);
+        var center = module.anchors().getFirst().world(heart, false);
+        h.assertTrue(module.edit("facingSource", 2, ""), "World-point source was rejected");
+        module.arenaCenter(center.add(8, 4, -4), h.getLevel().dimension().location().toString());
+        enableAlignmentChannels(heart, module);
+        var sensor = sensor(heart, Direction.SOUTH);
+        var controller = heart.modules().add("move_set");
+        controller.edit("facingSource", 1, "");
+        controller.facingSensor(sensor.id());
+        var moves = controller.moveSet();
+        h.assertTrue(moves.edit("add", 0, "", heart.modules())
+                        && moves.edit("action_add", 0, "0|" + module.id(), heart.modules())
+                        && moves.get(0).config().edit("inheritMoveTarget", 1, ""),
+                "Could not attach alignment with target inheritance to the Move Set");
+        var cow = namedCow(h, "Move target", center.add(0, 0, 4));
+        try {
+            heart.tryActivate(TestActors.creative(h.getLevel()));
+            heart.modules().tick(heart);
+            h.assertTrue(cow.getUUID().equals(heart.modules().moveTarget(module.id())),
+                    "The Move Set did not dispatch its inherited target");
+            assertAlignmentChannels(h, heart, module, Set.of(0, 2, 4));
+
+            controller.edit("enabled", 0, "");
+            heart.modules().changed();
+            heart.modules().tick(heart);
+            assertAlignmentChannels(h, heart, module, Set.of());
+            h.succeed();
+        } finally {
+            cow.discard();
+        }
+    }
+
+    private static void enableAlignmentChannels(HeartBlockEntity heart, VirtualModule module) {
+        for (int i = 0; i < TargetNavigation.DIRECTIONS.size(); i++) {
+            var channel = heart.wireless().channel(heart.wireless().add());
+            channel.set(0, 1);
+            channel.set(6, 3);
+            module.edit("navigation" + TargetNavigation.DIRECTIONS.get(i) + "Channel", i + 1, "");
+        }
+    }
+
+    private static void assertAlignmentChannels(GameTestHelper h, HeartBlockEntity heart, VirtualModule module,
+                                                 Set<Integer> expectedChannels) {
+        var anchor = module.anchors().getFirst();
+        var pos = anchor.position(anchor.body(heart));
+        var front = TargetNavigation.front(module);
+        var faces = List.of(front.getCounterClockWise(), front.getClockWise(), Direction.UP, Direction.DOWN,
+                front, front.getOpposite());
+        for (int i = 0; i < faces.size(); i++) {
+            int power = heart.wireless().output(i);
+            h.assertTrue((power > 0) == expectedChannels.contains(i),
+                    "Unexpected alignment channel " + i + ": " + power + ", expected active channels " + expectedChannels);
+            h.assertTrue(h.getLevel().getSignal(pos, faces.get(i).getOpposite()) == power,
+                    "Direction signal differs from its wireless channel: " + faces.get(i));
         }
     }
 

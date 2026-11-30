@@ -120,7 +120,7 @@ public final class ModuleSurfaceField {
                 hits.put(key,now+(long)f.config.value("hitInterval"));
             }
             float before=hit.core().health().current();
-            if(hit.core().damageAt(hit.block(),damage)){
+            if(hit.core().damageAtFromCreature(hit.block(),damage,heart.creatureId(),ArmorRules.HitType.OTHER)){
                 heart.modules().hitCounter.record(heart,f.source,Math.max(0,before-hit.core().health().current()));
                 CombatEventHooks.killed(heart,f.source,hit.core());
             }

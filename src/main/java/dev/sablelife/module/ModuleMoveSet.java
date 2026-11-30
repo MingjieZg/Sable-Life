@@ -10,6 +10,7 @@ public final class ModuleMoveSet {
     private static final class State {
         UUID current, previous, target;
         final SightMemory memory = new SightMemory();
+        boolean damagePreferredMemory;
         UUID observedRule;
         int memoryRevision;
         long started, restUntil;
@@ -79,7 +80,7 @@ public final class ModuleMoveSet {
                     if (now < state.cooldown.getOrDefault(rules.id(), 0L) || !status(move, heart).equals("ready")) continue;
                     if (!ignore) {
                         if (sensorSource || rules.memoryTicks() > 0 || rules.value("inheritMoveTarget") == 1) {
-                            var target = select(heart, table, rules, state, sensorAim, now);
+                            var target = select(heart, table, rules, state, sensorAim, now, true);
                             if (target == null) continue;
                             selectedTargets.put(rules.id(), target);
                         } else if (!rules.targetPresent(heart)) continue;
@@ -97,7 +98,11 @@ public final class ModuleMoveSet {
                     if (sensorSource || rules.memoryTicks() == 0 || selectedTarget == null) {
                         forget(state);
                     } else if (selectedTarget.visible()) {
+                        var previousAim = state.memory.lastSeen();
+                        boolean keepingDamageMemory = state.damagePreferredMemory && previousAim != null
+                                && selectedTarget.id().equals(previousAim.id()) && heart.damagePriorityCooldown(now) == 0;
                         state.memory.see(selectedTarget.id(), selectedTarget.point());
+                        state.damagePreferredMemory = keepingDamageMemory || heart.targetDamageScore(selectedTarget.id(), now) > 0;
                         state.observedRule = rules.id();
                     }
                     state.target = rules.value("inheritMoveTarget") == 1 && selectedTarget != null ? selectedTarget.id() : null;
@@ -139,6 +144,7 @@ public final class ModuleMoveSet {
     }
     private static void forget(State state) {
         state.memory.clear();
+        state.damagePreferredMemory = false;
         state.observedRule = null;
     }
 
@@ -169,11 +175,15 @@ public final class ModuleMoveSet {
     }
 
     private static SightMemory.Target select(HeartBlockEntity heart, VirtualModule table, MoveRules rules, State state,
-                                             SightMemory.Target sensorAim, long now) {
+                                             SightMemory.Target sensorAim, long now, boolean dispatching) {
         if (table.value("facingSource") == 1) return acceptSensor(heart, table, rules, sensorAim);
-        if (state != null && rules.memoryTicks() > 0) {
-            var candidate = rules.accept(heart, state.memory.aimAt(now), false);
-            if (candidate != null) return candidate;
+        if (state != null && rules.memoryTicks() > 0
+                && !(state.damagePreferredMemory && heart.damagePriorityCooldown(now) > 0)) {
+            var remembered = rules.accept(heart, state.memory.aimAt(now), false);
+            if (remembered != null) {
+                var challenger = dispatching ? rules.damageChallenger(heart, remembered.id()) : null;
+                return challenger == null ? remembered : challenger;
+            }
         }
         return rules.select(heart);
     }
@@ -201,7 +211,7 @@ public final class ModuleMoveSet {
             if (status.equals("ready") && checkConditions) {
                 var rules = move.config();
                 boolean present = sensorSource || rules.memoryTicks() > 0
-                        ? select(heart, table, rules, state, sensorAim, now) != null : rules.targetPresent(heart);
+                        ? select(heart, table, rules, state, sensorAim, now, false) != null : rules.targetPresent(heart);
                 if (!present) status = "conditions";
             }
             row.putString("Status", status); row.putInt("Cooldown", state == null ? 0 : (int)Math.max(0, state.cooldown.getOrDefault(id, 0L) - now));

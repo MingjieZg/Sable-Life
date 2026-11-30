@@ -223,6 +223,8 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
     private final List<Button> outputPreviews = new ArrayList<>(), outputRemovals = new ArrayList<>();
     private static final String OUTPUT_ROW = "__output_face_";
     private static final String ADD_OUTPUT_ROW = "__add_output_face";
+    private static final ModuleFields.Field NAVIGATION_POINT_FIELD = new ModuleFields.Field(
+            MarkingSessions.NAVIGATION_POINT, 0, 0, 0, 1, List.of("facing_world"));
     private Button add, toggle, trigger, remove, mark, preview, channelApply, previousParameters, nextParameters, previousModules, nextModules;
     private EditBox name, channel;
     private CompoundTag snapshot = new CompoundTag();
@@ -489,6 +491,10 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                             revision, m.id(), "edit", "facingSensor", sensorIndex, "")), Set.of("sensor"), "facingSensor"));
             return;
         }
+        if (field.key().equals(MarkingSessions.NAVIGATION_POINT)) {
+            if (direction > 0) action("mark", MarkingSessions.NAVIGATION_POINT, 0, "");
+            return;
+        }
         if(field.key().equals("dampDirections")){minecraft.setScreen(new MotionDampingScreen(this,menu,m.id()));return;}
         if (field.key().equals("shockPattern") || field.key().equals("logicMatch")) {
             minecraft.setScreen(new VisualEffectPickerScreen(this, field.choices(), (int) m.value(field.key()), value ->
@@ -598,7 +604,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             var choice = choices.get(i);
             int field = parameterPage * parameterSlots + i;
             if (choice.visible && choice.active && choice.isMouseOver(mouseX, mouseY) && field < parameters.size()
-                    && !List.of("effects", "particles", "projectile").contains(parameters.get(field).key())) {
+                    && !List.of("effects", "particles", "projectile", MarkingSessions.NAVIGATION_POINT).contains(parameters.get(field).key())) {
                 choice.playDownSound(minecraft.getSoundManager()); cycle(i, -1); return true;
             }
         }
@@ -689,11 +695,24 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         if(m!=null&&m.type().equals("health_bar")&&m.value("healthBarName")==0)nextFields=nextFields.stream().filter(f->!List.of("healthBarNameSize","healthBarNameGap").contains(f.key())).toList();
         if (m != null) {
             boolean sensor = m.value("facingSource") == 1;
+            boolean worldPoint = TargetNavigation.worldPoint(m);
+            boolean navigation = m.type().equals("navigation");
+            boolean moveSetTargets = ModuleMoveSet.ignoresConditions(m, snapshot.getBoolean("ControlCore"));
             nextFields = nextFields.stream().filter(f -> !f.key().equals(SightMemory.FIELD) || SightMemory.configurable(m))
-                    .filter(f -> !Set.of("facingSource", "facingSensor").contains(f.key()) || !ModuleMoveSet.ignoresConditions(m, snapshot.getBoolean("ControlCore")))
+                    .filter(f -> !moveSetTargets || !Set.of("facingSource", "facingSensor").contains(f.key())
+                            || navigation && f.key().equals("facingSource"))
                     .filter(f -> !f.key().equals("facingSensor") || sensor)
                     .filter(f -> !sensor || !m.type().equals("auto_facing") || !List.of("target", "facingRange").contains(f.key()))
                     .filter(f -> !sensor || !m.type().equals("navigation") || !List.of("target", "targetLock").contains(f.key())).toList();
+            if (worldPoint) {
+                var fields = new ArrayList<ModuleFields.Field>();
+                for (var field : nextFields) {
+                    if (List.of("target", "priorityOnly", "radius", "innerRadius", "targetLock", SightMemory.FIELD).contains(field.key())) continue;
+                    fields.add(field);
+                    if (field.key().equals("facingSource")) fields.add(NAVIGATION_POINT_FIELD);
+                }
+                nextFields = fields;
+            }
         }
         if(m!=null&&m.type().equals("health_bar")&&m.value("healthBarVisibility")==0)nextFields=nextFields.stream().filter(f->!f.key().equals("healthBarHideDelay")).toList();
         if(m!=null&&m.type().equals("armor")&&m.value("armorProjectileOnly")==0)
@@ -948,6 +967,11 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                                     : Component.literal((sensor.name().isBlank() ? tr("type_sensor").getString() : sensor.name())
                                             + " #" + (modules.indexOf(sensor) + 1));
                         }
+                        if (field.key().equals(MarkingSessions.NAVIGATION_POINT)) {
+                            var point = navigationPointInCurrentWorld(m);
+                            label = point == null ? tr("navigation_mark_world")
+                                    : Component.literal(MarkingSessions.coordinates(point));
+                        }
                         if(m.type().equals("surface_field")&&field.key().equals("fieldRelease"))choices.get(i).active=false;
                         if(m.type().equals("damage_accumulation")&&field.key().equals("accumInvert")&&m.value("accumMode")==1)label=tr(m.value("accumInvert")==1?"accum_timed_met":"accum_timed_unmet");
                         if(field.key().equals("watchedPart")&&m.watchedPart()!=null)label=tr("choice_part_remark");
@@ -1024,6 +1048,11 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             mark.setTooltip(net.minecraft.client.gui.components.Tooltip.create(tr("mark_move_world_point")));
             preview.active = usable && statuses.get(modules.indexOf(m)).equals("valid");
         }
+        if (m != null && TargetNavigation.worldPoint(m)) {
+            mark.setTooltip(Tooltip.create(tr("mark_navigation_point")));
+            preview.active = usable && (navigationPointInCurrentWorld(m) != null || !m.invalidated() && !m.anchors().isEmpty());
+            preview.setTooltip(Tooltip.create(tr("navigation_world_preview_help")));
+        }
         if (m != null && m.type().equals("particles")) {
             String status = statuses.get(modules.indexOf(m));
             preview.active = usable && (status.equals("valid") || status.equals("disabled"));
@@ -1033,6 +1062,10 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         remove.setMessage(tr(deleteUntil > tickCount ? "confirm_remove" : "remove"));
         var referenceInfo=snapshot.getCompound("References");int references=referenceInfo.hasUUID("Selected")&&referenceInfo.getUUID("Selected").equals(selected)?referenceInfo.getInt("Incoming"):0;if(references>0){var warning=Component.translatable("inspector.sablelife.delete_warning",references);remove.setTooltip(net.minecraft.client.gui.components.Tooltip.create(warning));if(deleteUntil>tickCount)remove.setMessage(Component.translatable("inspector.sablelife.confirm_delete",references));}else remove.setTooltip(null);
         last = selected;
+    }
+    private net.minecraft.world.phys.Vec3 navigationPointInCurrentWorld(VirtualModule module) {
+        return minecraft.level != null && module.arenaDimension().equals(minecraft.level.dimension().location().toString())
+                ? module.arenaCenter() : null;
     }
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
         if (key == 256 && (groupDestination != null || !groupSelection.isEmpty())) {

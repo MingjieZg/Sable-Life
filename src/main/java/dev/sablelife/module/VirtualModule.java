@@ -84,14 +84,14 @@ public final class VirtualModule {
     public net.minecraft.world.phys.Vec3 arenaCenter() { return arenaCenter; }
     public String arenaDimension() { return arenaDimension; }
     public boolean supportsFixedPoint() {
-        return type.equals("arena") || type.equals("blueprint_spawn") || type.equals("linear_movement");
+        return type.equals("arena") || type.equals("blueprint_spawn") || type.equals("linear_movement") || type.equals("navigation");
     }
     public void arenaCenter(net.minecraft.world.phys.Vec3 point, String dimension) {
         if (!supportsFixedPoint() || !Double.isFinite(point.x) || !Double.isFinite(point.y) || !Double.isFinite(point.z)
                 || Math.abs(point.x) > 30000000 || Math.abs(point.z) > 30000000 || Math.abs(point.y) > 30000000
                 || net.minecraft.resources.ResourceLocation.tryParse(dimension) == null) return;
         arenaCenter = point; arenaDimension = dimension;
-        if (!type.equals("linear_movement")) invalidated = detached = false;
+        if (type.equals("arena") || type.equals("blueprint_spawn")) invalidated = detached = false;
     }
     private final UUID id;
     private final String type;
@@ -315,7 +315,7 @@ public final class VirtualModule {
     public void clearFixedPoint(){
         if (!supportsFixedPoint()) return;
         arenaCenter = null; arenaDimension = "";
-        if (!type.equals("linear_movement")) invalidated = detached = false;
+        if (type.equals("arena") || type.equals("blueprint_spawn")) invalidated = detached = false;
     }
     public void anchors(List<ModuleAnchor> values) {
         if (type.equals("gyroscope") && !anchors().equals(values)) gyroDown = null;
@@ -670,8 +670,14 @@ public final class VirtualModule {
         }
         if(module.type.equals("ground_strike")&&!saved.contains("strikeItemSize"))module.edit("strikeItemSize",Math.clamp(module.value("projectileHitbox"),.1,32),"");
         if (module.type.equals("gyroscope") && tag.contains("GyroDown")) { var down=tag.getCompound("GyroDown"); module.gyroDown(new net.minecraft.world.phys.Vec3(down.getDouble("X"),down.getDouble("Y"),down.getDouble("Z"))); }
-        if (tag.contains("ArenaCenter")) { var center = tag.getCompound("ArenaCenter");
-            module.arenaCenter(new net.minecraft.world.phys.Vec3(center.getDouble("X"), center.getDouble("Y"), center.getDouble("Z")), center.getString("Dimension"));
+        if (tag.contains("ArenaCenter", Tag.TAG_COMPOUND)) {
+            var center = tag.getCompound("ArenaCenter");
+            if (!module.type.equals("navigation")
+                    || center.contains("X", Tag.TAG_ANY_NUMERIC) && center.contains("Y", Tag.TAG_ANY_NUMERIC)
+                    && center.contains("Z", Tag.TAG_ANY_NUMERIC) && center.contains("Dimension", Tag.TAG_STRING)) {
+                module.arenaCenter(new net.minecraft.world.phys.Vec3(center.getDouble("X"), center.getDouble("Y"),
+                        center.getDouble("Z")), center.getString("Dimension"));
+            }
         }
         module.projectileItem = tag.getCompound("ProjectileItem").copy();
         module.redBlue=tag.getCompound("RedBlue").copy();

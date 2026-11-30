@@ -328,7 +328,7 @@ public final class ModuleCombat {
         var id = hit.core().creatureId();
         if (state.hits.containsKey(id)) return;
         float before = hit.core().health().current();
-        if (hit.core().damageAt(hit.block(), (float) module.value("damage"))) {
+        if (hit.core().damageAtFromCreature(hit.block(), (float) module.value("damage"), heart.creatureId(), ArmorRules.HitType.OTHER)) {
             CombatEventHooks.killed(heart, module.id(), hit.core());
             heart.modules().hitCounter.record(heart, module.id(), Math.max(0, before - hit.core().health().current()));
             state.hits.put(id, world.getGameTime() + Math.max(1, (int) module.value("interval")));

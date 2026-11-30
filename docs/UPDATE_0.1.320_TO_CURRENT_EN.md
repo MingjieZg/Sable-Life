@@ -24,6 +24,10 @@
 
 - Set Detection inner radius from 0 to 31 blocks, below Radius. It defaults to 0, so there is no minimum distance. Target Alignment measures from the marked block and excludes targets closer than the inner radius from its own search, a linked Target Sensor, and Move Set. Preview shows the outer sphere and adds an inner sphere when the setting is above 0. Explicit Command Wand targets and destinations still bypass the distance limits and follow the module's trigger and line-of-sight settings. Entry 137, manual revision 265.
 
+### Target Alignment specified location
+
+- Target Source now offers Specified location. Keep the front mark and use the separate location button to mark a world block. The aim point is one block above it. The six directional outputs, vertical tracking, and line-of-sight setting still apply. Command Wand orders take priority, and alignment returns to the saved location when they end. Switching target sources keeps the location. Blueprint placement remaps it to the copy's new position and orientation. Entry 142, manual revision 269.
+
 ### Block Interaction range
 
 - Set each X, Y, and Z side of the interaction box independently from 1 to 30 blocks in steps of 1. Each defaults to 1. An existing single side length is copied to all three axes. World and Structure modes each simulate one empty-hand right-click on the nearest supported block to the reference point. Supported targets are vanilla wooden doors and trapdoors, fence gates, buttons, and levers. Manual revision 266.
@@ -33,6 +37,11 @@
 - Open Priority Targets under the core’s Target Whitelist & Factions screen. Both the priority list and the mob whitelist accept individual mob types or all mobs from a mod. Each list holds up to 256 entries. The passive and neutral groups remain available in the mob whitelist.
 - Automatic targeting applies eligibility, whitelist, and faction rules first. Eligible priority mobs come first when acquiring a new target. When none qualify, ordinary selection continues. Adding priority entries leaves an existing valid lock in place.
 - Lock only listed targets defaults to Off in Target Sensor and Target Alignment. Turn it on to select eligible mobs from the priority list only. Choose a target mode that can select mobs. An empty list yields no target. Target Alignment still accepts explicit Command Wand targets. Entry 138.
+
+### Heart Core targeting priority
+
+- Open the priority panel on page 2 of the core settings to choose one of the four existing strategies. Enable Prioritize Recent Damage to rank eligible attackers by the core HP they removed in the last five seconds. Hits landed by a summon count toward the summon. Equal damage falls back to the selected strategy.
+- Set Counterattack duration and Cooldown duration independently from 1 to 30 seconds. Each defaults to 3 seconds. A hit opens a counterattack window. Targeting returns to the selected strategy during cooldown and can reconsider damage-priority locks. Later hits do not extend either window. The option defaults to Off on new and existing cores. Entry 143.
 
 ### Hovering homing projectiles
 

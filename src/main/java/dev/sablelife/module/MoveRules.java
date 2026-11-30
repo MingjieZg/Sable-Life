@@ -114,23 +114,40 @@ public final class MoveRules {
         var search = search(heart);
         if (search == null) return null;
         var bounds = new AABB(search.center(), search.center()).inflate(value("dispatchFar"));
+        return select(heart, search, ModuleTargets.query(search.level(), heart.creatureId(), bounds), chooseBest,
+                chooseBest && heart.relations().targetDamagePriority());
+    }
+
+    SightMemory.Target damageChallenger(HeartBlockEntity heart, UUID current) {
+        if (!heart.relations().targetDamagePriority()) return null;
+        var search = search(heart);
+        if (search == null) return null;
+        return select(heart, search, ModuleTargets.damageChallengers(search.level(), heart, current, null), true, true);
+    }
+
+    private SightMemory.Target select(HeartBlockEntity heart, Search search, Iterable<? extends LivingEntity> candidates,
+                                      boolean chooseBest, boolean prioritizeDamage) {
         SightMemory.Target best = null;
         int bestRank = Integer.MAX_VALUE;
         double bestDistance = Double.POSITIVE_INFINITY;
-        for (var entity : ModuleTargets.query(search.level(), heart.creatureId(), bounds)) {
+        double bestDamage = 0;
+        long now = prioritizeDamage ? search.level().getGameTime() : 0;
+        for (var entity : candidates) {
             if (!eligible(entity)) continue;
             var point = SableBodyProbe.toWorld(search.level(), entity.getBoundingBox().getCenter());
             if (!withinDispatch(search, point)) continue;
             var id = entity.getUUID();
             int rank = chooseBest ? ModuleTargets.rank(heart, entity) : 0;
             double distance = point.distanceToSqr(search.center());
-            if (best != null && (rank > bestRank || rank == bestRank
-                    && (distance > bestDistance || distance == bestDistance && id.compareTo(best.id()) >= 0))) continue;
+            double damage = prioritizeDamage ? heart.targetDamageScore(id, now) : 0;
+            if (best != null && (damage < bestDamage || damage == bestDamage && (rank > bestRank || rank == bestRank
+                    && (distance > bestDistance || distance == bestDistance && id.compareTo(best.id()) >= 0)))) continue;
             if (!sees(heart, search, entity)) continue;
             best = new SightMemory.Target(id, point, true);
             if (!chooseBest) return best;
             bestRank = rank;
             bestDistance = distance;
+            bestDamage = damage;
         }
         return best;
     }

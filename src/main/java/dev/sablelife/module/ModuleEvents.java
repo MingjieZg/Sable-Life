@@ -36,7 +36,11 @@ public final class ModuleEvents {
     private final Set<UUID> sensorTargets=new HashSet<>();
     private final Set<UUID> sensorPowered=new HashSet<>();
     private record SensorSelection(long tick, int revision, SightMemory.Target target) {}
-    private final Map<UUID, SightMemory> sensorMemory = new HashMap<>();
+    private static final class SensorLock {
+        final SightMemory sight = new SightMemory();
+        boolean damageRanked;
+    }
+    private final Map<UUID, SensorLock> sensorMemory = new HashMap<>();
     private int sensorRevision;
     private final Map<UUID, SensorSelection> sensorSelections = new HashMap<>();
     public boolean sensorDetected(UUID id){return sensorTargets.contains(id);}
@@ -318,9 +322,12 @@ public final class ModuleEvents {
         var shape = SensorShape.capture(heart, sensor);
         var sees = sight(level, heart, sensor, center);
         int ticks = SightMemory.ticks(sensor);
-        var memory = ticks > 0 && sensorRevision == revision ? sensorMemory.get(id) : null;
+        var lock = ticks > 0 && sensorRevision == revision ? sensorMemory.get(id) : null;
+        boolean damagePriority = heart.relations().targetDamagePriority();
+        boolean damageRanked = false;
         SightMemory.Target selected = null;
-        if (memory != null) {
+        if (lock != null) {
+            var memory = lock.sight;
             var last = memory.aimAt(now);
             if (last != null) {
                 var old = ModuleTargets.resolveForModule(level, last.id(), heart, sensor);
@@ -337,14 +344,39 @@ public final class ModuleEvents {
                     }
                 }
             }
-            if (update && selected == null) memory.clear();
+            if (update && !damagePriority) lock.damageRanked = false;
+            if (selected == null) {
+                if (update) {
+                    lock.damageRanked = false;
+                    memory.clear();
+                }
+            } else if (update && damagePriority) {
+                if (lock.damageRanked && heart.damagePriorityCooldown(now) > 0) {
+                    lock.damageRanked = false;
+                    var fallback = findSensorTarget(level, heart, sensor, center, shape, sees, true);
+                    if (fallback != null) selected = fallback;
+                } else if (Math.floorMod(now, 5) == Math.floorMod(id.hashCode(), 5)) {
+                    var challengers = ModuleTargets.damageChallengers(level, heart, selected.id(), sensor);
+                    var challenger = selectSensorTarget(heart, sensor, level, center, shape, sees, true, challengers, true);
+                    if (challenger != null) {
+                        selected = challenger;
+                        damageRanked = true;
+                    }
+                }
+            }
         }
-        if (selected == null) selected = findSensorTarget(level, heart, sensor, center, shape, sees, true);
+        if (selected == null) {
+            selected = findSensorTarget(level, heart, sensor, center, shape, sees, true);
+            damageRanked = update && ticks > 0 && damagePriority && selected != null
+                    && heart.targetDamageScore(selected.id(), now) > 0;
+        }
         if (update) {
             if (ticks == 0 || selected == null) {
                 sensorMemory.remove(id);
             } else if (selected.visible()) {
-                sensorMemory.computeIfAbsent(id, ignored -> new SightMemory()).see(selected.id(), selected.point());
+                var currentLock = sensorMemory.computeIfAbsent(id, ignored -> new SensorLock());
+                currentLock.sight.see(selected.id(), selected.point());
+                currentLock.damageRanked |= damageRanked;
             }
             sensorSelections.put(id, new SensorSelection(now, revision, selected));
         }
@@ -367,26 +399,42 @@ public final class ModuleEvents {
                                                         boolean chooseBest) {
         if (sensor.value("priorityOnly") == 1 && !heart.relations().hasPriorityMobs()) return null;
         long started = CoreProfiler.begin(level.getServer());
-        var bounds = shape.bounds(center);
+        var candidates = ModuleTargets.queryForModule(level, heart, sensor, shape.bounds(center),
+                target -> ModuleTargets.matchesTrackingTarget(heart, sensor, target));
+        var best = selectSensorTarget(heart, sensor, level, center, shape, sees, chooseBest, candidates, false);
+        if (started != 0) CoreProfiler.endWork(heart, CoreProfiler.Work.SENSOR_SCAN, started, 1);
+        return best;
+    }
+
+    private static SightMemory.Target selectSensorTarget(HeartBlockEntity heart, VirtualModule sensor, ServerLevel level,
+                                                          Vec3 center, SensorShape shape, Predicate<LivingEntity> sees,
+                                                          boolean chooseBest, List<LivingEntity> candidates,
+                                                          boolean checkTracking) {
         SightMemory.Target best = null;
         int bestRank = Integer.MAX_VALUE;
+        double bestDamage = 0;
         double bestDistance = Double.POSITIVE_INFINITY;
-        for (var entity : ModuleTargets.queryForModule(level, heart, sensor, bounds, target -> ModuleTargets.matchesTrackingTarget(heart, sensor, target))) {
+        boolean damagePriority = chooseBest && heart.relations().targetDamagePriority();
+        long now = damagePriority ? level.getGameTime() : 0;
+        for (var entity : candidates) {
+            if (checkTracking && !ModuleTargets.matchesTrackingTarget(heart, sensor, entity)) continue;
             var point = targetCenter(level, entity);
             var delta = point.subtract(center);
             if (!shape.contains(delta)) continue;
             var id = entity.getUUID();
+            double damage = damagePriority ? heart.targetDamageScore(id, now) : 0;
+            if (damage < bestDamage) continue;
             int rank = chooseBest ? ModuleTargets.rank(heart, entity) : 0;
             double distance = delta.lengthSqr();
-            if (best != null && (rank > bestRank || rank == bestRank
+            if (best != null && damage == bestDamage && (rank > bestRank || rank == bestRank
                     && (distance > bestDistance || distance == bestDistance && id.compareTo(best.id()) >= 0))) continue;
             if (!sees.test(entity)) continue;
             best = new SightMemory.Target(id, point, true);
             if (!chooseBest) break;
+            bestDamage = damage;
             bestRank = rank;
             bestDistance = distance;
         }
-        if (started != 0) CoreProfiler.endWork(heart, CoreProfiler.Work.SENSOR_SCAN, started, 1);
         return best;
     }
 }

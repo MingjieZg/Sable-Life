@@ -62,6 +62,9 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
             if (!blueprint.isEmpty()) tag.put("BlueprintFactionView", blueprint);
         }
         tag.putInt("targetPriority",heart.relations().priority());tag.putString("ownerName",heart.relations().ownerName());
+        tag.putBoolean("targetDamagePriority", heart.relations().targetDamagePriority());
+        tag.putInt("targetDamageDuration", heart.relations().targetDamageDuration());
+        tag.putInt("targetDamageCooldown", heart.relations().targetDamageCooldown());
         if(heart.isSurvivalCore()){
             tag.putInt("ActivationTokenRate",dev.sablelife.SableLifeServerConfig.activationTokenRate());
             tag.putFloat("CurrentLife",heart.health().current());

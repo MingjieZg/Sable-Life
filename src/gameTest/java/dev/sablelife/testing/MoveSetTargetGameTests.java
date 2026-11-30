@@ -357,6 +357,59 @@ public final class MoveSetTargetGameTests {
         });
     }
 
+    @GameTest(template = "combat", batch = "moveset_damage_priority_dispatch", timeoutTicks = 40)
+    public static void DamagePriorityChangesOnlyTheNextDispatchAndFallsBackDuringCooldown(GameTestHelper h) {
+        var setup = setup(h);
+        var heart = setup.heart();
+        var navigation = heart.modules().add("navigation");
+        navigation.anchors(setup.gun().anchors());
+        navigation.edit("target", 1, "");
+        setup.gun().edit("enabled", 0, "");
+        edit(h, setup, "action_delete", 0, "0|0");
+        edit(h, setup, "action_add", 0, "0|" + navigation.id());
+        edit(h, setup, "action_duration", .3, "0|0");
+        edit(h, setup, "dispatchCone", 360, "0");
+        edit(h, setup, "lineOfSight", 1, "0");
+        edit(h, setup, "sightMemory", 35, "0");
+        edit(h, setup, "dispatchBusy", 6, "0");
+        edit(h, setup, "dispatchRest", 1, "0");
+        edit(h, setup, "dispatchCooldown", 0, "0");
+        edit(h, setup, "dispatchRepeat", 1, "0");
+        heart.relations().targetDamagePriority(true);
+        heart.relations().targetDamageDuration(1);
+        heart.relations().targetDamageCooldown(2);
+        heart.tryActivate(TestActors.creative(h.getLevel()));
+        h.assertTrue(heart.damageAt(heart.getBlockPos(), 4, setup.moveTarget()), "Could not apply the first hostile hit");
+        var center = SableBodyProbe.toWorld(h.getLevel(), heart.getBlockPos().getCenter());
+        var challenger = cow(h, center.add(0, 0, -5));
+        heart.modules().tick(heart);
+        long firstActivation = heart.modules().moveActivation(navigation.id());
+        h.assertTrue(setup.moveTarget().getUUID().equals(heart.modules().moveTarget(navigation.id())),
+                "The first move ignored the recent attacker and chose the closer neutral candidate");
+
+        h.runAfterDelay(2, () -> h.assertTrue(heart.damageAt(heart.getBlockPos(), 12, challenger),
+                "Could not apply the challenger hit"));
+        h.runAfterDelay(4, () -> {
+            h.assertTrue(firstActivation == heart.modules().moveActivation(navigation.id())
+                            && setup.moveTarget().getUUID().equals(heart.modules().moveTarget(navigation.id())),
+                    "A stronger attacker replaced the currently running action target");
+        });
+        h.runAfterDelay(9, () -> {
+            h.assertTrue(heart.modules().moveActivation(navigation.id()) > firstActivation
+                            && challenger.getUUID().equals(heart.modules().moveTarget(navigation.id())),
+                    "The next dispatch ignored a stronger visible attacker while reacting");
+        });
+        h.runAfterDelay(24, () -> {
+            h.assertTrue(heart.damagePriorityCooldown(h.getLevel().getGameTime()) > 0,
+                    "The fixture did not reach the damage cooldown");
+            h.assertTrue(setup.nearerTarget().getUUID().equals(heart.modules().moveTarget(navigation.id())),
+                    "The next dispatch in cooldown kept the damage-preferred memory rather than ordinary acquisition");
+            navigation.edit("enabled", 0, "");
+            challenger.discard();
+            finish(h, setup);
+        });
+    }
+
     private static Setup setup(GameTestHelper h) {
         var level = h.getLevel();
         var pos = h.absolutePos(new BlockPos(8, 16, 8));

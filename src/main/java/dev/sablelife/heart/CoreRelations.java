@@ -17,6 +17,8 @@ import dev.sablelife.ownership.LoadedCoreIndex;
 public final class CoreRelations {
     public static final int LIMIT=256;
     public static final int MOB_RULE_TEXT_LIMIT = 256;
+    public static final int DEFAULT_TARGET_DAMAGE_SECONDS = 3;
+    public static final int MAX_TARGET_DAMAGE_SECONDS = 30;
     private static final String NAMESPACE_SUFFIX = ":*";
     public enum MobGroup {
         PASSIVE("passive"), NEUTRAL("neutral");
@@ -45,12 +47,25 @@ public final class CoreRelations {
     private UUID faction;
     private BlueprintFaction blueprintFaction;
     private int priority;
+    private boolean targetDamagePriority;
+    private int targetDamageDuration = DEFAULT_TARGET_DAMAGE_SECONDS;
+    private int targetDamageCooldown = DEFAULT_TARGET_DAMAGE_SECONDS;
     private String ownerName="";
     public String ownerName(){return ownerName;}
     public boolean ownerName(String value){if(value==null)return false;value=value.strip();if(!value.isEmpty()&&!value.matches("[A-Za-z0-9_]{1,16}"))return false;ownerName=value;return true;}
     public boolean isOwner(LivingEntity target){return target instanceof Player p&&!ownerName.isEmpty()&&ownerName.equalsIgnoreCase(p.getGameProfile().getName());}
     public int priority(){return priority;}
     public void priority(int value){priority=Math.clamp(value,0,3);}
+    public boolean targetDamagePriority() { return targetDamagePriority; }
+    public void targetDamagePriority(boolean enabled) { targetDamagePriority = enabled; }
+    public int targetDamageDuration() { return targetDamageDuration; }
+    public void targetDamageDuration(int seconds) {
+        targetDamageDuration = Math.clamp(seconds, 1, MAX_TARGET_DAMAGE_SECONDS);
+    }
+    public int targetDamageCooldown() { return targetDamageCooldown; }
+    public void targetDamageCooldown(int seconds) {
+        targetDamageCooldown = Math.clamp(seconds, 1, MAX_TARGET_DAMAGE_SECONDS);
+    }
     public UUID faction(){return faction;}
     public void faction(UUID id) {
         faction = id;
@@ -165,6 +180,9 @@ public final class CoreRelations {
     public CompoundTag save() {
         var tag = new CompoundTag();
         tag.putInt("TargetPriority", priority);
+        if (targetDamagePriority) tag.putBoolean("TargetDamagePriority", true);
+        if (targetDamageDuration != DEFAULT_TARGET_DAMAGE_SECONDS) tag.putInt("TargetDamageDuration", targetDamageDuration);
+        if (targetDamageCooldown != DEFAULT_TARGET_DAMAGE_SECONDS) tag.putInt("TargetDamageCooldown", targetDamageCooldown);
         tag.putString("OwnerName", ownerName);
         if (faction != null) tag.putUUID("Faction", faction);
         if (blueprintFaction != null) tag.put(BlueprintFaction.TAG, blueprintFaction.save());
@@ -181,6 +199,12 @@ public final class CoreRelations {
         ownerName = "";
         ownerName(tag.getString("OwnerName"));
         priority(tag.getInt("TargetPriority"));
+        targetDamagePriority = tag.contains("TargetDamagePriority", Tag.TAG_BYTE)
+                && tag.getByte("TargetDamagePriority") == 1;
+        targetDamageDuration(tag.contains("TargetDamageDuration", Tag.TAG_INT)
+                ? tag.getInt("TargetDamageDuration") : DEFAULT_TARGET_DAMAGE_SECONDS);
+        targetDamageCooldown(tag.contains("TargetDamageCooldown", Tag.TAG_INT)
+                ? tag.getInt("TargetDamageCooldown") : DEFAULT_TARGET_DAMAGE_SECONDS);
         faction = tag.hasUUID("Faction") ? tag.getUUID("Faction") : null;
         blueprintFaction = BlueprintFaction.read(tag.getCompound(BlueprintFaction.TAG));
         for (var name : tag.getList("ExcludedNames", Tag.TAG_STRING)) exclude(name.getAsString());
