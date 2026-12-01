@@ -58,6 +58,7 @@ Combat integration versions:
 | TaCZ | Pinned test artifact: **NeoForge 1.1.8-hotfix-r7**, an unofficial Minecraft 1.21.1 port. |
 | Create Big Cannons (CBC) | Pinned test version: **5.11.7**, with Ritchie's Projectile Library **2.1.2**. |
 | Create: Gunsmithing | Tested damage integration with **1.4.9** and **NTGL 3.2.0**. |
+| Scorched Guns 2 | Available on the [0.1.458 test branch](https://github.com/MingjieZg/Sable-Life/tree/release/0.1.458). Optional weapon damage integration for Body, Entity Hitbox, and Hybrid modes. Tested with **Unofficial Port 1.1.6.1** and **Neoforged 1.5**. Newer versions are checked per damage hook. |
 | TaCZ Tactical Breaching | Tested with **1.0.5 / 1.0.7** and TaCZ **1.1.8-hotfix-r7 / 1.2.0**. Restores canceled structure-hit damage while retaining Breaching's penetration and destruction handling. |
 | Let it Walk! | Optional **0.1.5** attached-part damage integration for attached legs and arms, with per-core projectile/explosion deduplication. Child parts serve as damage receivers; this does not make them independent module-marking targets. |
 | LittleTiles | Optional client mesh recovery for **1.6.0-pre235 / pre239**, CreativeCore **2.13.54**, and Sable **2.0.5 / 2.0.6**. Covers identified mesh-loss paths; version/interface mismatches skip the adapter. |
