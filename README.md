@@ -6,9 +6,9 @@ Downloads, screenshots and the full gameplay description are available on [Curse
 
 ## Current Source Version
 
-**0.1.456**
+**0.1.458 test branch**
 
-[中文更新清单](docs/releases/0.1.456.md) · [English changelog](docs/releases/0.1.456_EN.md) · [Stress-test results](docs/TEST_REPORTS.md)
+[中文更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md) · [English changelog](docs/UPDATE_0.1.320_TO_CURRENT_EN.md) · [Stress-test results](docs/TEST_REPORTS.md)
 
 The latest GitHub stable release is [0.1.440](https://github.com/MingjieZg/Sable-Life/releases/tag/v0.1.440). The previous candidate source is available at [v0.1.452-review.3](https://github.com/MingjieZg/Sable-Life/tree/v0.1.452-review.3).
 
@@ -58,6 +58,7 @@ Combat integration versions:
 | TaCZ | Pinned test artifact: **NeoForge 1.1.8-hotfix-r7**, an unofficial Minecraft 1.21.1 port. |
 | Create Big Cannons (CBC) | Pinned test version: **5.11.7**, with Ritchie's Projectile Library **2.1.2**. |
 | Create: Gunsmithing | Tested damage integration with **1.4.9** and **NTGL 3.2.0**. |
+| Scorched Guns 2 | Optional weapon damage integration for Body, Entity Hitbox, and Hybrid modes. Tested with **Unofficial Port 1.1.6.1** and **Neoforged 1.5**. Newer versions are checked per damage hook. |
 | TaCZ Tactical Breaching | Tested with **1.0.5 / 1.0.7** and TaCZ **1.1.8-hotfix-r7 / 1.2.0**. Restores canceled structure-hit damage while retaining Breaching's penetration and destruction handling. |
 | Let it Walk! | Optional damage integration for attached Walker legs and arms from **0.1.5**, with per-core projectile and explosion deduplication. Newer builds must retain the Walker attachment fields. |
 | LittleTiles | Optional client mesh recovery from LittleTiles **1.6.0-pre235**, CreativeCore **2.13.54**, and Sable **2.0.5**. Newer builds must retain the required rendering interfaces. |

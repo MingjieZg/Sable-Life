@@ -13,8 +13,24 @@ public final class ExternalProjectileDamageSource extends DamageSource {
     /** The projectile can deliver new damage on later ticks according to its native attack timing. */
     public interface RepeatedImpact {}
 
+    private final boolean independentImpact;
+
     public ExternalProjectileDamageSource(DamageSource original, Entity projectile) {
+        this(original, projectile, false);
+    }
+
+    private ExternalProjectileDamageSource(DamageSource original, Entity projectile, boolean independentImpact) {
         super(original.typeHolder(), projectile, original.getEntity());
+        this.independentImpact = independentImpact;
+    }
+
+    /** The native weapon clears the victim's hurt window between separate projectiles. */
+    public static ExternalProjectileDamageSource independentImpact(DamageSource original, Entity projectile) {
+        return new ExternalProjectileDamageSource(original, projectile, true);
+    }
+
+    boolean independentImpact() {
+        return independentImpact;
     }
 
     static boolean identifiesProjectile(DamageSource source) {

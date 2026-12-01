@@ -53,6 +53,7 @@
 
 ### Stability fixes
 
+- Expanded Scorched Guns 2 damage compatibility covers projectile types, ricochets, electrical arcs, shrapnel, beams, gun melee, explosions, and turrets. Living structures resolve damage according to their Body, Entity Hitbox, or Hybrid mode. Hybrid counts each hit once and preserves separate projectiles and native damage phases. The adapters are based on Unofficial Port 1.1.6.1 and Neoforged 1.5. Each damage hook checks its native interface before enabling on newer versions.
 - With Photomancy 1.0.1, Let it Walk! Redstone Control 1.2.0 and later can use this compatibility bridge when the Receiver passes the startup binding-data check. Redstone Receivers placed by the blueprint tool reconnect to the Walker cores placed with them and retain their wireless frequencies. Existing blueprints can restore links when both the Receiver and its target core were saved. If the target was left out, bind the Receiver again after placement.
 - Let it Walk! 1.0.0 Connector and Create-powered Walkers share the existing leg damage routing, hit deduplication, and hull-death cleanup. Version 0.1.5 is still supported.
 - Fixed deactivation for multipart creatures with Force Chunk Loading enabled. Both the core screen and the Creative Release Tool now clear the creature's loading tickets while preserving tickets owned by other creatures.

@@ -52,7 +52,8 @@ public final class EntityHitboxes {
     }
     public static HitType hitType(DamageSource source,long tick) {
         if (explosion(source,tick)) return HitType.OTHER;
-        if (ExternalProjectileDamageSource.identifiesProjectile(source) || source.getDirectEntity() instanceof ModuleShot
+        if (source instanceof ContinuousRangedDamageSource || ExternalProjectileDamageSource.identifiesProjectile(source)
+                || source.getDirectEntity() instanceof ModuleShot
                 || source.is(DamageTypeTags.IS_PROJECTILE)) return HitType.PROJECTILE;
         if (source instanceof BodyMeleeSource || source.getDirectEntity() instanceof LivingEntity && source.getDirectEntity()==source.getEntity()
                 && (source.is(DamageTypes.PLAYER_ATTACK) || source.is(DamageTypes.MOB_ATTACK) || source.is(DamageTypes.MOB_ATTACK_NO_AGGRO)))
@@ -99,6 +100,17 @@ public final class EntityHitboxes {
         if(!Float.isFinite(damage)||damage<0)return;
         var previous=pending.get(key);
         if(previous==null||previous.block==null)pending.put(key,new Hit(source,damage,raw,null,null,block,block.getBlockPos(),false));
+    }
+    void continuousRangedBody(HeartBlockEntity core, DamageSource source, BlockHitResult block, float raw) {
+        if (!allowed(core, source)) return;
+        currentTick(core);
+        if (settled.contains(source)) return;
+        float damage = ModuleArmor.damage(core, block.getBlockPos(), raw, HitType.PROJECTILE);
+        if (!Float.isFinite(damage) || damage < 0) return;
+        var previous = pending.get(source);
+        if (previous == null || previous.block == null) {
+            pending.put(source, new Hit(source, damage, raw, null, null, block, block.getBlockPos(), false));
+        }
     }
     public static Vec3 center(HeartBlockEntity core,VirtualModule m){
         if(m.anchors().size()!=1)return null;var a=m.anchors().getFirst();var body=a.body(core);if(body==null||body.isRemoved())return null;
@@ -149,14 +161,15 @@ public final class EntityHitboxes {
         currentTick(core);
         var direct=source.getDirectEntity();Object key;
         if(BodyExplosionDamage.routedTerrainSource(source,claimTick))return; // Explicit spell damage already owns this visual/terrain explosion.
-        if(explosion(source))key=source;
+        boolean sourceKeyed = explosion(source) || source instanceof ContinuousRangedDamageSource;
+        if(sourceKeyed)key=source;
         else if(direct!=null&&ExternalProjectileDamageSource.identifiesProjectile(source)){
             // One projectile uses its first effective receiver for this tick, even if that part is fully immune.
             key=direct.getUUID();
             if(pending.containsKey(key))return;
         }else key=new Attack(direct==null?null:direct.getUUID(),source.getEntity()==null?null:source.getEntity().getUUID(),source.typeHolder(),core.getLevel().getGameTime());
         if(settled.contains(key))return;
-        if(!explosion(source)){
+        if(!sourceKeyed){
             if(Boolean.TRUE.equals(bodyClaims.get(identity(source))))return;
             if(direct!=null&&!(direct instanceof ExternalProjectileDamageSource.RepeatedImpact)
                     &&direct.getPersistentData().getCompound("SableLifeHitCreatures").getBoolean(core.creatureId().toString()))return;
@@ -172,7 +185,9 @@ public final class EntityHitboxes {
      * Vanilla accepts only the raw increase during a window, before applying the selected part's armor.
      */
     private float acceptedFraction(Hit hit){
-        var source=hit.source;if(source.getDirectEntity() instanceof Projectile||explosion(source)||source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_COOLDOWN))return 1;
+        var source=hit.source;if(source instanceof ContinuousRangedDamageSource || source.getDirectEntity() instanceof Projectile
+                ||source instanceof ExternalProjectileDamageSource external&&external.independentImpact()
+                ||explosion(source)||source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_COOLDOWN))return 1;
         var attacker=source.getEntity();var key=new Resistance(attacker==null?identity(source):attacker.getUUID(),source.typeHolder());
         var previous=hurtWindows.get(key);
         if(previous!=null){
@@ -190,9 +205,9 @@ public final class EntityHitboxes {
     public void flush(HeartBlockEntity core){
         currentTick(core);if(pending.isEmpty())return;
         var hits=new ArrayList<>(pending.entrySet());pending.clear();if(core.isRemoved()||core.health().state()!=HeartState.ALIVE)return;
-        for(var entry:hits){if(core.health().state()!=HeartState.ALIVE)break;var hit=entry.getValue();if(!settled.add(entry.getKey()))continue;var direct=hit.source.getDirectEntity();boolean blast=entry.getKey() instanceof DamageSource;
-            if(!blast){UUID identity=identity(hit.source);if(Boolean.TRUE.equals(bodyClaims.get(identity)))continue;if(identity!=null)bodyClaims.put(identity,false);}
-            if(direct!=null&&!blast&&ExternalProjectileDamageSource.singleImpact(hit.source)){var data=direct.getPersistentData();var seen=data.getCompound("SableLifeHitCreatures");var id=core.creatureId().toString();if(seen.getBoolean(id))continue;if(seen.getAllKeys().size()>=64)continue;seen.putBoolean(id,true);data.put("SableLifeHitCreatures",seen);}
+        for(var entry:hits){if(core.health().state()!=HeartState.ALIVE)break;var hit=entry.getValue();if(!settled.add(entry.getKey()))continue;var direct=hit.source.getDirectEntity();boolean sourceKeyed=entry.getKey() instanceof DamageSource;
+            if(!sourceKeyed){UUID identity=identity(hit.source);if(Boolean.TRUE.equals(bodyClaims.get(identity)))continue;if(identity!=null)bodyClaims.put(identity,false);}
+            if(direct!=null&&!sourceKeyed&&ExternalProjectileDamageSource.singleImpact(hit.source)){var data=direct.getPersistentData();var seen=data.getCompound("SableLifeHitCreatures");var id=core.creatureId().toString();if(seen.getBoolean(id))continue;if(seen.getAllKeys().size()>=64)continue;seen.putBoolean(id,true);data.put("SableLifeHitCreatures",seen);}
             float fraction=acceptedFraction(hit);if(fraction<=0)continue;
             var attackerEntity=hit.source.getEntity();
             float before=core.health().current();boolean applied=core.damageFromHit(hit.part,hit.damage*fraction,attackerEntity!=null?attackerEntity:direct,hit.source,null);float actual=Math.max(0,before-core.health().current());

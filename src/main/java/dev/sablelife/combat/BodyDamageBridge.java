@@ -2,6 +2,7 @@ package dev.sablelife.combat;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.heart.*;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -12,7 +13,15 @@ import java.util.*;
 /** Explicit hit-to-core transfer: no living entities or proxy hitboxes are spawned. */
 public final class BodyDamageBridge {
  private static final String HITS="SableLifeHitCreatures";
- public interface BlastProfile{double sablelife$blastRange();float sablelife$blastDamage(double distance);}
+ public interface BlastProfile {
+  double sablelife$blastRange();
+  float sablelife$blastDamage(double distance);
+  default DamageSource sablelife$blastSource(DamageSource fallback) { return fallback; }
+ }
+ public interface ProjectileProfile {
+  /** NaN delegates to the standard projectile calculation. */
+  float sablelife$projectileDamage();
+ }
  public static boolean hit(Entity source,BlockHitResult hit,float amount){
   if(!(source.level() instanceof ServerLevel level)||source.isRemoved()||!Float.isFinite(amount)||amount<=0)return false;
   var core=BodyCombat.findDamageHeart(level,hit.getBlockPos());
@@ -31,6 +40,24 @@ public final class BodyDamageBridge {
   var core=BodyCombat.findDamageHeart(level,hit.getBlockPos());
   if(core==null||core.isControlCore()||core.health().state()!=HeartState.ALIVE||EntityHitboxes.blocksStructure(core))return;
   core.modules().damageBoxes.externalProjectileBody(core,source,hit,Math.min(amount,HeartHealth.MAX_CONFIGURED_HEALTH));
+ }
+
+ /** Retain the native firing interval and attribute a ranged hit to its shooter, without projectile lifetime stamps. */
+ public static DamageSource continuousRangedSource(DamageSource source) {
+  return source instanceof ContinuousRangedDamageSource ? source : new ContinuousRangedDamageSource(source);
+ }
+
+ /** The caller supplies the native weapon's accepted block contact after its firing interval has elapsed. */
+ public static void continuousRangedBody(DamageSource source, BlockHitResult hit, float amount) {
+  var attacker = source.getEntity() != null ? source.getEntity() : source.getDirectEntity();
+  if (attacker == null || !(attacker.level() instanceof ServerLevel level) || attacker instanceof LivingEntity && attacker.isRemoved()
+      || hit.getType() != HitResult.Type.BLOCK || !Double.isFinite(hit.getLocation().lengthSqr())
+      || !Float.isFinite(amount) || amount <= 0) return;
+  var core = BodyCombat.findDamageHeart(level, hit.getBlockPos());
+  if (core == null || core.isRemoved() || core.isControlCore() || core.health().state() != HeartState.ALIVE
+      || EntityHitboxes.blocksStructure(core)) return;
+  core.modules().damageBoxes.continuousRangedBody(core, continuousRangedSource(source), hit,
+      Math.min(amount, HeartHealth.MAX_CONFIGURED_HEALTH));
  }
  public static float contact(Entity source,BlockHitResult hit,float damage){
   if(source==null||source.isRemoved()||source instanceof LivingEntity living&&!living.isAlive()||!(source.level() instanceof ServerLevel level)||hit==null||hit.getType()!=HitResult.Type.BLOCK||!Double.isFinite(hit.getLocation().lengthSqr())||!Float.isFinite(damage)||damage<=0)return 0;

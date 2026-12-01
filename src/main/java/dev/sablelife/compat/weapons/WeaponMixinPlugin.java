@@ -11,13 +11,20 @@ public final class WeaponMixinPlugin implements IMixinConfigPlugin {
     public void onLoad(String mixinPackage){}
     public String getRefMapperConfig(){return null;}
     public boolean shouldApplyMixin(String target,String mixin){
+        if (mixin.startsWith("dev.sablelife.mixin.ScorchedGuns")) {
+            if (!WeaponMixinContract.supportsScorchedGuns(OptionalMod.version("scguns"))) return false;
+            return checked(mixin, target, name -> OptionalMod.classBytes("scguns", name));
+        }
         if(mixin.startsWith("dev.sablelife.mixin.Ntgl")&&!supported("ntgl","3.2.0"))return false;
         if (mixin.endsWith(".TaczBreachingDamageMixin")
                 && (!supported("tacz", "1.1.8-hotfix-r7") || !supported("tacz_tactical_breaching", "1.0.5"))) return false;
         if(mixin.endsWith(".CgsBlazeProjectileMixin")&&(!supported("ntgl","3.2.0")||!supported("cgs","1.4.9")
                 ||!WeaponMixinContract.inspect("NtglProjectileMixin","com.nukateam.ntgl.common.foundation.entity.ProjectileEntity",
                         OptionalMod::classBytes).compatible()))return false;
-        var result=WeaponMixinContract.inspect(mixin,target,OptionalMod::classBytes);
+        return checked(mixin, target, OptionalMod::classBytes);
+    }
+    private static boolean checked(String mixin, String target, java.util.function.Function<String, byte[]> classes) {
+        var result=WeaponMixinContract.inspect(mixin,target,classes);
         if(!result.compatible()&&!result.reason().equals("Target class is absent"))
             com.mojang.logging.LogUtils.getLogger().warn("Sable Life skipped optional weapon hook {} for {}: {}",mixin,target,result.reason());
         return result.compatible();

@@ -153,13 +153,11 @@ public final class BodyCombat {
         String creature = heart.creatureId().toString();
         // Persist on the arrow so a stuck/reloaded/released arrow cannot damage the same creature again.
         if (hits.getBoolean(creature) || hits.getAllKeys().size() >= 64) return;
-        // Vanilla arrows scale with their flight speed; a thrown trident's entity damage is a fixed 8 HP.
-        double rawDamage = arrow instanceof ThrownTrident
-                ? 8.0
-                : arrow.getDeltaMovement().length() * arrow.getBaseDamage();
-        if (!Double.isFinite(rawDamage) || rawDamage <= 0) return;
-        int damage = Mth.ceil(Math.min(rawDamage, HeartHealth.MAX_CONFIGURED_HEALTH));
-        if (arrow.isCritArrow()) damage += arrow.getRandom().nextInt(damage / 2 + 2);
+        float damage = arrow instanceof BodyDamageBridge.ProjectileProfile profile
+                ? profile.sablelife$projectileDamage()
+                : Float.NaN;
+        if (Float.isNaN(damage)) damage = vanillaArrowDamage(arrow);
+        if (!Float.isFinite(damage) || damage <= 0) return;
         float before = heart.health().current();
         if (!heart.modules().damageBoxes.bodyDamage(heart,arrow,hit.getBlockPos(),Math.min(damage,HeartHealth.MAX_CONFIGURED_HEALTH),true,false,true)) return;
         dev.sablelife.attack.AttackHitCredit.record(arrow,Math.max(0,before-heart.health().current()));
@@ -167,6 +165,15 @@ public final class BodyCombat {
         arrow.getPersistentData().put(ARROW_HITS, hits);
         feedback(level, hit, heart, before - heart.health().current(), arrow.getOwner() instanceof Player player ? player : null, false);
         // Leave the impact uncancelled so Sable can embed the arrow and apply its physical impulse normally.
+    }
+
+    private static float vanillaArrowDamage(AbstractArrow arrow) {
+        // Vanilla arrows scale with their flight speed; a thrown trident's entity damage is a fixed 8 HP.
+        double raw = arrow instanceof ThrownTrident ? 8.0 : arrow.getDeltaMovement().length() * arrow.getBaseDamage();
+        if (!Double.isFinite(raw) || raw <= 0) return 0;
+        int damage = Mth.ceil(Math.min(raw, HeartHealth.MAX_CONFIGURED_HEALTH));
+        if (arrow.isCritArrow()) damage += arrow.getRandom().nextInt(damage / 2 + 2);
+        return damage;
     }
 
     static void feedback(ServerLevel level, BlockHitResult hit, HeartBlockEntity heart, float damage, Player attacker, boolean critical) {
