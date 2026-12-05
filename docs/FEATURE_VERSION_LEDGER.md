@@ -256,3 +256,5 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 142. 待发布。「目标对准」可用独立于正面的世界标记持续对准指定地点。沿用六方向信号，指挥棒指令结束后恢复该地点，蓝图复制时重映射地点。手册修订 269。 / Target Alignment can aim at a specified world location with a mark separate from its front mark. It uses the six directional signals, returns to the saved location after Command Wand orders, and remaps it on blueprint placement. Unreleased, manual revision 269.
 
 143. 待发布。生命核心设置增加目标优先级面板及默认关闭的「近期伤害优先」。反击期间使用最近 5 秒实际受到的伤害，冷却期间按所选策略索敌。两段时长可独立设置为 1–30 秒，默认各 3 秒。 / Heart Core settings add a priority panel with optional, default-off recent damage ranking. Counterattacks use actual damage the core took over the last five seconds, and cooldown uses the selected strategy. Each duration can be set from 1 to 30 seconds and defaults to 3 seconds. Unreleased.
+
+144. 待发布。目标感应可将当前目标的距离映射为 1–15 的红石信号，失去目标时归 0，支持标记面、内部频道和外部频率。固定强度仍为默认。手册修订 270。 / Target Sensor can map the current target’s distance to a 1–15 redstone signal through its marked face, internal channel, and external frequency. With no target, the output is 0. Fixed power remains the default. Unreleased, manual revision 270.

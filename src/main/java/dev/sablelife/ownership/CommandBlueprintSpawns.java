@@ -164,9 +164,12 @@ public final class CommandBlueprintSpawns extends SavedData {
                 job.cleanup = true; setDirty();
                 var placement = PhotomancyRespawnBridge.createSpawn(job.template, new CompoundTag(), job.origin, null);
                 build = placement;
+                var player = placementPlayer(server, job);
+                var actor = player != null && player.hasPermissions(2) ? player : null;
+                BlueprintFactionPlacement.Result<String> result;
                 try {
-                    if (!BlueprintFactionPlacement.withActor(level, factionActor(server, job),
-                            () -> placement.step(level)).equals("DONE")) throw new Rejected("failed");
+                    result = BlueprintFactionPlacement.trackPlayerPlacement(level, actor, player, () -> placement.step(level));
+                    if (!result.value().equals("DONE")) throw new Rejected("failed");
                 } finally {
                     job.bodies.addAll(build.bodies());
                     job.placement = BlueprintCleanup.placement(build.save());
@@ -177,9 +180,9 @@ public final class CommandBlueprintSpawns extends SavedData {
                     var core = build.heart(level);
                     if (core == null) throw new Rejected("activation");
                     if (core.relations().hasPendingBlueprintFaction()) {
-                        source(server, level, job).sendSuccess(() -> Component.translatable("command.sablelife.blueprint.faction_pending"), false);
                         job.activate = false;
                         complete(server, level, job);
+                        source(server, level, job).sendSuccess(BlueprintFactionPlacement::pendingFactionMessage, false);
                         break;
                     }
                     job.creature = core.creatureId(); setDirty();
@@ -191,6 +194,7 @@ public final class CommandBlueprintSpawns extends SavedData {
                     }
                 }
                 complete(server, level, job);
+                if (result.factionPending()) player.displayClientMessage(BlueprintFactionPlacement.pendingFactionMessage(), false);
             } catch (RuntimeException exception) {
                 job.cleanup = true;
                 if (build != null) job.bodies.addAll(build.bodies());
@@ -210,9 +214,9 @@ public final class CommandBlueprintSpawns extends SavedData {
     private static CommandSourceStack source(MinecraftServer server, ServerLevel level, Job job) {
         return job.source == null ? server.createCommandSourceStack().withLevel(level) : job.source;
     }
-    private static ServerPlayer factionActor(MinecraftServer server, Job job) {
+    private static ServerPlayer placementPlayer(MinecraftServer server, Job job) {
         if (job.source == null || !(job.source.source instanceof ServerPlayer player)) return null;
-        return server.getPlayerList().getPlayer(player.getUUID()) == player && player.hasPermissions(2) ? player : null;
+        return server.getPlayerList().getPlayer(player.getUUID()) == player ? player : null;
     }
     private static boolean cleanup(ServerLevel level, Job job) {
         try {

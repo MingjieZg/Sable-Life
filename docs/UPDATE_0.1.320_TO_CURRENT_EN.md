@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Target Sensor distance output
+
+- Choose Fixed or Distance under Output mode. Distance uses the sensor’s current target to produce a signal from 1 to 15, with higher power for nearer targets and 0 when no target remains. Set the distances for full and minimum power, or enter 0 to use the corresponding detection boundary. With sight memory enabled, an obscured target’s signal uses its last visible position.
+- The distance signal uses the marked face, internal channel, and external frequency. Fixed remains the default for new and existing modules. Switching back restores the saved fixed power and inversion settings. Entry 144, manual revision 270.
+
 ### Wingtip trail
 
 - Distortion trail has a Wingtip trail style. Refraction ribbon remains the default, and existing modules keep their original effect.
@@ -53,7 +58,12 @@
 
 ### Stability fixes
 
+- After successfully placing a blueprint, a player receives one reminder if a Heart Core they can edit still needs a faction binding. Blueprints with a valid automatic faction mapping are ready to use.
+- Added optional damage compatibility with Epic Fight: Nightfall. Native Pioneer, Broadblade, and Yamato melee attacks can hit living structures, and Yamato's Judgment Cut End preserves its timed damage pulses. Body and Entity Hitbox contacts with the same Heart Core count as one hit per phase. The melee and Judgment Cut End hooks are enabled independently after their interfaces pass validation. Nightfall 3.4.0's effects configuration can still interrupt Judgment Cut End casts on dedicated servers.
+- Fixed Maimed Mobs structure crushing instantly killing a Heart Core through its Entity Hitbox. When the compatibility check passes, Maimed Mobs skips virtual hitboxes and still crushes ordinary mobs.
+- Entity hitboxes ignore attackerless wall impacts and block suffocation so incidental overlap cannot drain the core's health. Weapon damage follows the configured Body, Entity Hitbox, or Hybrid mode.
 - Expanded Scorched Guns 2 damage compatibility covers projectile types, ricochets, electrical arcs, shrapnel, beams, gun melee, explosions, and turrets. Living structures resolve damage according to their Body, Entity Hitbox, or Hybrid mode. Hybrid counts each hit once and preserves separate projectiles and native damage phases. The adapters are based on Unofficial Port 1.1.6.1 and Neoforged 1.5. Each damage hook checks its native interface before enabling on newer versions.
+- Collision check defaults to Off for new Signal Turning modules, matching Auto Facing. Existing modules use their saved setting. Legacy modules with no saved value use On.
 - With Photomancy 1.0.1, Let it Walk! Redstone Control 1.2.0 and later can use this compatibility bridge when the Receiver passes the startup binding-data check. Redstone Receivers placed by the blueprint tool reconnect to the Walker cores placed with them and retain their wireless frequencies. Existing blueprints can restore links when both the Receiver and its target core were saved. If the target was left out, bind the Receiver again after placement.
 - Let it Walk! 1.0.0 Connector and Create-powered Walkers share the existing leg damage routing, hit deduplication, and hull-death cleanup. Version 0.1.5 is still supported.
 - Fixed deactivation for multipart creatures with Force Chunk Loading enabled. Both the core screen and the Creative Release Tool now clear the creature's loading tickets while preserving tickets owned by other creatures.

@@ -23,6 +23,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
     private static final java.util.regex.Pattern BUILTIN_NUMBER = java.util.regex.Pattern.compile("-?[0-9]{0,5}(\\.[0-9]{0,2})?");
     private static final java.util.regex.Pattern ADDON_NUMBER = java.util.regex.Pattern.compile("[-+]?[0-9]*(\\.[0-9]*)?([eE][-+]?[0-9]*)?");
     private static final java.util.regex.Pattern AIM_OFFSET_NUMBER = java.util.regex.Pattern.compile("-?[0-9]{0,3}(\\.[0-9]{0,6})?");
+    private static final java.util.regex.Pattern SENSOR_DISTANCE_NUMBER = java.util.regex.Pattern.compile("[0-9]{0,3}");
     public static boolean marking;
     private static final UUID NONE = new UUID(0, 0);
     private UUID selected = NONE, last = NONE;
@@ -685,7 +686,12 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             nextFields = nextFields.stream().filter(field -> ModuleDistortionTrail.visible(m, field.key())).toList();
         if(m!=null&&m.type().equals("motion_damping"))nextFields=nextFields.stream().filter(f->!PhysicsModuleFields.directionField(f.key())&&(!f.key().equals("dampDuration")||m.value("dampMode")==1)).toList();
         if (m != null && m.type().equals("particles")) nextFields = nextFields.stream().filter(f -> dev.sablelife.module.ParticlePattern.visibleField(m, f.key())).toList();
-        if (m != null && m.type().equals("sensor") && m.value("shape") != 1) nextFields = nextFields.stream().filter(f -> !f.key().equals("frontWidth")).toList();
+        if (m != null && m.type().equals("sensor")) {
+            boolean distance = ModuleFields.sensorDistanceOutput(m);
+            nextFields = nextFields.stream().filter(f -> m.value("shape") == 1 || !f.key().equals("frontWidth"))
+                    .filter(f -> distance ? !f.key().equals("sensorPower") && !f.key().equals("sensorInvert")
+                            : !ModuleFields.sensorDistanceField(f.key())).toList();
+        }
         if (m != null && m.type().equals("laser")) nextFields = nextFields.stream().filter(f -> dev.sablelife.module.LaserSweep.visible(m, f.key())).toList();
         if (m != null && m.type().equals("signal_turn"))
             nextFields = nextFields.stream().filter(f -> ModuleSignalTurn.visible(m, f.key())).toList();
@@ -920,11 +926,15 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                     applyButtons.get(i).setTooltip(tooltip);
                     boolean addonOption = field.key().startsWith("addon_");
                     boolean aimOffset=m.type().equals("auto_facing")&&ModuleFields.facingOffset(field.key());
-                    box.setFilter(value -> announcement || (addonOption ? ADDON_NUMBER : aimOffset ? AIM_OFFSET_NUMBER : BUILTIN_NUMBER).matcher(value).matches());
-                    box.setMaxLength(announcement ? ModuleFields.ARENA_ANNOUNCEMENT_LENGTH : addonOption ? 32 : aimOffset ? 12 : 8);
+                    boolean sensorDistance = ModuleFields.sensorDistanceField(field.key());
+                    box.setFilter(value -> announcement || (addonOption ? ADDON_NUMBER : aimOffset ? AIM_OFFSET_NUMBER
+                            : sensorDistance ? SENSOR_DISTANCE_NUMBER : BUILTIN_NUMBER).matcher(value).matches());
+                    box.setMaxLength(announcement ? ModuleFields.ARENA_ANNOUNCEMENT_LENGTH : addonOption ? 32 : aimOffset ? 12 : sensorDistance ? 3 : 8);
                     if ((!box.isFocused() && !(field.key().equals("redstoneRampStart")&&rampEnd.isFocused())) || !last.equals(selected)) {
                         double value = m.value(field.key()) / field.scale();
-                        box.setValue(announcement ? ArenaBattleTitle.input(m, field.key()) : addonOption ? Double.toString(value) : aimOffset ? java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString() : String.format(Locale.ROOT, "%.2f", value));
+                        box.setValue(announcement ? ArenaBattleTitle.input(m, field.key()) : addonOption ? Double.toString(value)
+                                : aimOffset ? java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+                                : sensorDistance ? Integer.toString((int) value) : String.format(Locale.ROOT, "%.2f", value));
                         if (ArenaBattleTitle.isTemplate(field.key())) box.moveCursorToStart(false);
                     }
                     if (announcement || field.key().equals("spawnArenaRole")) {
@@ -1114,7 +1124,9 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             double precision=aimOffset?1_000_000:100;
             double next = Math.clamp(Math.round((value + Math.signum(vertical) * step) * precision) / precision,
                     field.min() / field.scale(), displayedMaximum(selected(), field));
-            box.setValue(aimOffset?java.math.BigDecimal.valueOf(next).stripTrailingZeros().toPlainString():String.format(Locale.ROOT, "%.2f", next)); apply(i); box.setFocused(true); return true;
+            box.setValue(aimOffset ? java.math.BigDecimal.valueOf(next).stripTrailingZeros().toPlainString()
+                    : ModuleFields.sensorDistanceField(field.key()) ? Integer.toString((int) next) : String.format(Locale.ROOT, "%.2f", next));
+            apply(i); box.setFocused(true); return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontal, vertical);
     }
@@ -1251,7 +1263,14 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         if (m.type().equals("trigger_sound")) runtime = running ? m.value("contactMode")==1 ? "runtime_trigger_sound_contact" : m.value("soundMode") == 0 ? "runtime_trigger_sound_once" : "runtime_trigger_sound_repeat" : "runtime_trigger_sound_waiting";
         if (m.type().equals("bgm")) runtime = running && (snapshot.getBoolean("ControlCore")||m.value("bgmStart") == 1) ? "runtime_bgm_range"
                 : running && snapshot.getBoolean("BgmStarted") ? "runtime_bgm" : "runtime_bgm_waiting";
-        if(running&&m.type().equals("sensor")){var sensorState=snapshot.getList("Modules",10).getCompound(modules.indexOf(m));runtime=sensorState.getBoolean("SensorDetected")?m.value("sensorInvert")==1?"runtime_sensor_detected_low":"runtime_detected":sensorState.getBoolean("SensorPowered")?"runtime_sensor_absent_high":"runtime_target_waiting";}
+        if (running && m.type().equals("sensor")) {
+            var state = snapshot.getList("Modules", 10).getCompound(modules.indexOf(m));
+            runtime = state.getBoolean("SensorDetected") ? "runtime_detected" : "runtime_target_waiting";
+            if (!ModuleFields.sensorDistanceOutput(m) && m.value("sensorInvert") == 1) {
+                if (state.getBoolean("SensorDetected")) runtime = "runtime_sensor_detected_low";
+                else if (state.getBoolean("SensorPowered")) runtime = "runtime_sensor_absent_high";
+            }
+        }
         if(m.type().equals("summoned_weapon")){var summon=snapshot.getList("Modules",10).getCompound(modules.indexOf(m)).getCompound("SummonRuntime");runtime=m.save().getCompound("ProjectileItem").isEmpty()?"summon_no_item":m.summonAttackId()==null||modules.stream().noneMatch(x->x.id().equals(m.summonAttackId())&&ModuleSummonedWeapon.ATTACKS.contains(x.type()))?"summon_no_attack":summon.getBoolean("Finished")?"summon_finished":summon.getBoolean("Active")?"summon_active":summon.getBoolean("Pending")?"summon_deploying":"summon_waiting";}
         if(m.type().equals("surface_field"))runtime="runtime_field_template";
         if(m.type().equals("part_break")&&m.listensToPart())runtime="runtime_part_break_damage";
@@ -1295,6 +1314,11 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                     : Component.translatable("dashboard.sablelife.navigation_tracking", data.getString("NavigationTarget"), data.getInt("NavigationLeft"), data.getInt("NavigationRight"), data.getInt("NavigationUp"), data.getInt("NavigationDown"));
         }
         if(snapshot.getBoolean("ControlCore"))runtimeLabel=Component.translatable("control.sablelife."+snapshot.getString("ControlStatus"));
+        if (running && ModuleFields.sensorDistanceOutput(m)) {
+            var state = snapshot.getList("Modules", 10).getCompound(modules.indexOf(m));
+            if (state.contains("SensorSignal")) runtimeLabel = runtimeLabel.copy().append(" | ").append(
+                    Component.translatable("dashboard.sablelife.runtime_sensor_distance_signal", state.getInt("SensorSignal")));
+        }
         float runtimeScale = Math.min(textScale(), detailWidth / (float) Math.max(1, font.width(runtimeLabel)));
         g.pose().pushPose(); g.pose().translate(detailX, imageHeight - 31, 0); g.pose().scale(runtimeScale, runtimeScale, 1);
         g.drawString(font, runtimeLabel, 0, 0, running ? 0x7BE3AA : 0xBDA5D0, false); g.pose().popPose();

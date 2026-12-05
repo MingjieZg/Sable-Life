@@ -70,10 +70,23 @@ public final class BodyDamageBridge {
   return actual;
  }
  public static boolean melee(net.minecraft.server.level.ServerPlayer player,HeartBlockEntity core,net.minecraft.core.BlockPos block,Vec3 point,float amount) {
+  return melee(player,core,block,point,amount,dev.sablelife.module.ArmorRules.HitType.MELEE,false);
+ }
+ /** A native compatibility hook already resolved the hit's phase, targets and receiver aliases. */
+ public static boolean scopedMelee(net.minecraft.server.level.ServerPlayer player,HeartBlockEntity core,net.minecraft.core.BlockPos block,Vec3 point,float amount) {
+  return scopedMelee(player,core,block,point,amount,dev.sablelife.module.ArmorRules.HitType.MELEE);
+ }
+ public static boolean scopedMelee(net.minecraft.server.level.ServerPlayer player,HeartBlockEntity core,net.minecraft.core.BlockPos block,Vec3 point,float amount,dev.sablelife.module.ArmorRules.HitType type) {
+  return melee(player,core,block,point,amount,type,true);
+ }
+ private static boolean melee(net.minecraft.server.level.ServerPlayer player,HeartBlockEntity core,net.minecraft.core.BlockPos block,Vec3 point,float amount,dev.sablelife.module.ArmorRules.HitType type,boolean scoped) {
   var level=player.serverLevel();
   if(player.isSpectator()||core.getLevel()!=level||core.isRemoved()||core.isControlCore()||!Float.isFinite(amount)||amount<=0
       ||!BodyCombat.ownsDamageBlock(level,core,block))return false;
-  float before=core.health().current();if(!core.modules().damageBoxes.bodyDamage(core,player,block,Math.min(amount,HeartHealth.MAX_CONFIGURED_HEALTH),false,false,dev.sablelife.module.ArmorRules.HitType.MELEE))return false;
+  float before=core.health().current();
+  float bounded=Math.min(amount,HeartHealth.MAX_CONFIGURED_HEALTH);
+  boolean applied=scoped?core.damageAt(block,bounded,player,type):core.modules().damageBoxes.bodyDamage(core,player,block,bounded,false,false,type);
+  if(!applied)return false;
   BodyCombat.feedback(level,new BlockHitResult(point,net.minecraft.core.Direction.UP,block,false),core,before-core.health().current(),player,false);return true;
  }
  // Iron's Arms 'n Artifice resolves per-pellet damage from current velocity through resolveDamage().

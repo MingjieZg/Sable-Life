@@ -79,7 +79,7 @@ public final class EntityHitboxes {
         if(Boolean.FALSE.equals(route)||Boolean.TRUE.equals(route)&&!continuous)return false;
         if(oneShot){var data=source.getPersistentData();var seen=data.getCompound("SableLifeHitCreatures");String id=core.creatureId().toString();if(seen.getBoolean(id)||seen.getAllKeys().size()>=64)return false;seen.putBoolean(id,true);data.put("SableLifeHitCreatures",seen);}
         bodyClaims.put(key,true);
-        pending.entrySet().removeIf(e->!(e.getKey() instanceof DamageSource)&&key.equals(identity(e.getValue().source)));
+        pending.entrySet().removeIf(e->!(e.getKey() instanceof DamageSource)&&!(e.getKey() instanceof NativeMeleeStrike.HitKey)&&key.equals(identity(e.getValue().source)));
         return core.damageAt(block,raw,source,hitType);
     }
     /** Body and receiver contributions share the exact native explosion DamageSource. */
@@ -161,15 +161,17 @@ public final class EntityHitboxes {
         currentTick(core);
         var direct=source.getDirectEntity();Object key;
         if(BodyExplosionDamage.routedTerrainSource(source,claimTick))return; // Explicit spell damage already owns this visual/terrain explosion.
+        var nativeStrike = NativeMeleeStrike.current(box, source);
         boolean sourceKeyed = explosion(source) || source instanceof ContinuousRangedDamageSource;
-        if(sourceKeyed)key=source;
+        if(nativeStrike!=null)key=nativeStrike.key(source);
+        else if(sourceKeyed)key=source;
         else if(direct!=null&&ExternalProjectileDamageSource.identifiesProjectile(source)){
             // One projectile uses its first effective receiver for this tick, even if that part is fully immune.
             key=direct.getUUID();
             if(pending.containsKey(key))return;
         }else key=new Attack(direct==null?null:direct.getUUID(),source.getEntity()==null?null:source.getEntity().getUUID(),source.typeHolder(),core.getLevel().getGameTime());
         if(settled.contains(key))return;
-        if(!sourceKeyed){
+        if(!sourceKeyed&&nativeStrike==null){
             if(Boolean.TRUE.equals(bodyClaims.get(identity(source))))return;
             if(direct!=null&&!(direct instanceof ExternalProjectileDamageSource.RepeatedImpact)
                     &&direct.getPersistentData().getCompound("SableLifeHitCreatures").getBoolean(core.creatureId().toString()))return;
@@ -206,9 +208,10 @@ public final class EntityHitboxes {
         currentTick(core);if(pending.isEmpty())return;
         var hits=new ArrayList<>(pending.entrySet());pending.clear();if(core.isRemoved()||core.health().state()!=HeartState.ALIVE)return;
         for(var entry:hits){if(core.health().state()!=HeartState.ALIVE)break;var hit=entry.getValue();if(!settled.add(entry.getKey()))continue;var direct=hit.source.getDirectEntity();boolean sourceKeyed=entry.getKey() instanceof DamageSource;
-            if(!sourceKeyed){UUID identity=identity(hit.source);if(Boolean.TRUE.equals(bodyClaims.get(identity)))continue;if(identity!=null)bodyClaims.put(identity,false);}
-            if(direct!=null&&!sourceKeyed&&ExternalProjectileDamageSource.singleImpact(hit.source)){var data=direct.getPersistentData();var seen=data.getCompound("SableLifeHitCreatures");var id=core.creatureId().toString();if(seen.getBoolean(id))continue;if(seen.getAllKeys().size()>=64)continue;seen.putBoolean(id,true);data.put("SableLifeHitCreatures",seen);}
-            float fraction=acceptedFraction(hit);if(fraction<=0)continue;
+            boolean nativeStrike=entry.getKey() instanceof NativeMeleeStrike.HitKey;
+            if(!sourceKeyed&&!nativeStrike){UUID identity=identity(hit.source);if(Boolean.TRUE.equals(bodyClaims.get(identity)))continue;if(identity!=null)bodyClaims.put(identity,false);}
+            if(direct!=null&&!sourceKeyed&&!nativeStrike&&ExternalProjectileDamageSource.singleImpact(hit.source)){var data=direct.getPersistentData();var seen=data.getCompound("SableLifeHitCreatures");var id=core.creatureId().toString();if(seen.getBoolean(id))continue;if(seen.getAllKeys().size()>=64)continue;seen.putBoolean(id,true);data.put("SableLifeHitCreatures",seen);}
+            float fraction=nativeStrike?1:acceptedFraction(hit);if(fraction<=0)continue;
             var attackerEntity=hit.source.getEntity();
             float before=core.health().current();boolean applied=core.damageFromHit(hit.part,hit.damage*fraction,attackerEntity!=null?attackerEntity:direct,hit.source,null);float actual=Math.max(0,before-core.health().current());
             if(applied){

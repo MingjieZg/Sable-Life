@@ -69,3 +69,9 @@ config="sablelife.littletiles.mixins.json"
 
 [[mixins]]
 config="sablelife.entity-pass-through.mixins.json"
+
+[[mixins]]
+config="sablelife.maimed-mobs.mixins.json"
+
+[[mixins]]
+config="sablelife.nightfall.mixins.json"

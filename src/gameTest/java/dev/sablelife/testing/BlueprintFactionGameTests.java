@@ -3,6 +3,7 @@ package dev.sablelife.testing;
 import com.mojang.authlib.GameProfile;
 import dev.rew1nd.sableschematicapi.blueprint.SableBlueprintExporter;
 import dev.rew1nd.sableschematicapi.blueprint.SableBlueprintFiles;
+import dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles;
 import dev.rew1nd.sableschematicapi.network.BlueprintToolServerActions;
 import dev.rew1nd.sableschematicapi.tool.SableSchematicApiItems;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
@@ -19,7 +20,9 @@ import dev.sablelife.heart.FactionRegistry;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.heart.HeartSettingsMenu;
 import dev.sablelife.module.ModuleNetworking;
+import dev.sablelife.ownership.CommandBlueprintSpawns;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.embedded.EmbeddedChannel;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.Set;
@@ -32,9 +35,15 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.Connection;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
@@ -43,6 +52,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
 
 @GameTestHolder("sablelife_owner_tests")
 @PrefixGameTestTemplate(false)
@@ -272,6 +282,7 @@ public final class BlueprintFactionGameTests {
 
             var same = place(test, playerSource(test, importer, 12), fileName);
             test.assertTrue(sourceId.equals(same.relations().faction()), "Official same-world placement did not restore the local faction");
+            test.assertTrue(importer.pendingReminders == 0, "Already assigned faction triggered a placement reminder");
 
             var nativeData = Files.readAllBytes(path);
             var tool = new ItemStack(SableSchematicApiItems.BLUEPRINT_TOOL.get());
@@ -286,10 +297,13 @@ public final class BlueprintFactionGameTests {
             test.assertTrue(pending.relations().faction() == null && portable.equals(pending.relations().blueprintFaction())
                             && pending.relations().priority() == 2,
                     "Cross-world placement bound a same-name local faction or lost pending metadata");
+            test.assertTrue(importer.pendingReminders == 3 && other.pendingReminders == 0,
+                    "An unresolved command placement must remind only its player");
 
             test.assertTrue(destination.bindBlueprintFaction(importer, portable, replacement), "Could not confirm the actual player's mapping");
             var bound = place(test, playerSource(test, importer, 28), fileName);
             test.assertTrue(replacement.equals(bound.relations().faction()), "Official loader ignored authorized actor-specific binding");
+            test.assertTrue(importer.pendingReminders == 3, "Remembered faction mapping triggered an extra reminder");
 
             var console = server.createCommandSourceStack().withLevel(level).withEntity(importer)
                     .withPosition(test.absoluteVec(new Vec3(36, 40, 14)));
@@ -297,6 +311,7 @@ public final class BlueprintFactionGameTests {
             var actorless = place(test, console, fileName);
             test.assertTrue(actorless.relations().faction() == null && portable.equals(actorless.relations().blueprintFaction()),
                     "Console execution borrowed a player's remembered faction binding");
+            test.assertTrue(importer.pendingReminders == 3, "Actorless placement notified a borrowed player entity");
 
             var beforeTool = bodyIds(level);
             requestToolPlacement(test, importer, fileName, nativeData, 44);
@@ -307,12 +322,15 @@ public final class BlueprintFactionGameTests {
                     "Fixture needs a Creative non-operator with the tool and a valid mapping");
             requestToolPlacement(test, other, fileName, nativeData, 44);
             test.assertTrue(beforeTool.equals(bodyIds(level)), "A Creative non-operator used the tool to place a structure");
+            test.assertTrue(importer.pendingReminders == 3 && other.pendingReminders == 0,
+                    "Rejected Blueprint Tool request triggered a placement reminder");
             importer.setItemInHand(InteractionHand.OFF_HAND, tool.copy());
             requestToolPlacement(test, importer, fileName, nativeData, 44);
             var toolPlacement = restoredCore(test, beforeTool);
             test.assertTrue(replacement.equals(toolPlacement.relations().faction())
                             && portable.equals(toolPlacement.relations().blueprintFaction()),
                     "Official Blueprint Tool ignored the authorized holder's remembered faction");
+            test.assertTrue(importer.pendingReminders == 3, "Mapped Blueprint Tool placement reminded again");
         } finally {
             savedData.set("sablelife_factions", originalRegistry);
             originalRegistry.delete(importer, sourceId);
@@ -326,7 +344,7 @@ public final class BlueprintFactionGameTests {
         test.succeed();
     }
 
-    private static void verifyFirstPlacementInEmptyRegistry(GameTestHelper test, ServerPlayer importer,
+    private static void verifyFirstPlacementInEmptyRegistry(GameTestHelper test, RecordingActor importer,
             BlueprintFaction source, String fileName, byte[] nativeData, ItemStack tool) throws Exception {
         var level = test.getLevel();
         var destination = new FactionRegistry();
@@ -334,8 +352,12 @@ public final class BlueprintFactionGameTests {
         importer.setItemInHand(InteractionHand.OFF_HAND, tool.copy());
         try {
             var beforeFirst = bodyIds(level);
+            requestToolPlacement(test, importer, fileName, new byte[] { 1, 2, 3 }, 52);
+            test.assertTrue(beforeFirst.equals(bodyIds(level)) && importer.pendingReminders == 0,
+                    "Failed Blueprint Tool load triggered a placement reminder");
             requestToolPlacement(test, importer, fileName, nativeData, 52);
             var first = restoredCore(test, beforeFirst);
+            test.assertTrue(importer.pendingReminders == 1, "First unresolved Blueprint Tool placement must remind once");
             var firstMenu = new HeartSettingsMenu(1, importer.getInventory(), first);
             var initial = firstMenu.snapshot();
             var view = initial.getCompound("BlueprintFactionView");
@@ -355,6 +377,7 @@ public final class BlueprintFactionGameTests {
             var pending = place(test, playerSource(test, importer, 60), fileName);
             test.assertTrue(pending.relations().hasPendingBlueprintFaction() && source.equals(pending.relations().blueprintFaction()),
                     "Placement after skipping did not remain pending");
+            test.assertTrue(importer.pendingReminders == 2, "Skipping one copy suppressed the next unresolved placement reminder");
             var menu = new HeartSettingsMenu(2, importer.getInventory(), pending);
             String draft = menu.snapshot().getCompound("BlueprintFactionView").getString("CreatedName");
             int flags = HeartSettingsMenu.factionFlags(source.privateFaction(), source.friendlyFire(), source.alliedFire());
@@ -373,8 +396,118 @@ public final class BlueprintFactionGameTests {
             test.assertTrue(local.equals(repeat.relations().faction()) && source.equals(repeat.relations().blueprintFaction())
                             && destination.snapshot(importer).size() == 1,
                     "Later official placement did not bind the same faction or created a duplicate");
+            test.assertTrue(importer.pendingReminders == 2, "Later Blueprint Tool placement with a saved mapping reminded again");
         } finally {
             importer.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        }
+    }
+
+    @GameTest(template = "combat", batch = "blueprint_faction_reminder", timeoutTicks = 100)
+    public static void MultiplePendingCoresShareOnePlacementReminder(GameTestHelper test) throws Exception {
+        if (!PhotomancyCompatibility.available()) {
+            test.succeed();
+            return;
+        }
+        var level = test.getLevel();
+        var server = level.getServer();
+        var savedData = server.overworld().getDataStorage();
+        var sourceRegistry = FactionRegistry.get(server);
+        var player = actor(test, "ReminderAuthor", true);
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String fileName = "faction_reminder_" + suffix;
+        var path = SableBlueprintFiles.path(server, fileName);
+        var commandPath = SableBlueprintRootFiles.path(server, fileName);
+        var previousBodies = bodyIds(level);
+        var firstFaction = sourceRegistry.create(player, "First faction " + suffix);
+        var secondFaction = sourceRegistry.create(player, "Second faction " + suffix);
+        test.assertTrue(firstFaction != null && secondFaction != null, "Could not create both source factions");
+        try {
+            var pos = test.absolutePos(new BlockPos(4, 40, 4));
+            var adjacent = pos.east();
+            level.setBlockAndUpdate(pos, SableLife.HEART.get().defaultBlockState());
+            level.setBlockAndUpdate(adjacent, SableLife.HEART.get().defaultBlockState());
+            var body = SubLevelAssemblyHelper.assembleBlocks(level, pos, List.of(pos, adjacent),
+                    new BoundingBox3i(pos.getX(), pos.getY(), pos.getZ(), adjacent.getX(), adjacent.getY(), adjacent.getZ()));
+            var root = body.getPlot().getCenterBlock();
+            ((HeartBlockEntity) level.getBlockEntity(root)).relations().faction(firstFaction);
+            ((HeartBlockEntity) level.getBlockEntity(root.east())).relations().faction(secondFaction);
+            var exported = SableBlueprintExporter.exportSelected(level, pos.getCenter(), List.of(body.getUniqueId()));
+            Files.createDirectories(path.getParent());
+            NbtIo.writeCompressed(exported.save(), path);
+            Files.createDirectories(commandPath.getParent());
+            Files.copy(path, commandPath);
+            savedData.set("sablelife_factions", new FactionRegistry());
+
+            var placed = place(test, playerSource(test, player, 12), fileName);
+            var second = level.getBlockEntity(placed.getBlockPos().east());
+            test.assertTrue(placed.relations().hasPendingBlueprintFaction()
+                            && second instanceof HeartBlockEntity other && other.relations().hasPendingBlueprintFaction(),
+                    "Placement did not restore the two unresolved cores");
+            test.assertTrue(player.pendingReminders == 1, "One placement sent more than one pending faction reminder");
+            verifyQueuedPlacementReminder(test, fileName);
+        } finally {
+            savedData.set("sablelife_factions", sourceRegistry);
+            sourceRegistry.delete(player, firstFaction);
+            sourceRegistry.delete(player, secondFaction);
+            Files.deleteIfExists(path);
+            Files.deleteIfExists(commandPath);
+            for (var candidate : List.copyOf(SubLevelContainer.getContainer(level).getAllSubLevels())) {
+                if (candidate instanceof ServerSubLevel created && !previousBodies.contains(created.getUniqueId())) {
+                    StructureRemovalApi.remove(level, created);
+                }
+            }
+        }
+        test.succeed();
+    }
+
+    private static void verifyQueuedPlacementReminder(GameTestHelper test, String name) throws Exception {
+        var level = test.getLevel();
+        var server = level.getServer();
+        var players = server.getPlayerList();
+        var profile = new GameProfile(UUID.randomUUID(), "ReminderOperator");
+        var messages = new java.util.ArrayList<Component>();
+        var feedback = new java.util.ArrayList<Component>();
+        var player = new ServerPlayer(server, level, profile, ClientInformation.createDefault()) {
+            @Override protected int getPermissionLevel() { return 2; }
+
+            @Override public void displayClientMessage(Component message, boolean overlay) {
+                if (!overlay && isPendingReminder(message)) messages.add(message);
+                super.displayClientMessage(message, overlay);
+            }
+
+            @Override public void sendSystemMessage(Component message, boolean overlay) {
+                feedback.add(message);
+                super.sendSystemMessage(message, overlay);
+            }
+        };
+        var connection = new Connection(PacketFlow.SERVERBOUND);
+        var channel = new EmbeddedChannel(connection);
+        NetworkRegistry.configureMockConnection(connection);
+        try {
+            players.placeNewPlayer(connection, player, CommonListenerCookie.createInitial(profile, false));
+            player.setGameMode(GameType.CREATIVE);
+            var source = playerSource(test, player, 28);
+            var block = BlockPos.containing(source.getPosition());
+            for (int dx : new int[] { -4, 4 }) for (int dz : new int[] { -4, 4 }) {
+                level.getChunkAt(block.offset(dx, 0, dz));
+            }
+            var before = bodyIds(level);
+            feedback.clear();
+            int queued = server.getCommands().getDispatcher().execute("sablelife blueprint spawn " + name + " false ~ ~ ~", source);
+            test.assertTrue(queued == 1, "Sable Life command rejected the queue request at " + source.getPosition()
+                    + " with result " + queued + " and feedback " + feedback.stream().map(Component::getString).toList());
+            test.assertTrue(messages.isEmpty(), "Queued Sable Life placement reminded before successfully placing");
+            test.assertTrue(before.equals(bodyIds(level)), "Sable Life command placed a body before advancing the queued job");
+            var commands = CommandBlueprintSpawns.get(server);
+            commands.advance(server);
+            var copy = restoredCore(test, before);
+            test.assertTrue(copy.relations().hasPendingBlueprintFaction() && messages.size() == 1,
+                    "Successful dormant Sable Life placement must remind its registered player once");
+            commands.advance(server);
+            test.assertTrue(messages.size() == 1, "Completed command sent the placement reminder again");
+        } finally {
+            if (players.getPlayer(profile.getId()) == player) players.remove(player);
+            channel.finishAndReleaseAll();
         }
     }
 
@@ -448,11 +581,30 @@ public final class BlueprintFactionGameTests {
         return FactionRegistry.load(registry.save(new CompoundTag(), registries), registries);
     }
 
-    private static ServerPlayer actor(GameTestHelper test, String name, boolean operator) {
-        var player = new FakePlayer(test.getLevel(), new GameProfile(UUID.randomUUID(), name)) {
-            @Override protected int getPermissionLevel() { return operator ? 2 : 0; }
-        };
+    private static RecordingActor actor(GameTestHelper test, String name, boolean operator) {
+        var player = new RecordingActor(test.getLevel(), name, operator);
         player.setGameMode(GameType.CREATIVE);
         return player;
+    }
+
+    private static final class RecordingActor extends FakePlayer {
+        private final boolean operator;
+        int pendingReminders;
+
+        RecordingActor(ServerLevel level, String name, boolean operator) {
+            super(level, new GameProfile(UUID.randomUUID(), name));
+            this.operator = operator;
+        }
+
+        @Override protected int getPermissionLevel() { return operator ? 2 : 0; }
+
+        @Override public void displayClientMessage(Component message, boolean overlay) {
+            if (!overlay && isPendingReminder(message)) pendingReminders++;
+        }
+    }
+
+    private static boolean isPendingReminder(Component message) {
+        return message.getContents() instanceof TranslatableContents text
+                && text.getKey().equals("command.sablelife.blueprint.faction_pending");
     }
 }

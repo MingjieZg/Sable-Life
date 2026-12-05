@@ -25,6 +25,7 @@ public abstract class BlueprintCommandFactionActorMixin {
             @Local(argsOnly = true) CommandContext<CommandSourceStack> context) {
         var source = context.getSource();
         var actor = source.hasPermission(2) && source.source instanceof ServerPlayer player ? player : null;
-        return BlueprintFactionPlacement.withActor(level, actor, () -> original.call(server, level, origin, name));
+        return BlueprintFactionPlacement.withReminder(level, actor, actor,
+                () -> original.call(server, level, origin, name), BlueprintToolResult::success);
     }
 }

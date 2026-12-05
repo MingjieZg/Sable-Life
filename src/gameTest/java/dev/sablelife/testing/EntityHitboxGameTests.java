@@ -10,6 +10,7 @@ import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.*;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.item.*;
@@ -25,6 +26,36 @@ public final class EntityHitboxGameTests {
     private static VirtualModule module(HeartBlockEntity c){var m=c.modules().add("entity_hitbox");m.edit("hitboxDamageMode",0,"");m.anchors(List.of(ModuleAnchor.create(c,c.getBlockPos().east(),Direction.UP)));return m;}
     private static List<EntityHitbox> boxes(HeartBlockEntity c){c.modules().damageBoxes.tick(c);return c.modules().damageBoxes.entities();}
     private static void hp(GameTestHelper h,HeartBlockEntity c,float expected){h.assertTrue(Math.abs(c.health().current()-expected)<.001,"Expected HP "+expected+", got "+c.health().current());}
+
+    @GameTest(template = "combat", batch = "hitbox_physical_environment", timeoutTicks = 40)
+    public static void IncidentalCollisionDoesNotDamageCoreThroughReceivers(GameTestHelper test) {
+        var level = test.getLevel();
+        var sources = level.damageSources();
+        for (int mode = 0; mode <= 1; mode++) {
+            var heart = core(test, mode * 8);
+            module(heart).edit("hitboxDamageMode", mode, "");
+            var receiver = boxes(heart).getFirst();
+
+            test.assertTrue(!receiver.hurt(sources.flyIntoWall(), 1000),
+                    "Unattributed wall impact should be ignored");
+            test.assertTrue(!receiver.hurt(sources.inWall(), 8),
+                    "Unattributed block suffocation should be ignored");
+            heart.modules().damageBoxes.flush(heart);
+            hp(test, heart, 1000);
+            test.assertTrue(receiver.isAlive() && heart.health().state() == HeartState.ALIVE,
+                    "Physical overlap should leave the receiver and core active");
+
+            receiver.hurt(sources.arrow(arrow(test), null), 13);
+            heart.modules().damageBoxes.flush(heart);
+            hp(test, heart, 987);
+
+            var attributedImpact = new DamageSource(sources.flyIntoWall().typeHolder(), arrow(test));
+            receiver.hurt(attributedImpact, 7);
+            heart.modules().damageBoxes.flush(heart);
+            hp(test, heart, 980);
+        }
+        test.succeed();
+    }
 
     @GameTest(template="combat",batch="hitbox_whitelisted_attacker",timeoutTicks=320)
     public static void WhitelistedReceiverAttackersBecomeEligibleWithoutChangingTargetPriority(GameTestHelper h) {
@@ -255,6 +286,45 @@ public final class EntityHitboxGameTests {
         var other=TestActors.creative(h.getLevel());b.hurt(h.getLevel().damageSources().playerAttack(other),15);c.modules().damageBoxes.flush(c);
         h.assertTrue(!BodyDamageBridge.melee(other,c,block(c).getBlockPos(),block(c).getLocation(),50),"Body melee duplicated settled entity melee");hp(h,c,975);h.succeed();
     }
+    @GameTest(template = "combat", batch = "hitbox_native_melee_scope", timeoutTicks = 30)
+    public static void IndependentNativeMeleeCallbacksPreserveOrdinaryHurtWindow(GameTestHelper test) {
+        var heart = core(test);
+        mixed(heart);
+        module(heart);
+        var receivers = boxes(heart);
+        var receiver = receivers.getFirst();
+        var otherReceiver = receivers.getLast();
+        var attacker = TestActors.creative(test.getLevel());
+        var source = test.getLevel().damageSources().playerAttack(attacker);
+        var otherSource = new DamageSource(source.typeHolder(), attacker);
+        var damage = heart.modules().damageBoxes;
+
+        receiver.hurt(source, 10);
+        try (var strike = NativeMeleeStrike.receiver(receiver, incoming -> incoming == source)) {
+            otherReceiver.hurt(source, 30);
+            receiver.hurt(otherSource, 40);
+            receiver.hurt(source, 7);
+            receiver.hurt(source, 50);
+            test.assertTrue(strike.queued(), "First native melee callback did not queue its hit");
+        }
+        try (var strike = NativeMeleeStrike.receiver(receiver, incoming -> incoming == source)) {
+            receiver.hurt(source, 7);
+            test.assertTrue(strike.queued(), "Second native melee callback did not queue its hit");
+        }
+        damage.flush(heart);
+        hp(test, heart, 976);
+
+        receiver.hurt(source, 80);
+        damage.flush(heart);
+        hp(test, heart, 976);
+        test.runAfterDelay(1, () -> {
+            receiver.hurt(source, 10);
+            damage.flush(heart);
+            hp(test, heart, 976);
+            test.succeed();
+        });
+    }
+
     @GameTest(template="combat",batch="hybrid_continuous",timeoutTicks=30)
     public static void ContinuousBodyApiKeepsActualDamageAndItsOwnCadence(GameTestHelper h){
         var c=core(h);mixed(c);var b=boxes(c).getFirst();var source=EntityType.AREA_EFFECT_CLOUD.create(h.getLevel());var ds=new net.minecraft.world.damagesource.DamageSource(h.getLevel().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.DAMAGE_TYPE).getOrThrow(net.minecraft.world.damagesource.DamageTypes.MAGIC),source);

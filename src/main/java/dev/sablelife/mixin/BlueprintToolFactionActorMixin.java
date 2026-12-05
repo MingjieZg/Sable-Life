@@ -19,7 +19,7 @@ public abstract class BlueprintToolFactionActorMixin {
             at = @At(value = "INVOKE", target = PhotomancyApiContract.BYTES_LOAD_INVOKE))
     private static BlueprintToolResult sablelife$withToolActor(ServerLevel level, Vec3 origin, byte[] bytes,
             String name, Operation<BlueprintToolResult> original, @Local(argsOnly = true) ServerPlayer actor) {
-        return BlueprintFactionPlacement.withActor(level, actor.hasPermissions(2) ? actor : null,
-                () -> original.call(level, origin, bytes, name));
+        return BlueprintFactionPlacement.withReminder(level, actor.hasPermissions(2) ? actor : null, actor,
+                () -> original.call(level, origin, bytes, name), BlueprintToolResult::success);
     }
 }

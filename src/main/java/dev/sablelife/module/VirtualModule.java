@@ -455,6 +455,7 @@ public final class VirtualModule {
         if (!known() || !Double.isFinite(value)) return false;
         if (key.equals(ModuleFields.MELEE_VANILLA_KNOCKBACK)
                 && (!canEditMeleeVanillaKnockback() || (value != 0 && value != 1))) return false;
+        if (key.equals(ModuleFields.SENSOR_OUTPUT_MODE) && value != 0 && value != 1) return false;
         if (type.equals(ENTITY_PASS_THROUGH) && key.equals(PASS_THROUGH_WHOLE_BODY) && value != 0 && value != 1) return false;
         if(type.equals("melee")&&List.of("meleeBreakBlocks","meleeDebris","meleeDrops",ModuleFields.MELEE_DISABLE_SHIELD).contains(key)&&value!=0&&value!=1)return false;
         if(type.equals("melee")&&key.equals("meleeDrops"))legacyMeleeDrops=false;
@@ -496,7 +497,7 @@ public final class VirtualModule {
                     if(color!=null&&(key.endsWith("Red")||key.endsWith("Green")||key.endsWith("Blue")))settings.putDouble(color+"RgbSet",1);
                     double next = Math.clamp(value, field.min(), field.max());
                     if(color!=null)next=Math.round(next);
-                    if (field.scale() == 20 || field.choice() || key.startsWith("interactionSize")
+                    if (field.scale() == 20 || field.choice() || key.startsWith("interactionSize") || ModuleFields.sensorDistanceField(key)
                             || (type.equals("signal_turn")||type.equals("navigation"))&&key.endsWith("Channel") || List.of("slashCount","slashRed","slashGreen","slashBlue","arrows", "burn", "rolls", "radius", "innerRadius", "direction", "effectLevel", "density", "strikeRays", "strikeRandomCount", "beamHits", "sensorChannel", "sensorPower", "accumChannel", "accumPower", "phaseChannel", "phasePower", "resetChannel", "redstoneChannel", "redstonePower", "quakeWaves", "homingCount", "summonCount", "meleeHitLimit","hitThreshold","hitSource","hitChannel","hitPower").contains(key)) next = Math.round(next);
                     if (key.equals("innerRadius")) next = Math.min(next, value("radius") - 1);
                     settings.putDouble(key, next);
@@ -616,6 +617,8 @@ public final class VirtualModule {
         // New modules default Off; old modules lacking this field historically checked collisions.
         if (module.type.equals("auto_facing") && !saved.contains("facingCollision", 99))
             module.settings.putDouble("facingCollision", 1);
+        if (module.type.equals("signal_turn") && !saved.contains("turnCollision", Tag.TAG_ANY_NUMERIC))
+            module.settings.putDouble("turnCollision", 1);
         // Older attack modules either had no sight check or defaulted to Off.
         if (ModuleFields.legacyAttackSightOff(module.type) && !saved.contains("lineOfSight", 99))
             module.settings.putDouble("lineOfSight", 0);

@@ -4,6 +4,7 @@ import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.heart.HeartState;
 import net.minecraft.core.Direction;
 import java.util.*;
+import java.util.function.ToIntFunction;
 
 /** Shares the sensor/navigation publication pass, so no producer erases another. */
 public final class ModuleRedstone {
@@ -72,6 +73,10 @@ public final class ModuleRedstone {
         owner = null;
     }
     public void tick(HeartBlockEntity heart, Map<ModuleSignals.Face, Integer> faces,Set<UUID> poweredSensors) {
+        tickOutputs(heart, faces, module -> poweredSensors.contains(module.id()) ? (int) module.value("sensorPower") : 0);
+    }
+
+    void tickOutputs(HeartBlockEntity heart, Map<ModuleSignals.Face, Integer> faces, ToIntFunction<VirtualModule> sensorSignal) {
         owner=heart;var retained = new HashSet<UUID>();
         var internal=new HashMap<Integer,Integer>();var trace=new HashMap<UUID,Map<Integer,Integer>>();var sensorTrace=new HashMap<UUID,Map<Integer,Integer>>();
         var sensorInternal=new HashMap<Integer,Integer>();
@@ -79,7 +84,7 @@ public final class ModuleRedstone {
         if (heart.operational() && heart.wireless().master()) {
             for (var module : heart.modules().all()) {
                 if(module.type().equals("sensor")&&HeartModules.status(module,heart).equals("valid")){
-                    int power=poweredSensors.contains(module.id())?(int)module.value("sensorPower"):0;
+                    int power = sensorSignal.applyAsInt(module);
                     if(power>0&&ModuleHealthPhase.channelStatus(module,heart,"sensorChannel").equals("ready")){sensorInternal.merge((int)module.value("sensorChannel")-1,power,Math::max);ChannelDiagnostics.record(sensorTrace,module.id(),(int)module.value("sensorChannel")-1,power);}
                     if(module.hasRedBlue())external.put(module.id(),new dev.sablelife.heart.HeartWireless.ModuleOutput(module.redBlue(false,heart.getLevel().registryAccess()),module.redBlue(true,heart.getLevel().registryAccess()),power));
                     continue;

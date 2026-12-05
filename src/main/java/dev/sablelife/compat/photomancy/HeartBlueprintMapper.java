@@ -200,6 +200,7 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
 
     @Override public void afterLoadBlockEntity(BlueprintBlockPlaceContext context, BlockEntity entity, CompoundTag loadedTag) {
         if (!(entity instanceof HeartBlockEntity heart)) return;
+        BlueprintFactionPlacement.recordPendingFaction(context.level(), context.session(), heart);
         var sessionData = context.session().globalExtraData();
         var key = displayItemsKey(heart.creatureId());
         if (sessionData.contains(key, 10)) {

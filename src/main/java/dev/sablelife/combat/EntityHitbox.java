@@ -4,6 +4,7 @@ import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.module.VirtualModule;
 import net.minecraft.network.syncher.*;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.*;
@@ -69,6 +70,9 @@ public final class EntityHitbox extends Mob {
     @Override public void lerpTo(double x,double y,double z,float yaw,float pitch,int steps){setPos(x,y,z);setYRot(yaw);setXRot(pitch);}
     @Override public boolean hurt(DamageSource source,float amount){
         if(level().isClientSide||core==null||isRemoved()||!Float.isFinite(amount)||amount<=0||core.modules().damageBoxes.active(core,module)==null||!EntityHitboxes.allowed(core,source))return false;
+        // A virtual receiver can overlap moving or solid blocks without taking physical collision damage.
+        if (source.getDirectEntity() == null && source.getEntity() == null
+                && (source.is(DamageTypes.FLY_INTO_WALL) || source.is(DamageTypes.IN_WALL))) return false;
         // Core-scoped dedup replaces per-proxy vanilla immunity; different attackers remain independent.
         invulnerableTime=0;
         int depth=damageContainers.size();

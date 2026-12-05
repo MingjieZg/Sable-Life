@@ -86,6 +86,7 @@ public final class GyroscopeGameTests {
   if (obstructed) gyro.edit("gyroCollision", 0, "");
   gyro.edit("enabled", 0, "");
   var turn = core.modules().add("signal_turn");
+  turn.edit("turnCollision", 1, "");
   turn.anchors(gyro.anchors());
   var player = TestActors.creative(h.getLevel());
   player.setPos(SableBodyProbe.toWorld(h.getLevel(), core.getBlockPos().getCenter()));

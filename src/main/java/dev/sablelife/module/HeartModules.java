@@ -284,10 +284,11 @@ public final class HeartModules {
                 list.getCompound(i).putInt("NavigationDown", events.navigation().down(module.id()));
             }
             if (module.type().equals("contact_sensor")) list.getCompound(i).put("ContactRuntime", contactSensor.snapshot(module.id()));
-            if (module.type().equals("sensor") && !module.anchors().isEmpty() && heart.getLevel() instanceof net.minecraft.server.level.ServerLevel server) {
-                var anchor = module.anchors().getFirst(); var body = anchor.body(heart);
-                list.getCompound(i).putBoolean("SensorPowered", events.sensorPowered(module.id()));
-                list.getCompound(i).putBoolean("SensorDetected",events.sensorDetected(module.id()));
+            if (module.type().equals("sensor") && !module.anchors().isEmpty() && heart.getLevel() instanceof net.minecraft.server.level.ServerLevel) {
+                var sensor = list.getCompound(i);
+                sensor.putBoolean("SensorPowered", events.sensorPowered(module.id()));
+                sensor.putBoolean("SensorDetected", events.sensorDetected(module.id()));
+                if (ModuleFields.sensorDistanceOutput(module)) sensor.putInt("SensorSignal", events.sensorSignal(module.id()));
             }
         }
         return tag;

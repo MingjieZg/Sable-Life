@@ -34,7 +34,7 @@ public final class ModuleEvents {
     private long emitted;
     private final Set<UUID> sensorOutputIds=new HashSet<>();
     private final Set<UUID> sensorTargets=new HashSet<>();
-    private final Set<UUID> sensorPowered=new HashSet<>();
+    private final Map<UUID, Integer> sensorSignals = new HashMap<>();
     private record SensorSelection(long tick, int revision, SightMemory.Target target) {}
     private static final class SensorLock {
         final SightMemory sight = new SightMemory();
@@ -44,11 +44,12 @@ public final class ModuleEvents {
     private int sensorRevision;
     private final Map<UUID, SensorSelection> sensorSelections = new HashMap<>();
     public boolean sensorDetected(UUID id){return sensorTargets.contains(id);}
-    public boolean sensorPowered(UUID id){return sensorPowered.contains(id);}
+    public boolean sensorPowered(UUID id){return sensorSignal(id) > 0;}
+    public int sensorSignal(UUID id) { return sensorSignals.getOrDefault(id, 0); }
     public long emittedSounds() { return emitted; }
     public void clear() {
         if (owner != null) { sounds.forEach((id, state) -> stopAudio(owner, id, state)); ModuleSignals.clear(owner); owner.wireless().programOutputs("sensor",Map.of());owner.wireless().programOutputs("navigation",Map.of());owner.wireless().clearModuleFrequencies(sensorOutputIds); }
-        sensorOutputIds.clear();sensorTargets.clear();sensorPowered.clear();sensorSelections.clear(); sensorMemory.clear(); sounds.clear(); redstone.clear(); navigation.clear(); owner = null;
+        sensorOutputIds.clear();sensorTargets.clear();sensorSignals.clear();sensorSelections.clear(); sensorMemory.clear(); sounds.clear(); redstone.clear(); navigation.clear(); owner = null;
     }
     public static boolean supported(String type) { return type.equals("sensor") || type.equals("sound") || type.equals("trigger_sound") || type.equals("bgm") || type.equals("navigation"); }
     public void tick(HeartBlockEntity heart) {
@@ -58,7 +59,7 @@ public final class ModuleEvents {
         var activeSounds = new HashSet<UUID>();
         var activeNavigation = new HashSet<UUID>();
         var activeSensors = new HashSet<UUID>();
-        sensorTargets.clear();sensorPowered.clear();
+        sensorTargets.clear();sensorSignals.clear();
         var faceSignals = new HashMap<ModuleSignals.Face, Integer>();
         var navigationChannels=new HashMap<Integer,Integer>();var trace=new HashMap<UUID,Map<Integer,Integer>>();
         sensorOutputIds.clear();
@@ -91,14 +92,7 @@ public final class ModuleEvents {
             }
             if (module.type().equals("sensor")) {
                 activeSensors.add(module.id());
-                boolean detected=detect(level,heart,module);if(detected)sensorTargets.add(module.id());
-                if (detected!=(module.value("sensorInvert")==1)) {
-                    sensorPowered.add(module.id());
-                    var anchor = module.anchors().getFirst();
-                    // Supply weak power into the marked block through its selected face,
-                    // like Wireless redstone surface mode; the marker is a receiver, not an emitter.
-                    weakFaces.merge(new ModuleSignals.Face(anchor.position(anchor.body(heart)).relative(anchor.face()), anchor.face().getOpposite()), 15, Math::max);
-                }
+                tickSensor(level, heart, module, weakFaces);
             } else {
                 activeSounds.add(module.id());
                 var state = sounds.computeIfAbsent(module.id(), ignored -> new State());
@@ -126,7 +120,7 @@ public final class ModuleEvents {
         var iterator = sounds.entrySet().iterator();
         while (iterator.hasNext()) { var entry = iterator.next(); if (!activeSounds.contains(entry.getKey())) { stopAudio(heart, entry.getKey(), entry.getValue()); iterator.remove(); } }
         heart.wireless().programOutputs("navigation",navigationChannels,trace);
-        redstone.tick(heart, weakFaces,sensorPowered);
+        redstone.tickOutputs(heart, weakFaces, this::wirelessSensorSignal);
         heart.wireless().collectOutputFaces(weakFaces);
         ModuleSignals.updateWeakFaces(heart, weakFaces);
         ModuleSignals.update(heart, Map.of());
@@ -136,6 +130,52 @@ public final class ModuleEvents {
                 || !activeSensors.contains(entry.getKey()));
         ModuleSignals.updateFaces(heart, faceSignals);
     }
+
+    private void tickSensor(ServerLevel level, HeartBlockEntity heart, VirtualModule module,
+                            Map<ModuleSignals.Face, Integer> weakFaces) {
+        var anchor = module.anchors().getFirst();
+        boolean distanceOutput = ModuleFields.sensorDistanceOutput(module);
+        var aim = distanceOutput ? sensorAim(heart, module.id()) : null;
+        boolean detected = distanceOutput ? aim != null : detect(level, heart, module);
+        if (detected) sensorTargets.add(module.id());
+        int strength = distanceOutput ? distanceSignal(module, anchor, heart, aim)
+                : (detected != (module.value("sensorInvert") == 1) ? 15 : 0);
+        if (strength == 0) return;
+
+        sensorSignals.put(module.id(), strength);
+        // Weak power enters the marked block through the selected face.
+        var face = new ModuleSignals.Face(anchor.position(anchor.body(heart)).relative(anchor.face()), anchor.face().getOpposite());
+        weakFaces.merge(face, strength, Math::max);
+    }
+
+    private int wirelessSensorSignal(VirtualModule module) {
+        int markSignal = sensorSignal(module.id());
+        return markSignal > 0 && !ModuleFields.sensorDistanceOutput(module)
+                ? (int) module.value("sensorPower") : markSignal;
+    }
+
+    private static int distanceSignal(VirtualModule module, ModuleAnchor anchor, HeartBlockEntity heart, SightMemory.Target aim) {
+        if (aim == null) return 0;
+        var center = anchor.world(heart, false);
+        if (center == null) return 0;
+        double distance = center.distanceTo(aim.point());
+        if (!Double.isFinite(distance)) return 0;
+
+        double outer = module.value("radius");
+        if (!Double.isFinite(outer) || outer <= 0) return 0;
+        double inner = module.value("shape") == 0 ? module.value("innerRadius") : 0;
+        inner = Double.isFinite(inner) ? Math.clamp(inner, 0, Math.max(0, outer - 1)) : 0;
+        double near = module.value(ModuleFields.SENSOR_DISTANCE_MIN);
+        double far = module.value(ModuleFields.SENSOR_DISTANCE_MAX);
+        if (near == 0) near = inner;
+        if (far == 0) far = outer;
+        if (!Double.isFinite(near) || !Double.isFinite(far) || near >= far) {
+            near = inner;
+            far = outer;
+        }
+        return 1 + (int) Math.round(14 * Math.clamp((far - distance) / (far - near), 0, 1));
+    }
+
     private void triggerSound(ServerLevel level, HeartBlockEntity heart, VirtualModule module, State state, boolean powered) {
         boolean repeat = module.value("soundMode") == 1;
         long now = level.getGameTime();

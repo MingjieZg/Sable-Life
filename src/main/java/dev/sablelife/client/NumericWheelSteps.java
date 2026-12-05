@@ -22,7 +22,7 @@ public final class NumericWheelSteps {
             if(key.equals("moveTargetRange"))return 8;
             if(Set.of("travelSpeed","interval","chargeTime","moveStopDistance","moveDistance").contains(key))return 1;
         }
-        if(type.equals("sensor")&&key.equals("frontWidth"))return 1;
+        if(type.equals("sensor")&&(key.equals("frontWidth")||ModuleFields.sensorDistanceField(key)))return 1;
         if(type.equals("entity_hitbox")&&Set.of("hitboxWidth","hitboxHeight","hitboxDepth","hitboxOffsetX","hitboxOffsetY","hitboxOffsetZ").contains(key))return 1;
         if(type.equals("health_bar")&&key.equals("healthBarNameSize"))return .05;
         if(type.equals("health_bar")&&key.equals("healthBarNameGap"))return .01;
