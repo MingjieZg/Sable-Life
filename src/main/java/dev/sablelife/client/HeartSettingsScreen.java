@@ -21,6 +21,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
     @SubscribeEvent public static void register(RegisterMenuScreensEvent event) { event.register(SableLife.SETTINGS_MENU.get(),HeartSettingsScreen::new); }
     private int page;
     private boolean pageInitialized;
+    private boolean controlCore;
     private String[] keys={};
     private final List<EditBox> inputs=new ArrayList<>();
     private final List<Button> applies=new ArrayList<>();
@@ -39,22 +40,32 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
     private int settingsPage(int next){return next==HeartSettingsMenu.HIT_EFFECT_PAGE?next:Math.clamp(next,0,lastPage());}
     private void showPage(int next){page=settingsPage(next);rebuildWidgets();edit("viewPage",page,"");}
     @Override protected void init() {
-        imageHeight=page>=4||page==1?Math.min(246,height-12):246;
-        super.init();inputs.clear();applies.clear();toggles.clear();sounds.clear();soundNones.clear();particle=pattern=preview=restore=experienceMode=bossColor=targetPriority=hitParticles=null;
-        keys=hitEffectPage()?new String[]{"hitParticleCount","hitParticleSpread"}:page==6?new String[]{"limbCleanupDelay"}:page==5?new String[]{"crushDelay"}:page==4?new String[]{"defenseThreshold","defenseMaximum","defenseWindow","knockbackResistance"}:page==0?new String[]{"name","health","delay","xp","regen","regenPercent","regenDelay"}:page==1?new String[]{"voidDeathHeight","ownerName"}:page==2?new String[]{"deathCount","deathSpread","deathEffectRadius"}:page==3?new String[]{"vanishCount","vanishSpread"}:new String[]{};
+        var snapshot = menu.snapshot();
+        controlCore = snapshot.getBoolean("ControlCore");
+        imageHeight = controlCore ? 91 : page>=4||page==1?Math.min(246,height-12):246;
+        super.init();inputs.clear();applies.clear();toggles.clear();sounds.clear();soundNones.clear();particle=pattern=preview=restore=experienceMode=bossColor=targetPriority=hitParticles=relations=release=null;
+        keys=controlCore?new String[]{"ownerName"}:hitEffectPage()?new String[]{"hitParticleCount","hitParticleSpread"}:page==6?new String[]{"limbCleanupDelay"}:page==5?new String[]{"crushDelay"}:page==4?new String[]{"defenseThreshold","defenseMaximum","defenseWindow","knockbackResistance"}:page==0?new String[]{"name","health","delay","xp","regen","regenPercent","regenDelay"}:page==1?new String[]{"voidDeathHeight","ownerName"}:page==2?new String[]{"deathCount","deathSpread","deathEffectRadius"}:page==3?new String[]{"vanishCount","vanishSpread"}:new String[]{};
         if(survival()&&page==0)keys=new String[]{"name","health","regen","regenPercent","regenDelay","ownerName"};
         if(survival()&&page==1)keys=new String[]{};
-        button(Component.translatable("manual.sablelife.open"),10,9,75,()->minecraft.setScreen(new ManualScreen(this,survival()?"survival_heart_core":"core")));
-        relations=button(Component.translatable("relations.sablelife.title"),90,9,80,()->minecraft.setScreen(new CoreRelationsScreen(this,menu)));
-        release=button(Component.translatable("dashboard.sablelife.release").withStyle(net.minecraft.ChatFormatting.RED),175,9,85,()->edit("release",0,""));release.setTooltip(Tooltip.create(Component.translatable("dashboard.sablelife.release_help")));
+        button(Component.translatable("manual.sablelife.open"),10,9,75,()->minecraft.setScreen(
+                new ManualScreen(this,controlCore?"survival_core":survival()?"survival_heart_core":"core")));
+        if (!controlCore || snapshot.getBoolean("TargetRelations"))
+            relations=button(Component.translatable("relations.sablelife.title"),90,9,controlCore?170:80,()->minecraft.setScreen(new CoreRelationsScreen(this,menu)));
+        if (!controlCore) {
+            release=button(Component.translatable("dashboard.sablelife.release").withStyle(net.minecraft.ChatFormatting.RED),175,9,85,()->edit("release",0,""));release.setTooltip(Tooltip.create(Component.translatable("dashboard.sablelife.release_help")));
+        }
         button(Component.translatable("dashboard.sablelife.back"),265,9,55,()->{if(hitEffectPage())showPage(0);else navigation(0);});
         for(int i=0;i<keys.length;i++) {
             final int n=i;int y=fieldY(i);var input=new EditBox(font,leftPos+150,topPos+y,textKey(keys[i])?135:85,16,tr(keys[i]));
             if(keys[i].equals("name"))input.setTooltip(net.minecraft.client.gui.components.Tooltip.create(tr("name_help")));
             input.setMaxLength(keys[i].equals("ownerName")?16:keys[i].equals("name")?64:10);if(!textKey(keys[i]))input.setFilter(s->s.matches(keys[n].equals("voidDeathHeight")?"-?[0-9]{0,4}":keys[n].equals("hitParticleCount")?"[0-9]{0,2}":"[0-9]{0,7}(\\.[0-9]{0,2})?"));
-            if(keys[i].equals("ownerName"))input.setTooltip(Tooltip.create(tr("owner_help")));else if(page==6)input.setTooltip(Tooltip.create(tr("limbCleanup_help")));else if(page==5)input.setTooltip(Tooltip.create(tr("crush_help")));else if(page==1)input.setTooltip(Tooltip.create(tr("void_death_help")));else if(page==4||hitEffectPage())input.setTooltip(Tooltip.create(tr(keys[i]+"_help")));else if(page>=2)input.setTooltip(Tooltip.create(tr(keys[i].equals("deathEffectRadius")?"deathEffectRadius_help":page==3?"vanish_help":"death_help")));else if(i>=4)input.setTooltip(Tooltip.create(tr("regen_help")));
+            if(keys[i].equals("ownerName"))input.setTooltip(Tooltip.create(tr(controlCore?"owner_control_help":"owner_help")));else if(page==6)input.setTooltip(Tooltip.create(tr("limbCleanup_help")));else if(page==5)input.setTooltip(Tooltip.create(tr("crush_help")));else if(page==1)input.setTooltip(Tooltip.create(tr("void_death_help")));else if(page==4||hitEffectPage())input.setTooltip(Tooltip.create(tr(keys[i]+"_help")));else if(page>=2)input.setTooltip(Tooltip.create(tr(keys[i].equals("deathEffectRadius")?"deathEffectRadius_help":page==3?"vanish_help":"death_help")));else if(i>=4)input.setTooltip(Tooltip.create(tr("regen_help")));
             inputs.add(addRenderableWidget(input));applies.add(button(Component.literal("✓"),292,y,28,()->apply(n)));
             if(page==1&&keys[i].equals("voidDeathHeight")){LifeUiStyle.reverse(applies.getLast(),()->{input.setFocused(false);edit("voidDeathDefault",0,"");});applies.getLast().setTooltip(Tooltip.create(tr("void_death_help")));}
+        }
+        if (controlCore) {
+            sync();
+            return;
         }
         if(page==0&&!survival()){var heal=button(Component.empty(),150,177,170,()->edit("killHeal",menu.snapshot().getBoolean("killHeal")?0:1,""));LifeUiStyle.reverse(heal,heal::onPress);heal.setTooltip(Tooltip.create(tr("killHeal_help")));toggles.put("killHeal",heal);experienceMode=button(Component.empty(),100,105,44,this::switchExperience);experienceMode.setTooltip(Tooltip.create(tr("xp_units_help")));}
         if(page==1) {
@@ -126,7 +137,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
     private void cyclePattern(int direction) { edit(prefix()+"Pattern",Math.floorMod((int)menu.snapshot().getDouble(prefix()+"Pattern")+direction,6),""); }
     private void sync() {
         var data=menu.snapshot();boolean ready=data.getBoolean("Ready"),live=ready&&data.getBoolean("LiveControls");
-        relations.active=ready;
+        if (relations!=null) relations.active=ready;
         if(targetPriority!=null){targetPriority.active=live;targetPriority.setMessage(TargetPriorityScreen.summary(data).copy().append("  ›"));}
         if(bossColor!=null){bossColor.active=live;var color=net.minecraft.world.BossEvent.BossBarColor.values()[Math.clamp(data.getInt("bossbarColor"),0,6)];bossColor.setMessage(tr("bossbar_color_"+color.name().toLowerCase(Locale.ROOT)));}
         if(release!=null)release.active=ready&&data.getBoolean("ReleaseAllowed");
@@ -144,12 +155,13 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical){if(vertical!=0)for(int i=0;i<inputs.size();i++){var input=inputs.get(i);if(textKey(keys[i])||!input.active||!input.isMouseOver(x,y))continue;double value;try{value=Double.parseDouble(input.getValue());}catch(NumberFormatException ignored){value=menu.snapshot().getDouble(keys[i]);}value=Math.clamp(Math.round((value+Math.signum(vertical)*NumericWheelSteps.core(keys[i]))*100)/100.,minimum(i),maximum(i));input.setValue(integerDisplay(keys[i])?Integer.toString((int)value):String.format(Locale.ROOT,"%.2f",value));apply(i);input.setFocused(true);return true;}return super.mouseScrolled(x,y,horizontal,vertical);}
     @Override protected void renderBg(GuiGraphics g,float partial,int x,int y){g.fill(leftPos-2,topPos-2,leftPos+imageWidth+2,topPos+imageHeight+2,0xFF19151D);g.fill(leftPos,topPos,leftPos+imageWidth,topPos+imageHeight,0xFF9B614E);g.fill(leftPos+3,topPos+3,leftPos+imageWidth-3,topPos+imageHeight-3,0xFF242632);}
     @Override protected void renderLabels(GuiGraphics g,int x,int y){
-        label(g,hitEffectPage()?"hit_particles_title":page==6?"limbCleanup_title":page==5?"crush_title":page==4?"defense_title":page==2?(survival()?"depleted_stage":"death_stage"):page==3?"vanish_stage":page==1?"target_priority_label":"title",34,page==2||page==3?158:page==1?134:230,0xD9C4ED);
+        label(g,controlCore?"redstone_settings":hitEffectPage()?"hit_particles_title":page==6?"limbCleanup_title":page==5?"crush_title":page==4?"defense_title":page==2?(survival()?"depleted_stage":"death_stage"):page==3?"vanish_stage":page==1?"target_priority_label":"title",34,page==2||page==3?158:page==1?134:230,0xD9C4ED);
         for(int i=0;i<keys.length;i++){
             int yLabel=fieldY(i)+4;
             label(g,keys[i],yLabel,keys[i].equals("xp")?84:134);
             if(!textKey(keys[i]))renderFieldLimit(g,i,yLabel);
         }
+        if (controlCore) return;
         if(hitEffectPage()){
             label(g,"hit_particles_types",55,134);
             return;

@@ -21,8 +21,11 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /** Server-owned creature relations editor. */
 public final class CoreRelationsScreen extends Screen {
     private static final List<String> TABS=List.of("players","mobs","priority_targets","factions");
+    private static final List<String> REDSTONE_TABS=List.of("players","mobs","factions");
     private final Screen parent;
     private final AbstractContainerMenu menu;
+    private final boolean redstoneRelations;
+    private Component pendingRedstoneFaction;
     private boolean factions,mobs,priority;
     private int page,x,y,w,h,capacity,noteHeight;
     private String draft="",playerDraft="",signature="";
@@ -37,11 +40,19 @@ public final class CoreRelationsScreen extends Screen {
     private final List<Button> availableButtons=new ArrayList<>(),excludedButtons=new ArrayList<>();
     private Button addMob,removeMob,leftMobPrev,leftMobNext,rightMobPrev,rightMobNext;
     private final List<Button> selectedButtons=new ArrayList<>();
-    public CoreRelationsScreen(Screen parent,HeartSettingsMenu menu){super(tr("title"));this.parent=parent;this.menu=menu;factions=hasBlueprintFaction();}
+    public CoreRelationsScreen(Screen parent, HeartSettingsMenu menu) {
+        super(tr("title"));
+        this.parent = parent;
+        this.menu = menu;
+        var snapshot = menu.snapshot();
+        redstoneRelations = snapshot.getBoolean("ControlCore");
+        factions = redstoneRelations ? pendingRedstoneFaction(snapshot, membership()) != null : hasBlueprintFaction();
+    }
     public CoreRelationsScreen(Screen parent, HeartDashboardMenu menu) {
         super(tr("priority_targets"));
         this.parent = parent;
         this.menu = menu;
+        redstoneRelations = false;
         mobs = priority = true;
     }
     private boolean priorityOnlyMenu() { return menu instanceof HeartDashboardMenu; }
@@ -57,10 +68,14 @@ public final class CoreRelationsScreen extends Screen {
     }
     private Component footer(String status){
         status=statusForTab(status);
-        var note=tr(!status.isEmpty()?status:priority?"priority_note":mobs?"mob_note":factions?"faction_note":"player_note",snapshot().getInt("FactionCreationLimit"));
+        var note=tr(!status.isEmpty()?status:priority?"priority_note":mobs?"mob_note":factions
+                ? redstoneRelations?"control_faction_note":"faction_note" : "player_note",snapshot().getInt("FactionCreationLimit"));
         return mobs&&!priority?note.copy().append(" ").append(tr("mob_damage_note").copy().withStyle(ChatFormatting.GOLD,ChatFormatting.BOLD)):note;
     }
-    private void send(String key,String text){PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId,0,new UUID(0,0),"core","relation:"+key,0,text));}
+    private void send(String key, String text) {
+        if (redstoneRelations && !snapshot().getBoolean("LiveControls")) return;
+        PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId,0,new UUID(0,0),"core","relation:"+key,0,text));
+    }
     private Button button(Component label,int px,int py,int width,int height,Runnable action){return addRenderableWidget(LifeUiStyle.button(label,px,py,width,height,action));}
     private List<CompoundTag> rows(){
         var s=snapshot();
@@ -71,6 +86,14 @@ public final class CoreRelationsScreen extends Screen {
     }
     private UUID membership(){var r=snapshot().getCompound("Relations");if(!r.hasUUID("Faction"))return null;var id=r.getUUID("Faction");return dev.sablelife.heart.FactionRegistry.WILDS.equals(id)||snapshot().getList("Factions",10).stream().map(t->(CompoundTag)t).anyMatch(t->t.hasUUID("Id")&&id.equals(t.getUUID("Id")))?id:null;}
     private boolean hasBlueprintFaction(){return !snapshot().getCompound("BlueprintFactionView").isEmpty();}
+
+    private static Component pendingRedstoneFaction(CompoundTag snapshot, UUID localFaction) {
+        var relations = snapshot.getCompound("Relations");
+        if (localFaction != null || !relations.contains(BlueprintFaction.TAG, Tag.TAG_COMPOUND)) return null;
+        var source = BlueprintFaction.read(relations.getCompound(BlueprintFaction.TAG));
+        var name = source == null || source.name().isEmpty() ? tr("bp_unknown") : Component.literal(source.name());
+        return tr("bp_open_pending_named", name);
+    }
     private String signature(){var snapshot=snapshot();return snapshot.getCompound("Relations").toString()+snapshot.getList("Factions",10)+snapshot.getString("RelationStatus")+snapshot.getBoolean("LiveControls");}
     private void openBlueprintFaction(UUID selected) {
         if (menu instanceof HeartSettingsMenu settings) minecraft.setScreen(new BlueprintFactionScreen(this, settings, selected));
@@ -100,18 +123,22 @@ public final class CoreRelationsScreen extends Screen {
             signature = signature();
             return;
         }
-        int tabWidth=(w-20-(TABS.size()-1)*6)/TABS.size();
+        var tabs = redstoneRelations ? REDSTONE_TABS : TABS;
+        int tabWidth=(w-20-(tabs.size()-1)*6)/tabs.size();
         int selectedTab=factions?3:priority?2:mobs?1:0;
-        for(int i=0;i<TABS.size();i++){
-            int index=i;
-            var b=button(tr(TABS.get(i)),x+10+i*(tabWidth+6),y+34,tabWidth,18,()->tab(index));
-            if(i==selectedTab)selectedButtons.add(b);
+        for(int i=0;i<tabs.size();i++){
+            String tab = tabs.get(i);
+            int index = TABS.indexOf(tab);
+            var b=button(tr(tab),x+10+i*(tabWidth+6),y+34,tabWidth,18,()->tab(index));
+            if(index==selectedTab)selectedButtons.add(b);
         }
         if(mobs){initMobs(rowHeight);signature=signature();return;}
         var own=membership();
         var snapshot = snapshot();
         var blueprintView = snapshot.getCompound("BlueprintFactionView");
-        boolean blueprintFaction = factions && !blueprintView.isEmpty();
+        boolean blueprintFaction = factions && !redstoneRelations && !blueprintView.isEmpty();
+        boolean editable = !redstoneRelations || snapshot.getBoolean("LiveControls");
+        pendingRedstoneFaction = factions && redstoneRelations ? pendingRedstoneFaction(snapshot, own) : null;
         if(blueprintFaction){
             boolean bound = blueprintView.hasUUID("Bound");
             var source = BlueprintFaction.read(snapshot.getCompound("Relations").getCompound(BlueprintFaction.TAG));
@@ -120,20 +147,31 @@ public final class CoreRelationsScreen extends Screen {
             var open = button(label,x+10,y+60,w-20,18,()->openBlueprintFaction(null));
             var help = tr("bp_open_help");
             open.setTooltip(Tooltip.create(bound ? help : label.copy().append("\n").append(help)));
-        }else if(factions){
+        }else if(factions && !redstoneRelations){
             var input=addRenderableWidget(new EditBox(font,x+10,y+60,w-150,18,tr("name")));factionInput=input;input.setMaxLength(40);input.setValue(draft);input.setHint(tr("name"));input.setResponder(s->draft=s);
             button(tr("create"),x+w-134,y+60,60,18,()->send("create",draft));
             deleteButton=button(tr(deleteUntil>net.minecraft.Util.getMillis()&&Objects.equals(own,deleteTarget)?"confirm_delete":"delete"),x+w-70,y+60,60,18,()->deleteSelected(own));
             deleteButton.active=own!=null&&rows.stream().anyMatch(r->r.hasUUID("Id")&&own.equals(r.getUUID("Id"))&&r.getBoolean("Manage"));deleteButton.setTooltip(Tooltip.create(tr("delete_help")));
-        }else{
+        }else if(!factions){
             var input=addRenderableWidget(new EditBox(font,x+10,y+60,w-90,18,tr("player_name")));playerInput=input;input.setMaxLength(16);input.setValue(playerDraft);input.setHint(tr("player_name"));input.setResponder(s->playerDraft=s);
-            button(tr("exclude_add"),x+w-74,y+60,64,18,()->send("excludeName",playerDraft));
+            input.setEditable(editable);
+            button(tr("exclude_add"),x+w-74,y+60,64,18,()->send("excludeName",playerDraft)).active=editable;
         }
         int cellWidth=(w-20-(columns-1)*3)/columns;
         for(int i=0;i<capacity;i++){
             int at=page*capacity+i;if(at>=rows.size())break;var r=rows.get(at);int px=x+10+(i/gridRows)*(cellWidth+3),py=y+87+(i%gridRows)*stride;
             if(factions){
                 UUID id=r.hasUUID("Id")?r.getUUID("Id"):null;
+                if (redstoneRelations) {
+                    var label = Component.literal(r.getString("Name"));
+                    if (id != null) label.append(FactionLabels.visibility(r));
+                    var row = button(label, x+10, py, w-20, rowHeight,
+                            () -> send(id == null ? "leave" : "join", id == null ? "" : id.toString()));
+                    row.active = editable && (id == null || r.getBoolean("CanJoin"));
+                    row.setTooltip(Tooltip.create(label.copy().append("\n").append(tr("control_faction_join_help"))));
+                    if (Objects.equals(own, id)) selectedButtons.add(row);
+                    continue;
+                }
                 String creator=r.getString("CreatorName");
                 var attribution=tr("created_by",creator.isEmpty()?tr("unknown_creator"):Component.literal(creator));
                 var joined=id!=null&&id.equals(own)?tr("joined").copy().withStyle(net.minecraft.ChatFormatting.GREEN).append(" "):Component.empty();
@@ -157,7 +195,7 @@ public final class CoreRelationsScreen extends Screen {
                 if(id!=null&&menu instanceof HeartSettingsMenu settings){button(tr("details"),x+w-195,py,72,rowHeight,()->{send("select",id.toString());minecraft.setScreen(new FactionDetailsScreen(this,settings,id));});var ff=button(tr(r.getBoolean("FriendlyFire")?"ff_on":"ff_off"),x+w-117,py,107,rowHeight,()->send("friendlyFire",id.toString()));ff.active=r.getBoolean("Manage");}
             }else{
                 String name=r.getString("Name");var label=button(Component.literal(name),px,py,cellWidth-16,rowHeight,()->{});label.setTooltip(Tooltip.create(Component.literal(name).append("\n").append(tr("exclude_help"))));
-                var remove=button(Component.literal("X").withStyle(net.minecraft.ChatFormatting.RED),px+cellWidth-15,py,15,rowHeight,()->send("removeName",name));remove.setTooltip(Tooltip.create(tr("remove_player",name)));
+                var remove=button(Component.literal("X").withStyle(net.minecraft.ChatFormatting.RED),px+cellWidth-15,py,15,rowHeight,()->send("removeName",name));remove.active=editable;remove.setTooltip(Tooltip.create(tr("remove_player",name)));
             }
         }
         button(Component.literal("<"),x+10,y+h-noteHeight-24,30,18,()->{page--;rebuildWidgets();}).active=page>0;
@@ -294,6 +332,14 @@ public final class CoreRelationsScreen extends Screen {
             if(availableMobs.isEmpty())g.drawWordWrap(font,tr("no_mobs"),x+14,mobTop()+31,paneWidth-8,0xAEB8C7);
             if(excludedMobs.isEmpty())g.drawWordWrap(font,tr(priority?"empty_priority_mobs":"empty_mobs"),right+4,mobTop()+31,paneWidth-8,0xAEB8C7);
         }else g.drawCenteredString(font,(page+1)+" / "+Math.max(1,(rows().size()+capacity-1)/capacity),x+w/2,y+h-noteHeight-19,0xD9C4ED);
+        if (factions && pendingRedstoneFaction != null) {
+            float scale = Math.min(1, (w-20f)/Math.max(1,font.width(pendingRedstoneFaction)));
+            g.pose().pushPose();
+            g.pose().translate(x+10,y+65,0);
+            g.pose().scale(scale,scale,1);
+            g.drawString(font,pendingRedstoneFaction,0,0,0xD9C4ED,false);
+            g.pose().popPose();
+        }
         String status=statusForTab(snapshot().getString("RelationStatus"));
         int noteColor=status.startsWith("faction_")||status.equals("denied")||status.equals("invalid_name")||status.equals("invalid_mob")?0xEF8D8D:status.equals("updated")||status.equals("player_added")||status.equals("mob_added")||status.equals("priority_added")?0x89DFA8:0xAEB8C7;
         g.drawWordWrap(font,footer(status),x+10,y+h-noteHeight,w-20,noteColor);

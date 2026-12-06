@@ -60,6 +60,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         tag.putInt("OutputFaceLimit",dev.sablelife.SableLifeServerConfig.maximumRedstoneOutputFaces());
         tag.putBoolean("GroupMemberEditing", true);
         if (heart.isControlCore()) {
+            tag.putBoolean("OwnerSettings", true);
             var priority = new CompoundTag();
             var relations = new CompoundTag();
             relations.put("PriorityMobs", heart.relations().savePriorityMobs());
@@ -131,7 +132,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         }else if(!java.util.Set.of("select","remove","reorder","wireless","settings","loot","release").contains(operation)){
             var target=heart.modules().find(id);if(target!=null&&!ModuleAvailability.enabled(heart,target))return false;if(target!=null&&target.type().equals("blueprint_spawn")&&!player.canUseGameMasterBlocks())return false;
         }
-        if(heart.isControlCore()){
+        if(heart.isControlCore()&&!operation.equals("settings")){
             if(!java.util.Set.of("add","add_preset","select","wireless","sequence","frequency","preview","mark","face_remove","edit","remove","reorder","copy","signal_rules","move_set","effects","projectile","sound_editor").contains(operation))return false;
             if((operation.equals("add")||operation.equals("add_preset"))&&!dev.sablelife.heart.RedstoneCorePolicy.supports(key))return false;
             var existing=heart.modules().find(id);if(!java.util.Set.of("add","add_preset","wireless","select","remove","reorder").contains(operation)&&(existing==null||!dev.sablelife.heart.RedstoneCorePolicy.supports(existing.type())))return false;

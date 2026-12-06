@@ -241,6 +241,17 @@ public final class FactionRegistry extends SavedData {
         return true;
     }
     private CompoundTag row(Faction f){var r=new CompoundTag();r.putUUID("Id",f.id);r.putUUID("Owner",f.owner);r.putString("Name",f.name);r.putString("CreatorName",f.creatorName);r.putBoolean("FriendlyFire",f.friendlyFire);r.putBoolean("Private",f.privateFaction);r.putBoolean("AlliedFire",f.alliedFire);return r;}
+    public ListTag assignmentSnapshot(ServerPlayer player, UUID current) {
+        var rows = new ListTag();
+        for (var faction : factions.values()) {
+            boolean canAssign = canAssign(player, faction.id);
+            if (!canAssign && !faction.id.equals(current)) continue;
+            var entry = row(faction);
+            entry.putBoolean("CanJoin", canAssign);
+            rows.add(entry);
+        }
+        return rows;
+    }
     public ListTag snapshot(ServerPlayer player){
         for(var online:player.server.getPlayerList().getPlayers())observe(online);
         observe(player);var rows=new ListTag();for(var f:factions.values()){

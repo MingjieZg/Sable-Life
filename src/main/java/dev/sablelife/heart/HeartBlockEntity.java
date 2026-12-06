@@ -562,9 +562,15 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
                 && (health.state() == HeartState.DORMANT || health.state() == HeartState.ALIVE);
     }
     public boolean editCore(Player player, String key, double value, String text) {
-        if(isControlCore())return false;
+        boolean controlCore = isControlCore();
+        if (key.equals("ownerName")) {
+            if (!(controlCore ? canEdit(player) : canToggleBreaking(player)) || !relations.ownerName(text)) return false;
+            if (controlCore) setChanged();
+            else changed();
+            return true;
+        }
+        if(controlCore)return false;
         if(isSurvivalCore()&&!SurvivalLifeCorePolicy.allowsSetting(key))return false;
-        if(key.equals("ownerName")){if(!canToggleBreaking(player)||!relations.ownerName(text))return false;changed();return true;}
         if(key.equals("targetPriority")){if(!canToggleBreaking(player)||!Double.isFinite(value)||value<0||value>3||value!=Math.rint(value))return false;relations.priority((int)value);changed();return true;}
         if (key.equals("targetDamagePriority")) {
             if (!canToggleBreaking(player) || (value != 0 && value != 1)) return false;
@@ -697,11 +703,11 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         switch(position.section()){case SETTINGS->openSettings(player,position.page());case WIRELESS->openWireless(player);case LOOT->openDeathLootMenu(player);default->openDashboard(player);}
     }
     public void openSettings(Player player, int page) {
-        if(isControlCore()){openDashboard(player);return;}
         if (!(level instanceof ServerLevel) || !canAccessEditor(player)) return;
-        dev.sablelife.module.CoreEditorPosition.remember(this,player.getUUID(),dev.sablelife.module.CoreEditorPosition.Section.SETTINGS,page);
-        player.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inventory, ignored) -> new HeartSettingsMenu(id, inventory, this, page),
-                Component.translatable(canEdit(player) ? "menu.sablelife.heart"
+        int initialPage = isControlCore() ? 0 : page;
+        dev.sablelife.module.CoreEditorPosition.remember(this,player.getUUID(),dev.sablelife.module.CoreEditorPosition.Section.SETTINGS,initialPage);
+        player.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inventory, ignored) -> new HeartSettingsMenu(id, inventory, this, initialPage),
+                Component.translatable(isControlCore() ? "core.sablelife.redstone_settings" : canEdit(player) ? "menu.sablelife.heart"
                         : canToggleBreaking(player) ? "menu.sablelife.heart_live" : "menu.sablelife.heart_locked")));
     }
     public void openDeathLootMenu(Player player) {

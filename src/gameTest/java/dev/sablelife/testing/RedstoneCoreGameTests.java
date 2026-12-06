@@ -1,17 +1,32 @@
 package dev.sablelife.testing;
 
+import com.mojang.authlib.GameProfile;
 import dev.sablelife.SableLife;
 import dev.sablelife.heart.*;
 import dev.sablelife.module.*;
+import dev.sablelife.ownership.LoadedCoreIndex;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.*;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.gametest.*;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import java.util.*;
+import java.util.function.Consumer;
 
 @GameTestHolder("sablelife_redstone_core_tests")
 @PrefixGameTestTemplate(false)
@@ -183,6 +198,253 @@ public final class RedstoneCoreGameTests {
                 && menu.priorityTargetsSnapshot().getCompound("Relations").getList("PriorityMobs", 8).isEmpty(),
                 "Authorized removal did not sync the empty list");
         h.succeed();
+    }
+
+    @GameTest(template="combat", batch="redstone_owner_settings")
+    public static void SurvivalOwnerSettingsValidateSyncAndPersist(GameTestHelper h) {
+        var core = fixture(h, false);
+        var level = h.getLevel();
+        var noModule = new UUID(0, 0);
+        withConnectedSurvivalEditor(h, core, "RedstoneOwner", author -> {
+            var near = author.position();
+            core.openDashboard(author);
+            h.assertTrue(author.containerMenu instanceof HeartDashboardMenu, "Survival dashboard did not open");
+            var dashboard = (HeartDashboardMenu) author.containerMenu;
+            h.assertTrue(core.modules().all().isEmpty() && core.canEdit(author)
+                    && dashboard.action(author, 0, noModule, "settings", "", 0, ""),
+                    "Control settings required a selected module or Creative");
+            h.assertTrue(author.containerMenu instanceof HeartSettingsMenu, "Dashboard did not open the settings menu");
+            var settings = (HeartSettingsMenu) author.containerMenu;
+            var initial = settings.snapshot();
+            h.assertTrue(initial.getBoolean("ControlCore") && initial.getBoolean("LiveControls")
+                    && initial.contains("InitialPage", Tag.TAG_INT) && initial.getInt("InitialPage") == 0
+                    && initial.contains("ownerName", Tag.TAG_STRING) && initial.getString("ownerName").isEmpty(),
+                    "Owner settings snapshot lacked the control layout or editable empty Owner");
+
+            var owner = "rEdStOnEoWnEr";
+            var request = new ModuleNetworking.Action(settings.containerId, 0, noModule, "core", "ownerName", 0, "  " + owner + "  ");
+            var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+            try {
+                ModuleNetworking.Action.CODEC.encode(buffer, request);
+                var decoded = ModuleNetworking.Action.CODEC.decode(buffer);
+                h.assertTrue(decoded.equals(request) && settings.action(author, decoded.key(), decoded.value(), decoded.text())
+                        && settings.action(author, decoded.key(), decoded.value(), decoded.text()),
+                        "Encoded Owner update or its repeated request was refused");
+            } finally {
+                buffer.release();
+            }
+            h.assertTrue(settings.snapshot().getString("ownerName").equals(owner) && core.relations().isOwner(author),
+                    "Owner did not sync after trimming or match the player name case-insensitively");
+
+            h.assertTrue(!settings.action(author, "ownerName", 0, "x".repeat(17))
+                    && !settings.action(author, "ownerName", 0, "Bad Name")
+                    && !settings.action(author, "ownerName", 0, "Owñer")
+                    && !settings.action(author, "name", 0, "Forged")
+                    && !settings.action(author, "health", 200, "")
+                    && !settings.action(author, "relation:prioritizeMob", 0, "minecraft:zombie")
+                    && !settings.clickMenuButton(author, 1),
+                    "Control settings accepted an invalid Owner or another life-core action");
+
+            author.setPos(near.add(32, 0, 0));
+            h.assertTrue(!settings.stillValid(author) && !settings.action(author, "ownerName", 0, "FarAway")
+                    && !dashboard.action(author, 0, noModule, "settings", "", 0, ""),
+                    "An out-of-range editor could open or change Owner settings");
+            author.setPos(near);
+            author.setGameMode(GameType.SPECTATOR);
+            h.assertTrue(!settings.stillValid(author) && !settings.action(author, "ownerName", 0, "Spectator")
+                    && !dashboard.action(author, 0, noModule, "settings", "", 0, ""),
+                    "A spectator could open or change Owner settings");
+            author.setGameMode(GameType.SURVIVAL);
+            h.assertTrue(settings.snapshot().getString("ownerName").equals(owner)
+                    && core.relations().ownerName().equals(owner) && !core.relations().hasPriorityMobs(),
+                    "A rejected request changed the stored settings");
+
+            var saved = core.saveWithoutMetadata(level.registryAccess());
+            var restored = new HeartBlockEntity(core.getBlockPos(), SableLife.REDSTONE_CORE.get().defaultBlockState());
+            restored.loadWithComponents(saved, level.registryAccess());
+            h.assertTrue(restored.relations().ownerName().equals(owner) && restored.relations().isOwner(author),
+                    "Saved Redstone Core lost the Owner");
+            saved.getCompound("Relations").remove("OwnerName");
+            restored.loadWithComponents(saved, level.registryAccess());
+            h.assertTrue(restored.relations().ownerName().isEmpty(), "Old core data did not default to an empty Owner");
+
+            var sensor = core.modules().add("sensor");
+            sensor.anchors(List.of(ModuleAnchor.create(core, core.getBlockPos().east(), Direction.NORTH)));
+            sensor.edit("target", 4, "");
+            sensor.edit("lineOfSight", 1, "");
+            var target = core.modules().events().sensorAim(core, sensor.id());
+            h.assertTrue(target != null && target.id().equals(author.getUUID()), "Target Sensor did not select the saved Owner");
+            h.assertTrue(settings.action(author, "ownerName", 0, "  ") && !core.relations().isOwner(author)
+                    && settings.snapshot().getString("ownerName").isEmpty(), "Blank Owner did not clear the setting");
+            h.assertTrue(settings.clickMenuButton(author, 0) && author.containerMenu instanceof HeartDashboardMenu,
+                    "Owner settings did not return to the dashboard");
+        });
+        h.succeed();
+    }
+
+    @GameTest(template="combat", batch="redstone_target_relations")
+    public static void TargetRelationsRemainLocalAndFilterTargets(GameTestHelper h) {
+        var level = h.getLevel();
+        var control = fixture(h, false);
+        LoadedCoreIndex.observe(control);
+        withConnectedSurvivalEditor(h, control, "ControlEditor", author -> {
+            var registry = FactionRegistry.get(author.server);
+            var manager = TestActors.creative(level);
+            var privateManager = TestActors.creative(level);
+            var suffix = UUID.randomUUID().toString().substring(0, 8);
+            var publicFaction = registry.create(manager, "Public " + suffix);
+            var privateFaction = registry.create(privateManager, "Private " + suffix);
+            var ownedFaction = registry.create(author, "Owned " + suffix);
+            var zombie = h.spawn(EntityType.ZOMBIE, new BlockPos(3, 6, 7));
+            try {
+                h.assertTrue(publicFaction != null && privateFaction != null && ownedFaction != null
+                        && registry.privacy(privateManager, privateFaction) && registry.privacy(author, ownedFaction)
+                        && !author.hasPermissions(2),
+                        "Expected public, private and player-owned faction fixtures for a non-OP");
+                var life = ordinaryLifeCore(h, manager, publicFaction);
+                var ordinaryRelations = life.relations().save();
+                control.openDashboard(author);
+                h.assertTrue(author.containerMenu instanceof HeartDashboardMenu dashboard
+                        && dashboard.action(author, 0, new UUID(0, 0), "settings", "", 0, "")
+                        && author.containerMenu instanceof HeartSettingsMenu, "Could not open Control settings through the dashboard");
+                var settings = (HeartSettingsMenu) author.containerMenu;
+                var initial = settings.snapshot();
+                h.assertTrue(initial.getBoolean("ControlCore") && initial.getBoolean("TargetRelations")
+                        && initial.contains("Relations", Tag.TAG_COMPOUND)
+                        && showsFaction(initial, publicFaction) && showsFaction(initial, ownedFaction)
+                        && !showsFaction(initial, privateFaction), "Settings exposed an unavailable private faction or hid a valid choice");
+
+                control.relations().faction(privateFaction);
+                h.assertTrue(!settings.action(author, "relation:join", 0, privateFaction.toString())
+                        && showsFaction(settings.snapshot(), privateFaction),
+                        "An existing private selection should be visible without granting assignment");
+                h.assertTrue(settings.action(author, "relation:leave", 0, "")
+                        && !showsFaction(settings.snapshot(), privateFaction),
+                        "Clearing the private selection did not remove it from the available rows");
+
+                var registryBefore = registry.save(new CompoundTag(), level.registryAccess());
+                var pending = new BlueprintFaction(UUID.randomUUID(), UUID.randomUUID(), "Foreign",
+                        true, false, false, false, List.of());
+                control.relations().blueprintFaction(pending);
+                h.assertTrue(!settings.action(author, "relation:bp_bind:1", 0, publicFaction.toString())
+                        && registry.resolveBlueprintFaction(author, pending) == null
+                        && pending.equals(control.relations().blueprintFaction()),
+                        "Control settings accepted a blueprint mapping action");
+                h.assertTrue(sendSettingsAction(h, settings, author, "relation:join", ownedFaction.toString())
+                        && ownedFaction.equals(control.relations().faction())
+                        && pending.equals(control.relations().blueprintFaction())
+                        && registry.resolveBlueprintFaction(author, pending) == null,
+                        "An authorized private binding lost the source or changed the remembered mapping");
+                h.assertTrue(settings.action(author, "relation:leave", 0, "")
+                        && control.relations().faction() == null && control.relations().blueprintFaction() == null,
+                        "Clearing a local faction did not discard the pending blueprint descriptor");
+                h.assertTrue(!settings.action(author, "relation:join", 0, UUID.randomUUID().toString())
+                        && !settings.action(author, "relation:join", 0, FactionRegistry.WILDS.toString())
+                        && !settings.action(author, "relation:join", 0, "forged")
+                        && !settings.action(author, "relation:joinPlayer", 0, publicFaction.toString())
+                        && !settings.action(author, "relation:create", 0, "Forged " + suffix)
+                        && !settings.action(author, "relation:privacy", 0, ownedFaction.toString())
+                        && !settings.action(author, "relation:friendlyFire", 0, ownedFaction.toString())
+                        && !settings.action(author, "relation:delete", 0, ownedFaction.toString())
+                        && control.relations().faction() == null, "Control settings accepted a forged choice or a world faction mutation");
+
+                var candidates = author.getBoundingBox().minmax(zombie.getBoundingBox()).inflate(1);
+                var nearby = ModuleTargets.query(level, control.creatureId(), candidates, mob -> mob == author || mob == zombie);
+                h.assertTrue(nearby.contains(author) && nearby.contains(zombie), "Acquisition witnesses were outside the scan");
+                h.assertTrue(!settings.action(author, "relation:excludeName", 0, "Bad Name")
+                        && !settings.action(author, "relation:excludeMob", 0, "minecraft:player"),
+                        "Control accepted malformed whitelist entries");
+                h.assertTrue(sendSettingsAction(h, settings, author, "relation:excludeName", "  cOnTrOlEdItOr  ")
+                        && sendSettingsAction(h, settings, author, "relation:excludeMob", "minecraft:zombie")
+                        && ModuleTargets.query(level, control.creatureId(), candidates, mob -> mob == author || mob == zombie).isEmpty(),
+                        "Local whitelist did not filter the registered player and native zombie");
+                h.assertTrue(ModuleTargets.resolve(level, life.creatureId(), control.creatureId()) != null,
+                        "The unbound Control Core could not acquire the ordinary Life Core");
+                h.assertTrue(sendSettingsAction(h, settings, author, "relation:join", publicFaction.toString())
+                        && publicFaction.equals(control.relations().faction())
+                        && !registry.detail(author, publicFaction).getBoolean("Member")
+                        && ModuleTargets.resolve(level, life.creatureId(), control.creatureId()) == null,
+                        "Assigning the Control Core did not filter its ally, or changed player membership");
+
+                var save = control.saveWithoutMetadata(level.registryAccess());
+                var restored = new HeartBlockEntity(control.getBlockPos(), SableLife.REDSTONE_CORE.get().defaultBlockState());
+                restored.loadWithComponents(save, level.registryAccess());
+                h.assertTrue(restored.relations().save().equals(control.relations().save())
+                        && settings.snapshot().getCompound("Relations").equals(control.relations().save()),
+                        "Faction or whitelist settings did not survive native save or synchronize");
+                h.assertTrue(settings.action(author, "relation:removeName", 0, "CONTROLEDITOR")
+                        && settings.action(author, "relation:removeMob", 0, "minecraft:zombie")
+                        && settings.action(author, "relation:leave", 0, "")
+                        && ModuleTargets.query(level, control.creatureId(), candidates, mob -> mob == author || mob == zombie).size() == 2
+                        && ModuleTargets.resolve(level, life.creatureId(), control.creatureId()) != null,
+                        "Removing exclusions and the local faction did not restore target acquisition");
+                h.assertTrue(ordinaryRelations.equals(life.relations().save())
+                        && registryBefore.equals(registry.save(new CompoundTag(), level.registryAccess())),
+                        "Local Control edits changed the ordinary Life Core or the world faction registry");
+            } finally {
+                zombie.discard();
+                if (publicFaction != null) registry.delete(manager, publicFaction);
+                if (privateFaction != null) registry.delete(privateManager, privateFaction);
+                if (ownedFaction != null) registry.delete(author, ownedFaction);
+            }
+        });
+        h.succeed();
+    }
+
+    private static boolean showsFaction(CompoundTag settings, UUID id) {
+        return settings.getList("Factions", Tag.TAG_COMPOUND).stream()
+                .map(CompoundTag.class::cast).anyMatch(row -> row.hasUUID("Id") && id.equals(row.getUUID("Id")));
+    }
+
+    private static boolean sendSettingsAction(GameTestHelper h, HeartSettingsMenu menu, ServerPlayer editor,
+                                              String key, String value) {
+        var action = new ModuleNetworking.Action(menu.containerId, 0, new UUID(0, 0), "core", key, 0, value);
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), h.getLevel().registryAccess());
+        try {
+            ModuleNetworking.Action.CODEC.encode(buffer, action);
+            var decoded = ModuleNetworking.Action.CODEC.decode(buffer);
+            return decoded.equals(action) && menu.action(editor, decoded.key(), decoded.value(), decoded.text());
+        } finally {
+            buffer.release();
+        }
+    }
+
+    private static HeartBlockEntity ordinaryLifeCore(GameTestHelper h, ServerPlayer creator, UUID faction) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(7, 6, 3));
+        level.setBlockAndUpdate(pos, SableLife.HEART.get().defaultBlockState());
+        level.setBlockAndUpdate(pos.east(), Blocks.IRON_BLOCK.defaultBlockState());
+        var body = SubLevelAssemblyHelper.assembleBlocks(level, pos, List.of(pos, pos.east()),
+                new BoundingBox3i(pos.getX(), pos.getY(), pos.getZ(), pos.getX()+1, pos.getY(), pos.getZ()));
+        var life = (HeartBlockEntity) level.getBlockEntity(body.getPlot().getCenterBlock());
+        life.relations().faction(faction);
+        life.tryActivate(creator);
+        h.assertTrue(life.health().state() == HeartState.ALIVE, "Ordinary Life Core fixture did not activate");
+        LoadedCoreIndex.observe(life);
+        return life;
+    }
+
+    private static void withConnectedSurvivalEditor(GameTestHelper h, HeartBlockEntity core, String name,
+                                                      Consumer<ServerPlayer> action) {
+        var level = h.getLevel();
+        var server = level.getServer();
+        var players = server.getPlayerList();
+        var profile = new GameProfile(UUID.randomUUID(), name);
+        var author = new ServerPlayer(server, level, profile, ClientInformation.createDefault()) {
+            @Override protected int getPermissionLevel() { return 0; }
+        };
+        var connection = new Connection(PacketFlow.SERVERBOUND);
+        var channel = new EmbeddedChannel(connection);
+        NetworkRegistry.configureMockConnection(connection);
+        try {
+            players.placeNewPlayer(connection, author, CommonListenerCookie.createInitial(profile, false));
+            author.setGameMode(GameType.SURVIVAL);
+            author.setPos(SableBodyProbe.toWorld(level, core.getBlockPos().getCenter()).add(0, 0, -3));
+            action.accept(author);
+        } finally {
+            if (players.getPlayer(profile.getId()) == author) players.remove(author);
+            channel.finishAndReleaseAll();
+        }
     }
 
     @GameTest(template="combat",batch="redstone_survivaleditsandsignalsrunwithoutactivatinglife")

@@ -2,6 +2,7 @@ package dev.sablelife.heart;
 
 import dev.sablelife.SableLife;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
@@ -17,6 +18,7 @@ import net.minecraft.world.item.component.CustomData;
 /** Invisible snapshot slot, with all core mutations validated by the server. */
 public final class HeartSettingsMenu extends AbstractContainerMenu {
     public static final int HIT_EFFECT_PAGE = 7;
+    private static final Set<String> CONTROL_RELATIONS = Set.of("excludeName", "removeName", "excludeMob", "removeMob", "join", "leave");
     private final HeartBlockEntity heart;
     private final Player viewer;
     private final int initialPage;
@@ -32,7 +34,8 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
     }
     public HeartSettingsMenu(int id, Inventory inventory, HeartBlockEntity heart, int page) {
         super(SableLife.SETTINGS_MENU.get(), id); this.heart = heart; viewer = inventory.player;
-        initialPage = page == HIT_EFFECT_PAGE ? page : Math.clamp(page, 0, heart != null && heart.isSurvivalCore() ? 2 : 6);
+        if (heart != null && heart.isControlCore()) initialPage = 0;
+        else initialPage = page == HIT_EFFECT_PAGE ? page : Math.clamp(page, 0, heart != null && heart.isSurvivalCore() ? 2 : 6);
         addSlot(new Slot(snapshot, 0, -10000, -10000) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
             @Override public boolean mayPickup(Player player) { return false; }
@@ -42,9 +45,24 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
     public CompoundTag snapshot() { return snapshot.getItem(0).getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag(); }
     private void refresh() {
         if (heart == null) return;
-        var tag = new CompoundTag(); tag.putBoolean("Ready", true);tag.putString("RelationStatus",relationStatus);
-        tag.putInt("FactionCreationLimit",dev.sablelife.SableLifeServerConfig.maximumFactionsPerPlayer());
+        var tag = new CompoundTag();
+        tag.putBoolean("Ready", true);
         tag.putInt("InitialPage", initialPage);
+        tag.putString("ownerName", heart.relations().ownerName());
+        tag.putString("RelationStatus", relationStatus);
+        if (heart.isControlCore()) {
+            tag.putBoolean("ControlCore", true);
+            tag.putBoolean("LiveControls", heart.canEdit(viewer));
+            if (viewer instanceof ServerPlayer player) {
+                var relations = heart.relations();
+                tag.putBoolean("TargetRelations", true);
+                tag.put("Relations", relations.save());
+                tag.put("Factions", FactionRegistry.get(player.server).assignmentSnapshot(player, relations.faction()));
+            }
+            writeSnapshot(tag);
+            return;
+        }
+        tag.putInt("FactionCreationLimit", dev.sablelife.SableLifeServerConfig.maximumFactionsPerPlayer());
         if (viewer instanceof ServerPlayer sp) {
             var registry = FactionRegistry.get(sp.server);
             tag.put("Relations", heart.relations().save());
@@ -61,7 +79,7 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
             var blueprint = blueprintSnapshot(sp, registry);
             if (!blueprint.isEmpty()) tag.put("BlueprintFactionView", blueprint);
         }
-        tag.putInt("targetPriority",heart.relations().priority());tag.putString("ownerName",heart.relations().ownerName());
+        tag.putInt("targetPriority",heart.relations().priority());
         tag.putBoolean("targetDamagePriority", heart.relations().targetDamagePriority());
         tag.putInt("targetDamageDuration", heart.relations().targetDamageDuration());
         tag.putInt("targetDamageCooldown", heart.relations().targetDamageCooldown());
@@ -97,9 +115,17 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         for(String key:java.util.List.of("deathSound")){
             tag.putInt(key+"Count",heart.deathPresentation().soundTimeline(key).rows().size());tag.putInt("vanish"+key.substring(5)+"Count",heart.removalPresentation().soundTimeline(key).rows().size());
         }
-        var stack = new ItemStack(Items.PAPER); stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag)); snapshot.setItem(0, stack);
+        writeSnapshot(tag);
     }
-    @Override public void broadcastChanges() { refresh(); super.broadcastChanges(); }
+    private void writeSnapshot(CompoundTag tag) {
+        var stack = new ItemStack(Items.PAPER);
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        snapshot.setItem(0, stack);
+    }
+    @Override public void broadcastChanges() {
+        if (heart != null && (!heart.isControlCore() || heart.getLevel().getGameTime() % 5 == 0)) refresh();
+        super.broadcastChanges();
+    }
     @Override public boolean stillValid(Player player) {
         return heart == null || heart.canAccessEditor(player)
             && heart.editorInRange(player, 64);
@@ -107,6 +133,7 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
     public boolean action(Player player, String key, double value, String text) {
         if (heart == null || !stillValid(player)) return false;
         if(key.startsWith("relation:")){boolean result=relations(player,key.substring(9),value,text);refresh();sendAllDataToRemote();return result;}
+        if (heart.isControlCore() && !key.equals("ownerName")) return false;
         if(key.equals("release"))return CoreRelease.release(heart,player);
         if(key.equals("viewPage")){
             if(value!=HIT_EFFECT_PAGE&&(!Double.isFinite(value)||value<0||value>(heart.isSurvivalCore()?2:6)||value!=Math.rint(value)))return false;
@@ -224,7 +251,13 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
     }
 
     private boolean relations(Player player,String key,double value,String text){
-        if(!heart.canToggleBreaking(player)||!(player instanceof net.minecraft.server.level.ServerPlayer sp)){relationStatus="denied";return false;}
+        boolean controlCore = heart.isControlCore();
+        if (!(player instanceof ServerPlayer sp) || (controlCore
+                ? !heart.canEdit(player) || !CONTROL_RELATIONS.contains(key)
+                : !heart.canToggleBreaking(player))) {
+            relationStatus = "denied";
+            return false;
+        }
         var registry=FactionRegistry.get(sp.server);boolean result=false;
         if (key.startsWith("bp_")) {
             try { return blueprintAction(sp, registry, key, value, text); }
@@ -238,7 +271,16 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
             case "prioritizeMob"->{result=heart.relations().prioritizeMob(text);relationStatus=result?"priority_added":"invalid_mob";}
             case "removePriorityMob"->result=heart.relations().removePriorityMob(text);
             case "create"->{relationStatus=registry.creationError(sp,text);if(relationStatus.isEmpty()){var id=registry.create(sp,text);if(id!=null){heart.relations().faction(id);result=true;}relationStatus=result?"updated":"denied";}}
-            case "join"->{var id=java.util.UUID.fromString(text);if(registry.joinPlayer(sp,id)){heart.relations().faction(id);result=true;}}
+            case "join" -> {
+                var id = UUID.fromString(text);
+                if (controlCore) {
+                    result = registry.canAssign(sp, id);
+                    if (result) heart.relations().bindBlueprintFaction(id);
+                } else if (registry.joinPlayer(sp, id)) {
+                    heart.relations().faction(id);
+                    result = true;
+                }
+            }
             case "leave"->{heart.relations().faction(null);result=true;}
             case "friendlyFire"->result=registry.toggle(sp,java.util.UUID.fromString(text));
             case "delete"->result=registry.delete(sp,java.util.UUID.fromString(text));
@@ -266,7 +308,7 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         if(result)heart.setChanged();return result;
     }
     @Override public boolean clickMenuButton(Player player, int button) {
-        if (heart == null || !stillValid(player)) return false;
+        if (heart == null || !stillValid(player) || heart.isControlCore() && button != 0) return false;
         switch (button) {
             case 0 -> heart.openDashboard(player);
             case 1 -> heart.openWireless(player);

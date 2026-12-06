@@ -302,7 +302,12 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         int headerRight=detailX+detailWidth;
         int closeX=headerRight-16, releaseX=closeX-38, densityX=releaseX-49, languageX=densityX-49;
         int nav = (languageX - 11 - 3*4) / 3;
-        settingsNav=button(tr("settings"), 11, 8, nav, () -> { if(menu.snapshot().getBoolean("ControlCore"))minecraft.setScreen(new ManualScreen(this,"survival_core"));else action("settings", "", 0, ""); });
+        settingsNav = button(tr("settings"), 11, 8, nav, () -> {
+            var snapshot = menu.snapshot();
+            if (snapshot.getBoolean("ControlCore") && !snapshot.getBoolean("OwnerSettings"))
+                minecraft.setScreen(new ManualScreen(this, "survival_core"));
+            else action("settings", "", 0, "");
+        });
         button(tr("wireless"), 15 + nav, 8, nav, () -> action("wireless", "", 0, ""));
         lootNav=button(tr("loot"), 19 + nav * 2, 8, languageX-4-(19+nav*2), () -> action("loot", "", 0, ""));lootNav.visible=!menu.snapshot().getBoolean("ControlCore")&&!menu.snapshot().getBoolean("SurvivalCore");
         priorityNav=button(Component.translatable("relations.sablelife.priority_targets"),19+nav*2,8,
@@ -650,7 +655,8 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         lootNav.visible = !controlCore;
         priorityNav.visible = controlCore && snapshot.contains("PriorityTargets", 10);
         priorityNav.active = priorityNav.visible && snapshot.getBoolean("Ready");
-        if (controlCore) settingsNav.setMessage(Component.translatable("manual.sablelife.open"));
+        settingsNav.setMessage(controlCore && !snapshot.getBoolean("OwnerSettings")
+                ? Component.translatable("manual.sablelife.open") : tr("settings"));
         if(snapshot.getBoolean("SurvivalCore"))
             lootNav.setMessage(Component.translatable("survival_tokens.sablelife.balance_top_up",
                     Component.literal(Long.toString(snapshot.getLong("SurvivalTokens"))).withStyle(net.minecraft.ChatFormatting.YELLOW))
