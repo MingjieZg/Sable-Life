@@ -260,3 +260,9 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 144. 待发布。目标感应可将当前目标的距离映射为 1–15 的红石信号，失去目标时归 0，支持标记面、内部频道和外部频率。固定强度仍为默认。手册修订 270。 / Target Sensor can map the current target’s distance to a 1–15 redstone signal through its marked face, internal channel, and external frequency. With no target, the output is 0. Fixed power remains the default. Unreleased, manual revision 270.
 
 145. 待发布，测试包沿用 0.1.458 基线。新增 Java 附属近战阶段接口，结构方块和实体受击框共享同一核心的命中记录。附属可提交实际方块命中或世界坐标碰撞箱，并保留原生攻击节奏。 / Java addons can opt into a melee phase that shares one strike claim per Heart Core across body blocks and Entity Hitboxes, with support for validated block contacts and world-space collision boxes. The addon controls native attack timing. Unreleased, with a test build based on 0.1.458.
+
+146. 待发布。红石核心的「核心设置」可填写或清空 Owner 用户名，供支持「主人（Owner）」目标的模块使用。放置和编辑权限会单独检查。手册修订 271。 / Redstone Core settings can set or clear an Owner username for modules with an Owner target option. Placement and editing permissions are checked separately. Unreleased, manual revision 271.
+
+147. 待发布。红石核心可编辑本核心的玩家及生物白名单，绑定有权使用的现有阵营或清除归属，并可处理本核心待绑定的蓝图阵营。阵营筛选用于同阵营和直接盟友的 Sable Life 结构。手册修订 272。 / Redstone Cores can edit their own player and mob target whitelists and assign or clear a permitted existing faction, including a pending blueprint affiliation. Faction filtering covers same-faction and directly allied Sable Life structures. Unreleased, manual revision 272.
+
+待发布，修正第 111 项的 Let it Walk! 兼容。脱落肢体清理保留关节仍连接的 Walker 腿段，并重新检查等待清理的腿段。 / Unreleased fix to entry 111. Detached Limb Cleanup checks Walker joints before removing queued segments and keeps segments that are still attached.

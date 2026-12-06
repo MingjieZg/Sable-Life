@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Redstone Core target whitelist and factions
+
+- Open Target Whitelist & Factions from Core settings. The Players and Mobs tabs let you exclude automatic targets for this core. Faction filtering covers Sable Life structures in the same faction or in a directly allied faction. Use Players to exclude individual players.
+- In Factions, assign a permitted existing public or private faction, or select None to clear it. The same choices resolve a pending blueprint faction for this core. These actions only set the current core’s affiliation. World faction management handles membership and alliances, and remembered blueprint mappings are managed separately. Priority Targets remains available from the dashboard. Entry 147, manual revision 272.
+
+### Redstone Core Owner username
+
+- Open Core settings from the Redstone Core dashboard to set or clear the Owner username. Target Sensor, Target Alignment, Auto Facing and Linear Movement can use that player when set to Owner. Placement and editing permissions are checked separately. Assembled Redstone Cores run directly. Entry 146, manual revision 271.
+
 ### Addon melee collision API
 
 - Java addons can opt in through `BodyCombatApi.beginMeleePhase`. Each native damage stage shares one claim per Heart Core across structural blocks and overlapping Entity Hitboxes. Addons keep their own attack timing, damage calculations, and ordinary entity hits. They can supply a validated block contact or a world-space collision box. Entry 145. [Addon API guide](COMBAT_API.md#native-melee-phase)
@@ -62,6 +71,8 @@
 
 ### Stability fixes
 
+- Fixed wireless channels missing a signal already held by a Create Redstone Link. A receiver samples the current strength of the matching frequency once when it registers. The first high reading can trigger a pulse, including on registration. Later signal changes propagate on Create’s usual wireless redstone timing.
+- Fixed Let it Walk! walkers losing leg segments after natural spawning with Detached Limb Cleanup enabled. Cleanup checks the Walker joints and keeps segments still attached to the hull, including segments already queued for cleanup. Genuinely detached parts follow the core’s cleanup settings. Segments already removed can be restored from a complete blueprint or backup.
 - After successfully placing a blueprint, a player receives one reminder if a Heart Core they can edit still needs a faction binding. Blueprints with a valid automatic faction mapping are ready to use.
 - Added optional damage compatibility with Epic Fight: Nightfall. Native Pioneer, Broadblade, and Yamato melee attacks can hit living structures, and Yamato's Judgment Cut End preserves its timed damage pulses. Body and Entity Hitbox contacts with the same Heart Core count as one hit per phase. The melee and Judgment Cut End hooks are enabled independently after their interfaces pass validation. Nightfall 3.4.0's effects configuration can still interrupt Judgment Cut End casts on dedicated servers.
 - Fixed Maimed Mobs structure crushing instantly killing a Heart Core through its Entity Hitbox. When the compatibility check passes, Maimed Mobs skips virtual hitboxes and still crushes ordinary mobs.
