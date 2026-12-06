@@ -4,6 +4,7 @@ import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.SubLevelHelper;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import dev.sablelife.compat.letitwalk.WalkerLegDamage;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.heart.HeartState;
@@ -14,6 +15,7 @@ import net.minecraft.server.level.ServerLevel;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Tracks detached Sable bodies without taking ownership away from limb loot or death cleanup. */
@@ -60,6 +62,7 @@ public final class DetachedLimbCleanup {
         var bodies = ownership.limbBodies(level, heart.creatureId());
         var eligible = new LinkedHashMap<UUID, ServerSubLevel>();
         var checked = new HashMap<UUID, Boolean>();
+        Set<UUID> walkerAttachments = null;
         for (var id : bodies.keySet()) {
             if (!(container.getSubLevel(id) instanceof ServerSubLevel body) || body.isRemoved()) continue;
             if (!checked.containsKey(id)) {
@@ -67,6 +70,15 @@ public final class DetachedLimbCleanup {
                 boolean detached = !chain.contains(root) && chain.stream().allMatch(member ->
                         !member.isRemoved() && Boolean.FALSE.equals(bodies.get(member.getUniqueId())))
                         && SableBodyProbe.findConnectedHearts(level, body.getPlot().getCenterBlock()).isEmpty();
+                if (detached) {
+                    if (walkerAttachments == null) walkerAttachments = WalkerLegDamage.attachedLegs(heart, bodies.keySet());
+                    for (var member : chain) {
+                        if (walkerAttachments.contains(member.getUniqueId())) {
+                            detached = false;
+                            break;
+                        }
+                    }
+                }
                 for (var member : chain) checked.put(member.getUniqueId(), detached);
             }
             if (Boolean.TRUE.equals(checked.get(id))) eligible.put(id, body);

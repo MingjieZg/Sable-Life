@@ -149,6 +149,34 @@ public final class WalkerLegDamage {
         return ownership.part(hit) == null && (owner == null || heart.creatureId().equals(owner));
     }
 
+    /** Resolves attached cleanup candidates through the Walker hosts connected to this Heart. */
+    public static Set<UUID> attachedLegs(HeartBlockEntity heart, Set<UUID> candidates) {
+        var api = access();
+        if (api == null || !(heart.getLevel() instanceof ServerLevel level)) return Set.of();
+        try {
+            var container = SubLevelContainer.getContainer(level);
+            var tracked = (Map<?, ?>) api.tracked.get(null);
+            if (container == null || tracked.isEmpty()) return Set.of();
+            var legs = new HashMap<UUID, Leg>();
+            var ambiguous = new HashSet<UUID>();
+            for (var hull : SableBodyProbe.inspect(level, heart.getBlockPos()).connectedBodies()) {
+                if (tracked.get(hull) instanceof BlockPos pos) indexWalker(level, container, api, hull, pos, legs, ambiguous);
+            }
+            if (legs.isEmpty()) return Set.of();
+            var index = new Snapshot(level.getGameTime(), legs);
+            var attached = new HashSet<UUID>();
+            for (var id : legs.keySet()) {
+                if (!candidates.contains(id)) continue;
+                var body = container.getSubLevel(id);
+                if (body != null && owner(level, body, index, api) == heart) attached.add(id);
+            }
+            return attached;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            disable(failure);
+            return Set.of();
+        }
+    }
+
     /** Death-only snapshot; never extends marking, activation or ordinary block ownership. */
     static Set<SubLevel> deathAttachments(HeartBlockEntity heart) {
         var api = access();
@@ -180,55 +208,60 @@ public final class WalkerLegDamage {
         var ambiguous = new HashSet<UUID>();
         if (container != null) for (var entry : ((Map<?, ?>) api.tracked.get(null)).entrySet()) {
             if (!(entry.getKey() instanceof UUID hull) || !(entry.getValue() instanceof BlockPos pos)) continue;
-            var body = container.getSubLevel(hull);
-            if (body == null || body.isRemoved() || Sable.HELPER.getContaining(level, pos) != body) continue;
-            var walker = api.resolveWalker(loadedBlockEntity(level, pos));
-            if (walker == null) continue;
-            for (var leg : (List<?>) api.legs.get(walker)) {
-                var built = api.built.get(leg);
-                if (built == null) continue;
-                var segments = new HashSet<>((List<?>) api.segments.get(built));
-                var children = new HashMap<UUID, List<Joint>>();
-                for (var joint : (List<?>) api.joints.get(built)) {
-                    var parent = (UUID) api.parent.get(joint);
-                    var child = (UUID) api.child.get(joint);
-                    var anchor = (Vec3) api.anchor.get(joint);
-                    if (parent != null && child != null && !child.equals(hull) && segments.contains(child)
-                            && anchor != null && Double.isFinite(anchor.lengthSqr())) {
-                        children.computeIfAbsent(parent, ignored -> new ArrayList<>())
-                                .add(new Joint(parent, child, BlockPos.containing(anchor)));
-                    }
-                }
-                var reachable = new LinkedHashMap<UUID, List<Joint>>();
-                var remaining = new ArrayDeque<UUID>();
-                reachable.put(hull, List.of());
-                remaining.add(hull);
-                while (!remaining.isEmpty()) {
-                    UUID parent = remaining.remove();
-                    for (var joint : children.getOrDefault(parent, List.of())) {
-                        if (reachable.containsKey(joint.child)) continue;
-                        var path = new ArrayList<>(reachable.get(parent));
-                        path.add(joint);
-                        reachable.put(joint.child, List.copyOf(path));
-                        remaining.add(joint.child);
-                    }
-                }
-                reachable.remove(hull);
-                var runtime = new WeakReference<>(leg);
-                reachable.forEach((segment, path) -> {
-                    var candidate = new Leg(hull, pos, runtime, path);
-                    if (ambiguous.contains(segment)) return;
-                    var old = legs.putIfAbsent(segment, candidate);
-                    if (old != null && (!old.hull.equals(hull) || !old.joints.equals(path))) {
-                        ambiguous.add(segment);
-                        legs.remove(segment);
-                    }
-                });
-            }
+            indexWalker(level, container, api, hull, pos, legs, ambiguous);
         }
         var result = new Snapshot(tick, legs);
         snapshots.put(level, result);
         return result;
+    }
+
+    private static void indexWalker(ServerLevel level, SubLevelContainer container, Access api, UUID hull, BlockPos pos,
+                                    Map<UUID, Leg> legs, Set<UUID> ambiguous) throws ReflectiveOperationException {
+        var body = container.getSubLevel(hull);
+        if (body == null || body.isRemoved() || Sable.HELPER.getContaining(level, pos) != body) return;
+        var walker = api.resolveWalker(loadedBlockEntity(level, pos));
+        if (walker == null) return;
+        for (var leg : (List<?>) api.legs.get(walker)) {
+            var built = api.built.get(leg);
+            if (built == null) continue;
+            var segments = new HashSet<>((List<?>) api.segments.get(built));
+            var children = new HashMap<UUID, List<Joint>>();
+            for (var joint : (List<?>) api.joints.get(built)) {
+                var parent = (UUID) api.parent.get(joint);
+                var child = (UUID) api.child.get(joint);
+                var anchor = (Vec3) api.anchor.get(joint);
+                if (parent != null && child != null && !child.equals(hull) && segments.contains(child)
+                        && anchor != null && Double.isFinite(anchor.lengthSqr())) {
+                    children.computeIfAbsent(parent, ignored -> new ArrayList<>())
+                            .add(new Joint(parent, child, BlockPos.containing(anchor)));
+                }
+            }
+            var reachable = new LinkedHashMap<UUID, List<Joint>>();
+            var remaining = new ArrayDeque<UUID>();
+            reachable.put(hull, List.of());
+            remaining.add(hull);
+            while (!remaining.isEmpty()) {
+                UUID parent = remaining.remove();
+                for (var joint : children.getOrDefault(parent, List.of())) {
+                    if (reachable.containsKey(joint.child)) continue;
+                    var path = new ArrayList<>(reachable.get(parent));
+                    path.add(joint);
+                    reachable.put(joint.child, List.copyOf(path));
+                    remaining.add(joint.child);
+                }
+            }
+            reachable.remove(hull);
+            var runtime = new WeakReference<>(leg);
+            reachable.forEach((segment, path) -> {
+                var candidate = new Leg(hull, pos, runtime, path);
+                if (ambiguous.contains(segment)) return;
+                var old = legs.putIfAbsent(segment, candidate);
+                if (old != null && (!old.hull.equals(hull) || !old.joints.equals(path))) {
+                    ambiguous.add(segment);
+                    legs.remove(segment);
+                }
+            });
+        }
     }
 
     private static @Nullable HeartBlockEntity owner(ServerLevel level, SubLevel body, Snapshot index, Access api)
