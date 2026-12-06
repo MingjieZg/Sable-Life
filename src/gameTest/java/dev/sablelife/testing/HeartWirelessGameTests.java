@@ -9,10 +9,13 @@ import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.sablelife.SableLife;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.heart.*;
+import dev.sablelife.module.ModuleAnchor;
+import dev.sablelife.module.ModuleSignals;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -78,6 +81,83 @@ public final class HeartWirelessGameTests {
         });
         h.runAfterDelay(12, () -> { h.assertTrue(heart.wireless().input(15) == 0 && !dev.sablelife.module.HeartModules.triggered(module, heart), "External off left stale power"); heart.onChunkUnloaded(); h.succeed(); });
     }
+    @GameTest(template = "combat", batch = "wireless_existing_create_signal", timeoutTicks = 45)
+    public static void ReceiverReadsHeldAnalogSignalOnActivationAndReactivation(GameTestHelper h) {
+        var level = h.getLevel();
+        var origin = new BlockPos(3, 6, 3);
+        level.setBlockAndUpdate(h.absolutePos(origin.below()), Blocks.OBSIDIAN.defaultBlockState());
+        level.setBlockAndUpdate(h.absolutePos(origin.east().below()), Blocks.OBSIDIAN.defaultBlockState());
+        var heart = fixture(h, origin);
+        var player = TestActors.creative(level);
+        var first = new ItemStack(Items.PRISMARINE_CRYSTALS);
+        var second = new ItemStack(Items.MANGROVE_PROPAGULE);
+        var channel = heart.wireless().channel(0);
+        channel.frequency(false, first);
+        channel.frequency(true, second);
+        channel.set(6, 1);
+        var mark = ModuleAnchor.create(heart, heart.getBlockPos().east(), Direction.EAST);
+        h.assertTrue(channel.setOutputFace(0, mark), "Could not mark the receiving channel output");
+        var output = mark.position(mark.body(heart)).relative(mark.face());
+
+        var pos = h.absolutePos(new BlockPos(12, 6, 8));
+        for (int i = 0; i <= 5; i++)
+            level.setBlockAndUpdate(pos.west(i).below(), Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(pos.west(6), Blocks.REDSTONE_BLOCK.defaultBlockState());
+        for (int i = 5; i >= 1; i--)
+            level.setBlockAndUpdate(pos.west(i), Blocks.REDSTONE_WIRE.defaultBlockState());
+        level.setBlockAndUpdate(pos, AllBlocks.REDSTONE_LINK.getDefaultState()
+                .setValue(RedstoneLinkBlock.RECEIVER, false).setValue(RedstoneLinkBlock.FACING, Direction.UP));
+        var transmitter = (RedstoneLinkBlockEntity) level.getBlockEntity(pos);
+        transmitter.loadWithComponents(new CompoundTag(), level.registryAccess());
+        transmitter.tick();
+        var link = transmitter.getBehaviour(LinkBehaviour.TYPE);
+        link.setFrequency(true, first);
+        link.setFrequency(false, second);
+
+        int[] expected = {0};
+        h.runAfterDelay(8, () -> {
+            expected[0] = link.getTransmittedStrength();
+            var storage = heart.getBlockPos().getCenter();
+            var world = SableBodyProbe.toWorld(level, storage);
+            h.assertTrue(expected[0] > 0 && expected[0] < 15 && heart.health().state() == HeartState.DORMANT,
+                    "The real transmitter did not settle at partial power before activation: " + expected[0]);
+            h.assertTrue(world.distanceToSqr(pos.getCenter()) < 16 * 16
+                            && storage.distanceToSqr(pos.getCenter()) > 1024 * 1024,
+                    "The fixture does not distinguish projected world position from plot storage");
+            player.setPos(world);
+            heart.tryActivate(player);
+        });
+        h.runAfterDelay(12, () -> {
+            assertHeldAnalog(h, heart, link, output, expected[0]);
+            h.assertTrue(heart.resetForCreative(player) && heart.health().state() == HeartState.DORMANT
+                            && heart.wireless().input(0) == 0 && link.getTransmittedStrength() == expected[0],
+                    "Release did not clear only the receiving core");
+        });
+        h.runAfterDelay(15, () -> heart.tryActivate(player));
+        h.runAfterDelay(19, () -> {
+            assertHeldAnalog(h, heart, link, output, expected[0]);
+            level.setBlockAndUpdate(pos.west(6), Blocks.STONE.defaultBlockState());
+        });
+        h.runAfterDelay(25, () -> {
+            h.assertTrue(link.getTransmittedStrength() == 0 && heart.wireless().input(0) == 0
+                            && ModuleSignals.signal(level, output, Direction.EAST) == 0,
+                    "A real falling edge left stale input after reactivation");
+            heart.resetForCreative(player);
+            level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+            h.succeed();
+        });
+    }
+
+    private static void assertHeldAnalog(GameTestHelper h, HeartBlockEntity heart, LinkBehaviour link,
+                                         BlockPos output, int expected) {
+        var wireless = heart.wireless();
+        h.assertTrue(heart.health().state() == HeartState.ALIVE && wireless.elapsed() > 0
+                        && link.getTransmittedStrength() == expected && wireless.input(0) == expected
+                        && wireless.output(0) == 0 && ModuleSignals.signal(h.getLevel(), output, Direction.EAST) == expected,
+                "A newly registered receiver did not read and publish the already-held analog signal "
+                        + expected + ", actual input " + wireless.input(0));
+    }
+
     @GameTest(template = "combat", batch="audit_heartwirelessgametests_waveformboundariesandpersistence")
     public static void waveformBoundariesAndPersistence(GameTestHelper h) {
         var c = new WirelessChannel(); c.frequency(false, new ItemStack(Items.DIAMOND, 64));

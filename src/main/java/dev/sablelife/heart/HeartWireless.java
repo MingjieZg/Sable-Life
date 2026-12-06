@@ -3,12 +3,15 @@ package dev.sablelife.heart;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.redstone.link.IRedstoneLinkable;
 import com.simibubi.create.content.redstone.link.RedstoneLinkNetworkHandler.Frequency;
+import com.simibubi.create.infrastructure.config.AllConfigs;
+import dev.sablelife.compat.sable.SableBodyProbe;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.Vec3;
 
 /** Registers real Create transmitters; Sable's Create mixin projects plot coordinates for range checks. */
 public final class HeartWireless {
@@ -201,8 +204,10 @@ public final class HeartWireless {
             if (!master || !channels.get(i).configured()) continue;
             if (channels.get(i).receiving()) {
                 if (!receivers.containsKey(i)) {
-                    receivers.put(i, new Receiver(channels.get(i), level));
-                    Create.REDSTONE_LINK_NETWORK_HANDLER.addToNetwork(level, receivers.get(i));
+                    var receiver = new Receiver(channels.get(i), level);
+                    receivers.put(i, receiver);
+                    Create.REDSTONE_LINK_NETWORK_HANDLER.addToNetwork(level, receiver);
+                    receiver.readInitialPower();
                 } else if (level.getGameTime() % 5 == 0) Create.REDSTONE_LINK_NETWORK_HANDLER.updateNetworkOf(level, receivers.get(i));
                 continue;
             }
@@ -281,6 +286,25 @@ public final class HeartWireless {
         private final Couple<Frequency> key;
         private int power;
         private Receiver(WirelessChannel channel, ServerLevel level) { this.level = level; key = Couple.create(Frequency.of(channel.first()), Frequency.of(channel.second())); }
+
+        private void readInitialPower() {
+            // Create sends the initial power to its own link blocks. Sample it once for custom receivers.
+            // Use world positions just as Sable does for Create's normal network updates.
+            var position = SableBodyProbe.toWorld(level, Vec3.atCenterOf(getLocation()));
+            double range = AllConfigs.server().logistics.linkRange.get();
+            double rangeSquared = range * range;
+            int strength = 0;
+            for (var link : Create.REDSTONE_LINK_NETWORK_HANDLER.getNetworkOf(level, this)) {
+                if (link == this || !link.isAlive()) continue;
+                var source = SableBodyProbe.toWorld(level, Vec3.atCenterOf(link.getLocation()));
+                if (position.distanceToSqr(source) < rangeSquared) {
+                    strength = Math.max(strength, link.getTransmittedStrength());
+                    if (strength >= 15) break;
+                }
+            }
+            setReceivedStrength(strength);
+        }
+
         @Override public int getTransmittedStrength() { return 0; }
         @Override public void setReceivedStrength(int value) { power = Math.clamp(value, 0, 15); }
         @Override public boolean isListening() { return true; }
