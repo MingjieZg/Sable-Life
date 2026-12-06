@@ -93,7 +93,15 @@ Coverage is limited to the named behavior and inspected addon versions. An ammun
 
 Other mods using standard Minecraft damage or block interaction mechanics may work without additional integration, but compatibility is not guaranteed. Even supported integrations may not cover every weapon, spell, addon, or special damage mechanic.
 
-For addon authors, see the [public body combat API guide](docs/COMBAT_API.md) for server-side damage entry points, coordinate conventions and attack cadence.
+### Body combat API for Java addons
+
+`BodyCombatApi` lets addons forward projectile impacts (`projectile`), timed contact (`contact`), and radial damage (`sphere`) from their own server-side attack callbacks.
+
+The 0.1.458 test branch adds `beginMeleePhase` for melee attacks. Body blocks and overlapping Entity Hitboxes count as one target per Heart Core within each phase. Addons supply their own damage and timing and start a new phase for each distinct damage stage.
+
+The public API uses Sable Life and Minecraft types. Built-in weapon adapters are optional and enable only when their required hooks pass validation.
+
+[Combat API guide](docs/COMBAT_API.md) · [Melee API and example on the 0.1.458 test branch](https://github.com/MingjieZg/Sable-Life/blob/release/0.1.458/docs/COMBAT_API.md#native-melee-phase)
 
 ## Custom Modules
 
