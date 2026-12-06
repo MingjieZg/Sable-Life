@@ -258,3 +258,5 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 143. 待发布。生命核心设置增加目标优先级面板及默认关闭的「近期伤害优先」。反击期间使用最近 5 秒实际受到的伤害，冷却期间按所选策略索敌。两段时长可独立设置为 1–30 秒，默认各 3 秒。 / Heart Core settings add a priority panel with optional, default-off recent damage ranking. Counterattacks use actual damage the core took over the last five seconds, and cooldown uses the selected strategy. Each duration can be set from 1 to 30 seconds and defaults to 3 seconds. Unreleased.
 
 144. 待发布。目标感应可将当前目标的距离映射为 1–15 的红石信号，失去目标时归 0，支持标记面、内部频道和外部频率。固定强度仍为默认。手册修订 270。 / Target Sensor can map the current target’s distance to a 1–15 redstone signal through its marked face, internal channel, and external frequency. With no target, the output is 0. Fixed power remains the default. Unreleased, manual revision 270.
+
+145. 待发布，测试包沿用 0.1.458 基线。新增 Java 附属近战阶段接口，结构方块和实体受击框共享同一核心的命中记录。附属可提交实际方块命中或世界坐标碰撞箱，并保留原生攻击节奏。 / Java addons can opt into a melee phase that shares one strike claim per Heart Core across body blocks and Entity Hitboxes, with support for validated block contacts and world-space collision boxes. The addon controls native attack timing. Unreleased, with a test build based on 0.1.458.

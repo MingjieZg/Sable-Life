@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Addon melee collision API
+
+- Java addons can opt in through `BodyCombatApi.beginMeleePhase`. Each native damage stage shares one claim per Heart Core across structural blocks and overlapping Entity Hitboxes. Addons keep their own attack timing, damage calculations, and ordinary entity hits. They can supply a validated block contact or a world-space collision box. Entry 145. [Addon API guide](COMBAT_API.md#native-melee-phase)
+
 ### Target Sensor distance output
 
 - Choose Fixed or Distance under Output mode. Distance uses the sensor’s current target to produce a signal from 1 to 15, with higher power for nearer targets and 0 when no target remains. Set the distances for full and minimum power, or enter 0 to use the corresponding detection boundary. With sight memory enabled, an obscured target’s signal uses its last visible position.

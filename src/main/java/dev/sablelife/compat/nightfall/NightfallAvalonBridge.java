@@ -2,20 +2,15 @@ package dev.sablelife.compat.nightfall;
 
 import dev.sablelife.attack.AttackVolume;
 import dev.sablelife.combat.BodyAttackVolumes;
-import dev.sablelife.combat.BodyDamageBridge;
-import dev.sablelife.combat.EntityHitbox;
 import dev.sablelife.combat.EntityHitboxes;
 import dev.sablelife.combat.NativeMeleeStrike;
 import dev.sablelife.compat.epicfight.EpicFightBodyBridge;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.heart.HeartState;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.function.Supplier;
 import net.minecraft.world.InteractionHand;
@@ -30,7 +25,6 @@ import yesman.epicfight.world.damagesource.EpicFightDamageSource;
 
 /** Adds structural targets to Nightfall's Avalon collision loop while sharing each phase with its native receivers. */
 public final class NightfallAvalonBridge {
-    private static final int MAX_TARGETS = 64;
     private static final Map<ServerPlayerPatch, AnimationHits> ACTIVE = new WeakHashMap<>();
     private static final ThreadLocal<Frame> CURRENT = new ThreadLocal<>();
 
@@ -38,7 +32,7 @@ public final class NightfallAvalonBridge {
         float sablelife$nightfallPhaseMultiplier();
     }
 
-    private record AnimationHits(AttackAnimation animation, Map<AttackAnimation.Phase, Set<UUID>> phases) {
+    private record AnimationHits(AttackAnimation animation, Map<AttackAnimation.Phase, NativeMeleeStrike.Phase> phases) {
         AnimationHits(AttackAnimation animation) { this(animation, new IdentityHashMap<>()); }
     }
 
@@ -47,6 +41,7 @@ public final class NightfallAvalonBridge {
         private final AttackAnimation animation;
         private final AttackAnimation.Phase phase;
         private final AnimationHits state;
+        private final NativeMeleeStrike.Phase hits;
         private final List<AttackVolume> volumes = new ArrayList<>();
         private final Frame previous;
         private int nativeCandidates;
@@ -56,12 +51,9 @@ public final class NightfallAvalonBridge {
             this.animation = animation;
             this.phase = phase;
             this.state = state;
+            hits = state.phases.computeIfAbsent(phase, ignored -> new NativeMeleeStrike.Phase(player.getOriginal()));
             previous = CURRENT.get();
             CURRENT.set(this);
-        }
-
-        private Set<UUID> targets() {
-            return state.phases.computeIfAbsent(phase, ignored -> new HashSet<>());
         }
 
         @Override public void close() {
@@ -122,21 +114,15 @@ public final class NightfallAvalonBridge {
 
     public static boolean skipReceiver(LivingEntityPatch<?> patch, AttackAnimation animation, Entity target) {
         var frame = frame(patch, animation);
-        if (frame == null || !(target instanceof EntityHitbox receiver) || receiver.core() == null) return false;
-        var targets = frame.targets();
-        return targets.size() >= MAX_TARGETS || targets.contains(receiver.core().creatureId());
+        return frame != null && frame.hits.skipsReceiver(target);
     }
 
     public static AttackResult receiverAttack(LivingEntityPatch<?> patch, AttackAnimation animation, Entity target,
                                               EpicFightDamageSource source, Supplier<AttackResult> nativeAttack) {
         var frame = frame(patch, animation);
-        if (frame == null || !(target instanceof EntityHitbox receiver) || receiver.core() == null) return nativeAttack.get();
-        // Avalon has accepted this receiver after its native phase, line-of-sight and invulnerability checks.
-        if (!frame.targets().add(receiver.core().creatureId())) return AttackResult.missed(0);
-        try (var scope = NativeMeleeStrike.receiver(receiver, incoming -> incoming == source
-                || incoming.getEntity() == frame.player.getOriginal() && incoming.is(NightfallBroadblade.EXTRA_DAMAGE))) {
-            return nativeAttack.get();
-        }
+        if (frame == null) return nativeAttack.get();
+        return frame.hits.hitReceiver(target, source, incoming -> incoming.getEntity() == frame.player.getOriginal()
+                && incoming.is(NightfallBroadblade.EXTRA_DAMAGE), nativeAttack, AttackResult.missed(0));
     }
 
     public static void finish(Frame frame, float animationMultiplier) {
@@ -144,13 +130,12 @@ public final class NightfallAvalonBridge {
         var patch = frame.player;
         var player = patch.getOriginal();
         var phase = frame.phase;
-        var targets = frame.targets();
-        if (targets.size() >= MAX_TARGETS) return;
+        if (frame.hits.full()) return;
         var eye = SableBodyProbe.toWorld(player.level(), player.getEyePosition());
         var contacts = BodyAttackVolumes.query(player.serverLevel(), eye, frame.volumes);
         var hits = contacts.stream().filter(hit -> hit.heart().health().state() == HeartState.ALIVE
                 && !EntityHitboxes.blocksStructure(hit.heart())).toList();
-        if (hits.stream().allMatch(hit -> targets.contains(hit.heart().creatureId()))) return;
+        if (hits.stream().allMatch(hit -> frame.hits.claimed(hit.heart()))) return;
         float multiplier = animationMultiplier * (phase instanceof PhaseDamage access ? access.sablelife$nightfallPhaseMultiplier() : 1);
         if (!Float.isFinite(multiplier) || multiplier <= 0) return;
         var source = patch.getDamageSource(frame.animation.getAccessor(), phase.hand);
@@ -161,10 +146,9 @@ public final class NightfallAvalonBridge {
         float damage = EpicFightBodyBridge.damage(patch, phase.hand, source);
         if (damage <= 0) return;
         for (var hit : hits) {
-            if (targets.size() >= MAX_TARGETS) break;
-            if (!targets.add(hit.heart().creatureId())) continue;
+            if (frame.hits.full()) break;
             float before = hit.heart().health().current();
-            if (BodyDamageBridge.scopedMelee(player, hit.heart(), hit.block(), hit.point(), damage)) {
+            if (frame.hits.hitBody(hit.heart(), hit.block(), hit.point(), null, damage)) {
                 patch.setLastAttackSuccess(true);
                 EpicFightBodyBridge.chargeWeapon(patch, source, before - hit.heart().health().current());
             }
