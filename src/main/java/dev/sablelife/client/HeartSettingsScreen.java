@@ -1,6 +1,7 @@
 package dev.sablelife.client;
 
 import dev.sablelife.SableLife;
+import dev.sablelife.heart.CoreOverrideSettings;
 import dev.sablelife.heart.HeartSettingsMenu;
 import dev.sablelife.heart.HitPresentation;
 import dev.sablelife.module.ModuleNetworking;
@@ -27,7 +28,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
     private final List<Button> applies=new ArrayList<>();
     private final Map<String,Button> toggles=new LinkedHashMap<>(), sounds=new LinkedHashMap<>(), soundNones=new LinkedHashMap<>();
     private final java.text.DecimalFormat lifeFormat=new java.text.DecimalFormat("0.##");
-    private Button particle,pattern,preview,restore,experienceMode,release,bossColor,targetPriority,hitParticles,relations;
+    private Button particle,pattern,preview,restore,experienceMode,release,bossColor,targetPriority,hitParticles,relations,override;
     public HeartSettingsScreen(HeartSettingsMenu menu,Inventory inventory,Component title) { super(menu,inventory,title);imageWidth=330;imageHeight=246; }
     private Component tr(String key) { return Component.translatable("core.sablelife."+key); }
     private String prefix() { return page==3?"vanish":"death"; }
@@ -43,7 +44,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
         var snapshot = menu.snapshot();
         controlCore = snapshot.getBoolean("ControlCore");
         imageHeight = controlCore ? 91 : page>=4||page==1?Math.min(246,height-12):246;
-        super.init();inputs.clear();applies.clear();toggles.clear();sounds.clear();soundNones.clear();particle=pattern=preview=restore=experienceMode=bossColor=targetPriority=hitParticles=relations=release=null;
+        super.init();inputs.clear();applies.clear();toggles.clear();sounds.clear();soundNones.clear();particle=pattern=preview=restore=experienceMode=bossColor=targetPriority=hitParticles=relations=release=override=null;
         keys=controlCore?new String[]{"ownerName"}:hitEffectPage()?new String[]{"hitParticleCount","hitParticleSpread"}:page==6?new String[]{"limbCleanupDelay"}:page==5?new String[]{"crushDelay"}:page==4?new String[]{"defenseThreshold","defenseMaximum","defenseWindow","knockbackResistance"}:page==0?new String[]{"name","health","delay","xp","regen","regenPercent","regenDelay"}:page==1?new String[]{"voidDeathHeight","ownerName"}:page==2?new String[]{"deathCount","deathSpread","deathEffectRadius"}:page==3?new String[]{"vanishCount","vanishSpread"}:new String[]{};
         if(survival()&&page==0)keys=new String[]{"name","health","regen","regenPercent","regenDelay","ownerName"};
         if(survival()&&page==1)keys=new String[]{};
@@ -92,6 +93,11 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
         }
         if(page==4){var enabled=button(Component.empty(),150,51,170,()->edit("defenseEnabled",menu.snapshot().getBoolean("defenseEnabled")?0:1,""));toggles.put("defenseEnabled",enabled);enabled.setTooltip(Tooltip.create(tr("defense_help")));}
         if(page<=1&&!survival())button(tr("defense_open"),150,page==1?197:195,170,()->showPage(4));
+        if (page == 0 && !survival()) {
+            override = button(Component.empty(), 150, 212, 134,
+                    () -> minecraft.setScreen(new CoreOverrideScreen(this, (key, value) -> edit(key, value, ""))));
+            override.setTooltip(Tooltip.create(tr("override_help")));
+        }
         if(page==0)button(tr("hit_particles_title"),10,survival()?169:195,134,()->showPage(HeartSettingsMenu.HIT_EFFECT_PAGE));
         if(hitEffectPage()){
             hitParticles=button(Component.empty(),150,51,170,()->navigation(6));
@@ -138,6 +144,12 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
     private void sync() {
         var data=menu.snapshot();boolean ready=data.getBoolean("Ready"),live=ready&&data.getBoolean("LiveControls");
         if (relations!=null) relations.active=ready;
+        if (override != null) {
+            override.visible = ready && data.getBoolean("OverrideAvailable");
+            override.active = override.visible && data.getBoolean("OverrideEditable");
+            override.setMessage(Component.translatable("core.sablelife.override_summary",
+                    tr(data.getBoolean(CoreOverrideSettings.ENABLED) ? "on" : "off")).append("  ›"));
+        }
         if(targetPriority!=null){targetPriority.active=live;targetPriority.setMessage(TargetPriorityScreen.summary(data).copy().append("  ›"));}
         if(bossColor!=null){bossColor.active=live;var color=net.minecraft.world.BossEvent.BossBarColor.values()[Math.clamp(data.getInt("bossbarColor"),0,6)];bossColor.setMessage(tr("bossbar_color_"+color.name().toLowerCase(Locale.ROOT)));}
         if(release!=null)release.active=ready&&data.getBoolean("ReleaseAllowed");

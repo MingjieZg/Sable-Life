@@ -50,3 +50,17 @@ python scripts/test-module-addon.py --network
 ```
 
 The default scenario saves an assembled structure and restarts the same world with the addon removed, then installed again. The client scenarios use the module picker, numeric editor, trigger selector and marking interaction. The multiplayer scenario runs an English author and a Simplified Chinese observer against the same dedicated server.
+
+## Heart Core Override
+
+Use `dev.sablelife.api.CoreOverrideApi.status(core, player)` on the server thread to read the state, required charge time and remaining control or cooldown. The player and target core must be in the same loaded level.
+
+After your tool has validated its hit, reach and completed charge on the server, call `CoreOverrideApi.tryActivate(core, player)`. It returns whether a new override started. Sable Life checks the core type, its per-core setting, eligibility, any active override and the shared cooldown. The state can change between the read and the action, so use the activation result for success feedback. A successful call enters the same override state as the built-in tool.
+
+```java
+var status = CoreOverrideApi.status(core, player);
+if (status.state() == CoreOverrideApi.State.AVAILABLE && serverValidatedCharge) {
+    boolean started = CoreOverrideApi.tryActivate(core, player);
+    // Play the addon's success feedback if started is true.
+}
+```

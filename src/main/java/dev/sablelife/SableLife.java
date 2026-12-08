@@ -137,6 +137,8 @@ public final class SableLife {
             () -> new dev.sablelife.item.CoreRemoteItem(new Item.Properties().stacksTo(1)));
     public static final DeferredItem<dev.sablelife.item.CommandWandItem> COMMAND_WAND = ITEMS.register("command_wand",
             () -> new dev.sablelife.item.CommandWandItem(new Item.Properties().stacksTo(1)));
+    public static final DeferredItem<dev.sablelife.item.OverrideToolItem> OVERRIDE_TOOL = ITEMS.register("override_tool",
+            () -> new dev.sablelife.item.OverrideToolItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
     public static final DeferredItem<dev.sablelife.item.InspectionSpyglass> INSPECTION_TOOL = ITEMS.register("inspection_tool",
             () -> new dev.sablelife.item.InspectionSpyglass(new Item.Properties().stacksTo(1)));
     public static final DeferredBlock<dev.sablelife.heart.RedstoneCoreBlock> REDSTONE_CORE=BLOCKS.register("redstone_core",()->new dev.sablelife.heart.RedstoneCoreBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_PURPLE).strength(4,6).sound(SoundType.METAL)));
@@ -158,6 +160,7 @@ public final class SableLife {
                         output.accept(DATA_COPIER.get());
                         output.accept(CORE_REMOTE.get());
                         output.accept(COMMAND_WAND.get().getDefaultInstance());
+                        output.accept(OVERRIDE_TOOL.get());
                         output.accept(INSPECTION_TOOL.get());
                         output.accept(WILD_ENCOUNTER_TOOL.get());
                     }).build());

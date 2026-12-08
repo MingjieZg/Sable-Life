@@ -107,6 +107,12 @@ The public API uses Sable Life and Minecraft types. Built-in weapon adapters are
 
 [Combat API guide and examples](docs/COMBAT_API.md) · [Melee phase example](docs/COMBAT_API.md#native-melee-phase)
 
+### Heart Core Override API for Java addons
+
+Addon tools can query the settings and status of an eligible Creative Heart Core and start a validated temporary override through `CoreOverrideApi`. Each core shares its control timer and cooldown across all tools.
+
+[Override API guide](docs/MODULE_ADDON_API.md#heart-core-override)
+
 ## Custom Modules
 
 - **Java addons** can register custom modules with the public module API. See the [API guide](docs/MODULE_ADDON_API.md) and the [Marker Chime example](examples/module-addon/).

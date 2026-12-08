@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Heart Core Override
+
+- Enable Allow Override in a Creative Heart Core's settings. Charge, control duration and cooldown default to 5, 15 and 45 seconds. Aim the Override Tool at the body or an attached part to check the status, then hold Use to charge. Releasing, taking attack damage, moving or leaving interaction range interrupts charging. The struck part emits one rising cue per second and a pulse on completion. After control ends, a single cooldown applies to the core for all players.
+- An overridden core temporarily uses the operator's identifiable faction and its own targeting lists. When the operator has no unambiguous faction, the core treats the operator as friendly. Shift-right-click the core with a Command Wand to bind attack orders for the control window. Entry 148. [Java addon API](MODULE_ADDON_API.md#heart-core-override)
+
 ### Redstone Core target whitelist and factions
 
 - Open Target Whitelist & Factions from Core settings. The Players and Mobs tabs let you exclude automatic targets for this core. Faction filtering covers Sable Life structures in the same faction or in a directly allied faction. Use Players to exclude individual players.

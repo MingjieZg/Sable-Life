@@ -83,6 +83,15 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         tag.putBoolean("targetDamagePriority", heart.relations().targetDamagePriority());
         tag.putInt("targetDamageDuration", heart.relations().targetDamageDuration());
         tag.putInt("targetDamageCooldown", heart.relations().targetDamageCooldown());
+        if (heart.supportsOverride() && viewer.isCreative()) {
+            var settings = heart.overrideSettings();
+            tag.putBoolean("OverrideAvailable", true);
+            tag.putBoolean("OverrideEditable", heart.canEditOverride(viewer));
+            tag.putBoolean(CoreOverrideSettings.ENABLED, settings.enabled());
+            tag.putInt(CoreOverrideSettings.CHARGE, settings.chargeSeconds());
+            tag.putInt(CoreOverrideSettings.DURATION, settings.durationSeconds());
+            tag.putInt(CoreOverrideSettings.COOLDOWN, settings.cooldownSeconds());
+        }
         if(heart.isSurvivalCore()){
             tag.putInt("ActivationTokenRate",dev.sablelife.SableLifeServerConfig.activationTokenRate());
             tag.putFloat("CurrentLife",heart.health().current());

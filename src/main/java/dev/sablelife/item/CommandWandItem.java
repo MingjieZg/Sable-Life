@@ -6,6 +6,8 @@ import dev.sablelife.combat.EntityHitbox;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.heart.HeartState;
+import dev.sablelife.heart.CoreOverride;
+import dev.sablelife.heart.CoreRelations;
 import dev.sablelife.module.AuthoringRateLimit;
 import dev.sablelife.module.CommandTarget;
 import dev.sablelife.module.MarkingSessions;
@@ -181,32 +183,55 @@ public final class CommandWandItem extends Item {
         var level = player.serverLevel();
         var binding = binding(stack);
         if (!binding.hasUUID("Core")) return feedback(player, "unbound");
+        boolean overrideBinding = binding.getBoolean("Override");
         var core = binding.getString("Dimension").equals(level.dimension().location().toString())
-                ? LoadedCoreIndex.findRemote(level, binding.getUUID("Core")) : null;
+                ? (overrideBinding ? LoadedCoreIndex.find(level, binding.getUUID("Core"))
+                        : LoadedCoreIndex.findRemote(level, binding.getUUID("Core"))) : null;
         if (core == null) return feedback(player, "unavailable");
-        if (!CoreRemoteItem.canAccess(player, core)) return feedback(player, "denied");
+        var lease = CoreOverride.active(core);
+        boolean operatingOverride = lease != null && lease.player().equals(player.getUUID());
+        if (overrideBinding || lease != null) {
+            if (!operatingOverride) return feedback(player, "denied");
+            if (operation != Operation.ENTITY) return feedback(player, "override_entity_only");
+        } else if (!CoreRemoteItem.canAccess(player, core)) {
+            return feedback(player, "denied");
+        }
         if (!core.operational()) return feedback(player, "inactive");
 
         int seconds = duration(stack);
         int modules = enabledModulesMask(stack);
+        if (operatingOverride) {
+            modules = CommandTarget.WEAPON_TARGETING
+                    | (modules & (CommandTarget.TARGET_ALIGNMENT | CommandTarget.AUTO_FACING));
+        }
         if (modules == 0) return feedback(player, "no_modules");
         if (operation == Operation.DESTINATION && (modules & CommandTarget.ALL_MODULES) == 0) {
             return feedback(player, "no_destination_modules");
         }
         LAST_ORDER_TICK.put(player, tick);
-        long expires = level.getGameTime() + seconds * 20L;
+        long orderTicks = seconds * 20L;
+        if (operatingOverride) {
+            orderTicks = Math.min(orderTicks, lease.expiresAt() - level.getServer().overworld().getGameTime());
+            seconds = (int) ((orderTicks + 19) / 20);
+        }
+        long expires = level.getGameTime() + orderTicks;
         var selection = pick(player);
         if (operation == Operation.ENTITY) {
             Component name;
             if (selection.entity() != null) {
+                if (operatingOverride && !CoreRelations.targetAllowed(level, core.creatureId(), selection.entity()))
+                    return feedback(player, "override_target_denied");
                 core.modules().commandTarget().entity(selection.entity(), expires, modules);
                 name = selection.entity().getDisplayName();
             } else {
                 var target = pickLife(level, selection.block(), core);
                 if (target == null) return feedback(player, "no_entity", PICK_RANGE);
+                if (operatingOverride && CoreRelations.allies(core, target))
+                    return feedback(player, "override_target_denied");
                 core.modules().commandTarget().life(target.creatureId(), expires, modules);
                 name = target.displayName();
             }
+            if (operatingOverride) core.modules().commandTarget().limitToOverride(core, player.getUUID());
             message(player, ChatFormatting.GREEN, "entity",
                     name.copy().withStyle(ChatFormatting.AQUA), durationText(seconds));
         } else {
@@ -242,14 +267,17 @@ public final class CommandWandItem extends Item {
         var hit = pickBlock(player, player.blockInteractionRange() + 1);
         var pos = hit.getBlockPos();
         if (hit.getType() != HitResult.Type.BLOCK || !player.canInteractWithBlock(pos, 1)
-                || !(player.level().getBlockEntity(pos) instanceof HeartBlockEntity core)
-                || !CoreRemoteItem.canAccess(player, core)) return feedback(player, "denied");
+                || !(player.level().getBlockEntity(pos) instanceof HeartBlockEntity core)) return feedback(player, "denied");
+        var lease = CoreOverride.active(core);
+        boolean operatingOverride = lease != null && lease.player().equals(player.getUUID());
+        if (!operatingOverride && !CoreRemoteItem.canAccess(player, core)) return feedback(player, "denied");
 
         var binding = new CompoundTag();
-        binding.putUUID("Core", core.bindRemote());
+        binding.putUUID("Core", operatingOverride ? core.creatureId() : core.bindRemote());
+        if (operatingOverride) binding.putBoolean("Override", true);
         binding.putString("Dimension", player.level().dimension().location().toString());
         CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.put(BINDING, binding));
-        message(player, ChatFormatting.AQUA, "bound", core.displayName());
+        message(player, ChatFormatting.AQUA, operatingOverride ? "override_bound" : "bound", core.displayName());
         return true;
     }
 

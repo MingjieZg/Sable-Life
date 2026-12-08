@@ -134,6 +134,15 @@ public final class ModuleNetworking {
                         dev.sablelife.item.CommandWandItem.handle(player, packet);
                     }
                 });
+        registrar.optional().playToServer(dev.sablelife.item.OverrideToolItem.Input.TYPE,
+                dev.sablelife.item.OverrideToolItem.Input.CODEC, (packet, context) -> {
+                    if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) {
+                        dev.sablelife.item.OverrideToolItem.handle(player, packet);
+                    }
+                });
+        registrar.optional().playToClient(dev.sablelife.item.OverrideToolItem.Hud.TYPE,
+                dev.sablelife.item.OverrideToolItem.Hud.CODEC,
+                (packet, context) -> dev.sablelife.client.OverrideToolClient.receive(packet));
         registrar.playToClient(DatapackModuleCatalog.TYPE, DatapackModuleCatalog.CODEC,
                 (packet, context) -> DatapackModules.receive(packet));
         registrar.playToClient(MovementPreview.TYPE,MovementPreview.CODEC,(packet,ctx)->dev.sablelife.client.MovementPreviewClient.receive(packet));

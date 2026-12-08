@@ -47,6 +47,11 @@ public final class ModuleEvents {
     public boolean sensorPowered(UUID id){return sensorSignal(id) > 0;}
     public int sensorSignal(UUID id) { return sensorSignals.getOrDefault(id, 0); }
     public long emittedSounds() { return emitted; }
+    void forgetSensorTargets() {
+        sensorTargets.clear();
+        sensorMemory.clear();
+        sensorSelections.clear();
+    }
     public void clear() {
         if (owner != null) { sounds.forEach((id, state) -> stopAudio(owner, id, state)); ModuleSignals.clear(owner); owner.wireless().programOutputs("sensor",Map.of());owner.wireless().programOutputs("navigation",Map.of());owner.wireless().clearModuleFrequencies(sensorOutputIds); }
         sensorOutputIds.clear();sensorTargets.clear();sensorSignals.clear();sensorSelections.clear(); sensorMemory.clear(); sounds.clear(); redstone.clear(); navigation.clear(); owner = null;

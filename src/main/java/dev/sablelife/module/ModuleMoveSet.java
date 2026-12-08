@@ -31,6 +31,17 @@ public final class ModuleMoveSet {
     public boolean aimLimited(UUID id) { return action(id) != null; }
     public boolean powered(UUID id) { return activations.containsKey(id); }
     public void clear() { states.clear(); activations.clear(); order = null; }
+
+    void forgetTargets() {
+        for (var state : states.values()) {
+            if (state.target != null) {
+                state.current = null;
+                state.target = null;
+            }
+            forget(state);
+        }
+        activations.clear();
+    }
     public static String status(MoveSet.Move move, HeartBlockEntity heart) {
         if (!move.config().enabled()) return "disabled";
         if (move.actions().isEmpty()) return "empty";

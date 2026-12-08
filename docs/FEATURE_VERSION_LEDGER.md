@@ -265,4 +265,6 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 
 147. 待发布。红石核心可编辑本核心的玩家及生物白名单，绑定有权使用的现有阵营或清除归属，并可处理本核心待绑定的蓝图阵营。阵营筛选用于同阵营和直接盟友的 Sable Life 结构。手册修订 272。 / Redstone Cores can edit their own player and mob target whitelists and assign or clear a permitted existing faction, including a pending blueprint affiliation. Faction filtering covers same-faction and directly allied Sable Life structures. Unreleased, manual revision 272.
 
+148. 待发布。创造生命核心可开启「允许篡夺」，并分别设置蓄力、控制时长和冷却。手持篡夺工具指向机身即可预览时长，按住使用键蓄力，受到攻击时打断。篡夺期间按临时阵营筛选目标，指挥棒可指定攻击目标。 / Creative Heart Cores can enable Override with charge, control and cooldown settings. Aim at the body with the Override Tool to preview the duration and hold Use to charge. Incoming attack damage interrupts the charge. While overridden, targeting uses the temporary allegiance and the Command Wand can designate an attack target. Unreleased.
+
 待发布，修正第 111 项的 Let it Walk! 兼容。脱落肢体清理保留关节仍连接的 Walker 腿段，并重新检查等待清理的腿段。 / Unreleased fix to entry 111. Detached Limb Cleanup checks Walker joints before removing queued segments and keeps segments that are still attached.

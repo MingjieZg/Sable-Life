@@ -41,6 +41,20 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     private UUID remoteId;
     private final CoreRelations relations=new CoreRelations();
     public CoreRelations relations(){return relations;}
+    private CoreOverrideSettings overrideSettings = CoreOverrideSettings.DEFAULTS;
+    public CoreOverrideSettings overrideSettings() { return overrideSettings; }
+
+    public boolean supportsOverride() { return getBlockState().is(SableLife.HEART.get()); }
+
+    public boolean canEditOverride(Player player) {
+        return supportsOverride() && player.isCreative() && canAccessEditor(player) && canToggleBreaking(player);
+    }
+
+    private void loadOverrideSettings(CompoundTag tag) {
+        overrideSettings = supportsOverride() ? CoreOverrideSettings.load(tag.getCompound(CoreOverrideSettings.TAG))
+                : CoreOverrideSettings.DEFAULTS;
+    }
+
     private @Nullable RecentIncomingDamage receivedDamage;
 
     public double recentDamage(UUID attacker, long now) {
@@ -477,6 +491,8 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         for (String key : java.util.List.of("Relations", "MaxHealth", "DeathDelay", "RegenPerSecond", "RegenPercentPerSecond", "RegenDelay", "AdaptiveDefense", "KnockbackResistance", "VoidDeathHeight", "ForceChunkLoading", "AllowBreaking", "MiningMode", "MiningDrops", "AllowExplosion", "AllowLifeAttacks", "AllowSurvivalInteraction", "KillHeal", "TerrainBreaking", "DeathChances", "DeathWeights", "DeathWeighted", "DeathRolls", "ShowBossBar", "BossBarColor", "CreatureName", "DeathLoot", "DeathExperience", "DeathExperienceLevels", "DeathTemplateMode", "DeathTemplates", "Wireless"))
             if (saved.contains(key)) result.put(key, saved.get(key).copy());
         result.getCompound("Relations").remove(BlueprintFaction.TAG);
+        if (saved.contains(CoreOverrideSettings.TAG))
+            result.put(CoreOverrideSettings.TAG, saved.getCompound(CoreOverrideSettings.TAG));
         result.put("DetachedLimbCleanup", limbCleanup.saveSettings());
         result.getCompound("Wireless").putLong("Elapsed", 0);
         result.put("DeathPresentation", deathPresentation.save());
@@ -535,6 +551,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         var configurationRelations = copiedRelations.copy();
         configurationRelations.remove(BlueprintFaction.TAG);
         relations.load(configurationRelations);
+        if (canEditOverride(player)) loadOverrideSettings(data);
         clearRecentDamage();
         combatMusicHits = 0;
         terrainSettings.load(data.getCompound("TerrainBreaking"));terrainBreaker.clear();
@@ -563,6 +580,16 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     }
     public boolean editCore(Player player, String key, double value, String text) {
         boolean controlCore = isControlCore();
+        if (CoreOverrideSettings.editableKey(key)) {
+            if (!canEditOverride(player) || !text.isEmpty()) return false;
+            var edited = overrideSettings.edit(key, value);
+            if (edited == null) return false;
+            if (!edited.equals(overrideSettings)) {
+                overrideSettings = edited;
+                setChanged();
+            }
+            return true;
+        }
         if (key.equals("ownerName")) {
             if (!(controlCore ? canEdit(player) : canToggleBreaking(player)) || !relations.ownerName(text)) return false;
             if (controlCore) setChanged();
@@ -1004,6 +1031,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
 
     private void finishOwnDeath(){
         if (health.state() != HeartState.ALIVE) {
+            CoreOverride.end(this);
             clearRecentDamage();
             if(isSurvivalCore()){
                 deathPresentation.play(this);
@@ -1048,6 +1076,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     private void releaseLife(float remainingHealth) {
         clearRecentDamage();
         var nextCreature=UUID.randomUUID();
+        CoreOverride.release(this, nextCreature);
         dev.sablelife.ownership.ArenaRespawns.resetForRelease(this,nextCreature);
         dev.sablelife.ownership.BlueprintSpawns.resetForRelease(this,nextCreature);
         dev.sablelife.ownership.CoreChunkLoading.release(this);
@@ -1104,6 +1133,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
 
     private static void tickCore(Level level, HeartBlockEntity heart) {
         dev.sablelife.ownership.LoadedCoreIndex.observe(heart);
+        CoreOverride.tick(heart);
         if (!heart.isControlCore() && LifeLifecycle.get(level.getServer()).naturalRemovalPending(heart.creatureId)) return;
         if (!heart.blueprintWaypoints.isEmpty() || heart.blueprintActivationDeadline != Long.MIN_VALUE) {
             heart.finishBlueprintPlacement((ServerLevel)level);
@@ -1216,6 +1246,8 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
             return;
         }
         tag.put("Relations",relations.save());
+        if (supportsOverride() && !overrideSettings.equals(CoreOverrideSettings.DEFAULTS))
+            tag.put(CoreOverrideSettings.TAG, overrideSettings.save());
         if (blueprintActivationDeadline != Long.MIN_VALUE || !blueprintWaypoints.isEmpty()) {
             var pending = new CompoundTag();
             pending.putLong("Deadline", blueprintActivationDeadline);
@@ -1286,6 +1318,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
             return;
         }
         relations.load(tag.getCompound("Relations"));
+        loadOverrideSettings(tag);
         clearRecentDamage();
         var pending = tag.getCompound("PendingBlueprintActivation");
         blueprintActivationDeadline = pending.contains("Deadline", 4) ? pending.getLong("Deadline") : Long.MIN_VALUE;

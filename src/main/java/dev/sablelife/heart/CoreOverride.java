@@ -1,0 +1,258 @@
+package dev.sablelife.heart;
+
+import dev.sablelife.module.CoreOverrideTargets;
+import dev.sablelife.ownership.LoadedCoreIndex;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/** Server authority for Override, with leases kept outside core and structure blueprint data. */
+@EventBusSubscriber(modid = "sablelife")
+public final class CoreOverride {
+    private static final int TICKS_PER_SECOND = 20;
+    private static final int MAX_ENTRIES = 8192;
+    private static final int MIN_COOLDOWN_TICKS = CoreOverrideSettings.MIN_SECONDS * TICKS_PER_SECOND;
+    private static final int MAX_COOLDOWN_TICKS = CoreOverrideSettings.MAX_SECONDS * TICKS_PER_SECOND;
+    private static final String SAVE_KEY = "sablelife_core_overrides";
+    private static final SavedData.Factory<Storage> FACTORY = new SavedData.Factory<>(Storage::new, Storage::load);
+    private static final Status AVAILABLE = new Status(State.AVAILABLE, 0);
+    private static final Status UNAVAILABLE = new Status(State.UNAVAILABLE, 0);
+
+    public enum State { AVAILABLE, ACTIVE, COOLDOWN, UNAVAILABLE }
+    public record Status(State state, int remainingSeconds) {}
+
+    /** An optional captured faction and an expiry on the server overworld's game-time clock. */
+    public record Lease(UUID player, @Nullable UUID faction, long expiresAt) {}
+
+    private record Key(ResourceLocation dimension, UUID core) {
+        Key(ServerLevel level, HeartBlockEntity heart) { this(level.dimension().location(), heart.creatureId()); }
+    }
+    private record Entry(@Nullable Lease lease, long readyAt) {}
+
+    private CoreOverride() {}
+
+    /** Returns the effective lease on the server thread. A core with no live effect returns null. */
+    public static @Nullable Lease active(HeartBlockEntity core) {
+        if (core == null || !core.overrideSettings().enabled()) return null;
+        var level = serverLevel(core);
+        if (level == null || !eligibleCoreState(core)) return null;
+        var records = storage(level.getServer()).entries;
+        if (records.isEmpty()) return null;
+        var entry = records.get(new Key(level, core));
+        var lease = entry == null ? null : entry.lease();
+        return lease != null && gameTime(level) < lease.expiresAt() && validFaction(level, lease) ? lease : null;
+    }
+
+    public static Status status(HeartBlockEntity core, ServerPlayer player) {
+        var level = attemptLevel(core, player);
+        if (level == null) return UNAVAILABLE;
+        long now = gameTime(level);
+        var data = storage(level.getServer());
+        var current = advance(level, core, data, new Key(level, core), now);
+        if (current != null) {
+            var lease = current.lease();
+            return lease == null ? new Status(State.COOLDOWN, secondsUntil(now, current.readyAt()))
+                    : new Status(State.ACTIVE, secondsUntil(now, lease.expiresAt()));
+        }
+        return hasCapacity(data, now) ? AVAILABLE : UNAVAILABLE;
+    }
+
+    /**
+     * Finishes an authorized Override interaction on the server thread. Add-ons supply their own
+     * delivery, charge, and range checks. This method revalidates the actor, loaded core, hostility,
+     * and timers before changing combat relations. No owner, faction membership, or edit rights are transferred.
+     */
+    public static boolean tryActivate(HeartBlockEntity core, ServerPlayer player) {
+        var level = attemptLevel(core, player);
+        if (level == null) return false;
+        long now = gameTime(level);
+        var data = storage(level.getServer());
+        var key = new Key(level, core);
+        if (advance(level, core, data, key, now) != null || !hasCapacity(data, now)) return false;
+        var settings = core.overrideSettings();
+        long expires = now + (long) settings.durationSeconds() * TICKS_PER_SECOND;
+        long ready = expires + (long) settings.cooldownSeconds() * TICKS_PER_SECOND;
+        UUID playerId = player.getUUID();
+        UUID faction = FactionRegistry.get(level.getServer()).overrideFaction(playerId);
+        data.entries.put(key, new Entry(new Lease(playerId, faction, expires), ready));
+        data.setDirty();
+        CoreOverrideTargets.reset(core);
+        return true;
+    }
+
+    /** Applies expiry, disable, and faction changes before the loaded core's combat tick. */
+    static void tick(HeartBlockEntity core) {
+        if (!core.supportsOverride()) return;
+        var level = serverLevel(core);
+        if (level == null) return;
+        var data = storage(level.getServer());
+        if (!data.entries.isEmpty()) advance(level, core, data, new Key(level, core), gameTime(level));
+    }
+
+    /** Ends an active lease when the core stops, retaining the configured cooldown. */
+    static void end(HeartBlockEntity core) {
+        stop(core, null);
+    }
+
+    /** Release rotates creature identity, so retain the cooldown on the same physical core. */
+    static void release(HeartBlockEntity core, UUID nextCreature) {
+        stop(core, nextCreature);
+    }
+
+    private static void stop(HeartBlockEntity core, @Nullable UUID nextCreature) {
+        if (!core.supportsOverride()) return;
+        var level = serverLevel(core);
+        if (level == null) return;
+        var data = storage(level.getServer());
+        if (data.entries.isEmpty()) return;
+        var key = new Key(level, core);
+        var entry = data.entries.get(key);
+        if (entry == null) return;
+        long now = gameTime(level);
+        if (entry.lease() != null) entry = finish(core, data, key, entry, entry.lease(), now);
+        if (nextCreature == null || entry == null) return;
+        data.entries.remove(key);
+        if (now < entry.readyAt()) data.entries.put(new Key(key.dimension(), nextCreature), entry);
+        data.setDirty();
+    }
+
+    private static @Nullable ServerLevel serverLevel(@Nullable HeartBlockEntity core) {
+        return core != null && core.getLevel() instanceof ServerLevel level && level.getServer().isSameThread() ? level : null;
+    }
+
+    private static boolean eligibleCoreState(@Nullable HeartBlockEntity core) {
+        return core != null && core.supportsOverride() && core.overrideSettings().enabled()
+                && !core.isRemoved() && core.health().state() == HeartState.ALIVE;
+    }
+
+    private static @Nullable ServerLevel attemptLevel(@Nullable HeartBlockEntity core, @Nullable ServerPlayer player) {
+        var level = serverLevel(core);
+        if (level == null || !eligibleCoreState(core) || player == null || player.server != level.getServer()
+                || player.level() != level || player.isRemoved() || !player.isAlive() || player.isSpectator()
+                || !LoadedCoreIndex.isLoadedCore(level, core)) return null;
+        var relations = core.relations();
+        if (relations.isOwner(player) || relations.excludes(player.getGameProfile().getName())
+                || FactionRegistry.get(level.getServer()).alliedPlayer(relations.faction(), player.getUUID())
+                || !core.operational()) return null;
+        return level;
+    }
+
+    private static boolean validFaction(ServerLevel level, Lease lease) {
+        return lease.faction() == null || FactionRegistry.get(level.getServer()).member(lease.faction(), lease.player());
+    }
+
+    private static @Nullable Entry advance(ServerLevel level, HeartBlockEntity core, Storage data, Key key, long now) {
+        var entry = data.entries.get(key);
+        if (entry == null) return null;
+        var lease = entry.lease();
+        if (lease != null && (now >= lease.expiresAt() || !eligibleCoreState(core) || !core.operational()
+                || !validFaction(level, lease)))
+            return finish(core, data, key, entry, lease, now);
+        if (now < entry.readyAt()) return entry;
+        data.entries.remove(key);
+        data.setDirty();
+        return null;
+    }
+
+    private static @Nullable Entry finish(HeartBlockEntity core, Storage data, Key key, Entry entry, Lease lease, long now) {
+        long ready = Math.min(now, lease.expiresAt()) + (entry.readyAt() - lease.expiresAt());
+        Entry cooldown = null;
+        if (now >= ready) data.entries.remove(key);
+        else {
+            cooldown = new Entry(null, ready);
+            data.entries.put(key, cooldown);
+        }
+        data.setDirty();
+        CoreOverrideTargets.reset(core);
+        return cooldown;
+    }
+
+    private static int secondsUntil(long now, long deadline) {
+        long ticks = deadline - now;
+        return (int) Math.min(Integer.MAX_VALUE, ticks <= 0 ? 0 : 1 + (ticks - 1) / TICKS_PER_SECOND);
+    }
+
+    private static long gameTime(ServerLevel level) { return level.getServer().overworld().getGameTime(); }
+    private static Storage storage(MinecraftServer server) {
+        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, SAVE_KEY);
+    }
+
+    private static boolean hasCapacity(Storage data, long now) {
+        if (data.entries.size() >= MAX_ENTRIES) data.prune(now);
+        return data.entries.size() < MAX_ENTRIES;
+    }
+
+    @SubscribeEvent
+    public static void maintain(ServerTickEvent.Post event) {
+        var server = event.getServer();
+        long now = server.overworld().getGameTime();
+        if (now % TICKS_PER_SECOND == 0) storage(server).prune(now);
+    }
+
+    private static final class Storage extends SavedData {
+        private final Map<Key, Entry> entries = new HashMap<>();
+
+        private void prune(long now) {
+            if (!entries.isEmpty() && entries.values().removeIf(entry -> now >= entry.readyAt())) setDirty();
+        }
+
+        private static Storage load(CompoundTag tag, HolderLookup.Provider registries) {
+            var result = new Storage();
+            var rows = tag.getList("Entries", Tag.TAG_COMPOUND);
+            for (int index = 0; index < Math.min(MAX_ENTRIES, rows.size()); index++) {
+                var row = rows.getCompound(index);
+                if (!row.hasUUID("Core") || !row.contains("Dimension", Tag.TAG_STRING)
+                        || !row.contains("ReadyAt", Tag.TAG_LONG)) continue;
+                var dimension = ResourceLocation.tryParse(row.getString("Dimension"));
+                long ready = row.getLong("ReadyAt");
+                if (dimension == null || ready <= 0) continue;
+                Lease lease = null;
+                if (row.contains("Player")) {
+                    if (!row.hasUUID("Player") || !row.contains("ExpiresAt", Tag.TAG_LONG)
+                            || row.contains("Faction") && !row.hasUUID("Faction")) continue;
+                    long expires = row.getLong("ExpiresAt");
+                    long cooldown = ready - expires;
+                    if (expires <= 0 || cooldown < MIN_COOLDOWN_TICKS || cooldown > MAX_COOLDOWN_TICKS) continue;
+                    UUID faction = row.hasUUID("Faction") ? row.getUUID("Faction") : null;
+                    lease = new Lease(row.getUUID("Player"), faction, expires);
+                }
+                result.entries.putIfAbsent(new Key(dimension, row.getUUID("Core")), new Entry(lease, ready));
+            }
+            return result;
+        }
+
+        @Override
+        public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+            var rows = new ListTag();
+            entries.forEach((key, entry) -> {
+                var row = new CompoundTag();
+                row.putUUID("Core", key.core());
+                row.putString("Dimension", key.dimension().toString());
+                row.putLong("ReadyAt", entry.readyAt());
+                var lease = entry.lease();
+                if (lease != null) {
+                    row.putUUID("Player", lease.player());
+                    if (lease.faction() != null) row.putUUID("Faction", lease.faction());
+                    row.putLong("ExpiresAt", lease.expiresAt());
+                }
+                rows.add(row);
+            });
+            tag.put("Entries", rows);
+            return tag;
+        }
+    }
+}

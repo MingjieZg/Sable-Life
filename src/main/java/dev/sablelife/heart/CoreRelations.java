@@ -212,14 +212,36 @@ public final class CoreRelations {
         excludedMobs.load(tag.getList("ExcludedMobs", Tag.TAG_STRING));
         priorityMobs.load(tag.getList("PriorityMobs", Tag.TAG_STRING));
     }
-    public static boolean allies(HeartBlockEntity a,HeartBlockEntity b){return a!=null&&b!=null&&a.getLevel() instanceof ServerLevel level&&FactionRegistry.get(level.getServer()).allied(a.relations().faction,b.relations().faction);}
+    public static UUID effectiveFaction(HeartBlockEntity core) {
+        var lease = CoreOverride.active(core);
+        return lease != null && lease.faction() != null ? lease.faction() : core.relations().faction();
+    }
+
+    public static boolean overrideProtects(HeartBlockEntity core, Player player) {
+        var lease = CoreOverride.active(core);
+        if (lease == null) return false;
+        return lease.player().equals(player.getUUID()) || lease.faction() != null
+                && player.level() instanceof ServerLevel level
+                && FactionRegistry.get(level.getServer()).alliedPlayer(lease.faction(), player.getUUID());
+    }
+
+    public static boolean allies(HeartBlockEntity a, HeartBlockEntity b) {
+        return a != null && b != null && a.getLevel() instanceof ServerLevel level
+                && FactionRegistry.get(level.getServer()).allied(effectiveFaction(a), effectiveFaction(b));
+    }
     public static boolean targetAllowed(ServerLevel level, UUID owner, LivingEntity target) {
         var core = LoadedCoreIndex.find(level, owner);
         if (core == null) return true;
         var relations = core.relations();
-        if (target instanceof Player player) return !relations.isOwner(player) && !relations.excludes(player.getGameProfile().getName());
+        if (target instanceof Player player) return !relations.isOwner(player)
+                && !relations.excludes(player.getGameProfile().getName()) && !overrideProtects(core, player);
         if (target instanceof dev.sablelife.module.ModuleTargets.LifeTarget life) return !allies(core, life.core());
         return !relations.excludesMob(target.getType()) || core.modules().damageBoxes.retaliatesAgainst(core, target);
     }
-    public static boolean damageAllowed(HeartBlockEntity victim,UUID attacker){if(!(victim.getLevel() instanceof ServerLevel level))return true;var source=LoadedCoreIndex.find(level,attacker);return source==null||FactionRegistry.get(level.getServer()).damageAllowed(source.relations().faction,victim.relations().faction);}
+    public static boolean damageAllowed(HeartBlockEntity victim, UUID attacker) {
+        if (!(victim.getLevel() instanceof ServerLevel level)) return true;
+        var source = LoadedCoreIndex.find(level, attacker);
+        return source == null || FactionRegistry.get(level.getServer())
+                .damageAllowed(effectiveFaction(source), effectiveFaction(victim));
+    }
 }

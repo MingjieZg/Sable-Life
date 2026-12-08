@@ -44,6 +44,38 @@ public final class FactionRegistry extends SavedData {
     public static FactionRegistry get(MinecraftServer server){return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(FactionRegistry::new,FactionRegistry::load),"sablelife_factions");}
     public boolean contains(UUID id){return id!=null&&factions.containsKey(id);}
     public boolean known(UUID id){return WILDS.equals(id)||contains(id);}
+    public boolean member(UUID faction, UUID player) {
+        var group = factions.get(faction);
+        return group != null && group.members.containsKey(player);
+    }
+
+    /** Prefer a uniquely owned faction, otherwise a single unambiguous membership. */
+    public UUID overrideFaction(UUID player) {
+        UUID owned = null;
+        UUID joined = null;
+        boolean multipleMemberships = false;
+        for (var group : factions.values()) {
+            if (group.owner.equals(player)) {
+                if (owned != null) return null;
+                owned = group.id;
+            }
+            if (!group.members.containsKey(player)) continue;
+            multipleMemberships |= joined != null;
+            joined = group.id;
+        }
+        return owned != null ? owned : multipleMemberships ? null : joined;
+    }
+
+    boolean alliedPlayer(UUID faction, UUID player) {
+        var group = factions.get(faction);
+        if (group == null) return false;
+        if (group.members.containsKey(player)) return true;
+        for (var ally : group.allies) {
+            if (member(ally, player) && allied(faction, ally)) return true;
+        }
+        return false;
+    }
+
     public boolean friendlyFire(UUID id){var f=factions.get(id);return f!=null&&f.friendlyFire;}
     public boolean allied(UUID a,UUID b){return known(a)&&known(b)&&(a.equals(b)||contains(a)&&factions.get(a).allies.contains(b)&&factions.get(b).allies.contains(a));}
     public boolean damageAllowed(UUID source,UUID victim){

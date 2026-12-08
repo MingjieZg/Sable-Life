@@ -3,6 +3,8 @@ package dev.sablelife.module;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.heart.HeartState;
+import dev.sablelife.heart.CoreOverride;
+import dev.sablelife.heart.CoreRelations;
 import dev.sablelife.ownership.BodyOwnership;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -23,6 +25,8 @@ public final class CommandTarget {
     public static final int SUPPORTED_MODULES = ALL_MODULES | WEAPON_TARGETING;
 
     private Order order;
+    private HeartBlockEntity overrideCore;
+    private UUID overridePlayer;
 
     public record Aim(Vec3 point, String name) {}
 
@@ -63,6 +67,7 @@ public final class CommandTarget {
     }
 
     public void entity(LivingEntity target, long expires, int enabledModulesMask) {
+        clear();
         order = new Order(target, null, null, expires, enabledModulesMask);
     }
 
@@ -71,6 +76,7 @@ public final class CommandTarget {
     }
 
     public void destination(BlockPos point, long expires, int enabledModulesMask) {
+        clear();
         order = new Order(null, point.immutable(), null, expires, enabledModulesMask & ALL_MODULES);
     }
 
@@ -79,7 +85,14 @@ public final class CommandTarget {
     }
 
     public void life(UUID target, long expires, int enabledModulesMask) {
+        clear();
         order = new Order(null, null, target, expires, enabledModulesMask);
+    }
+
+    /** Binds an entity-only order to the current override operator. */
+    public void limitToOverride(HeartBlockEntity core, UUID player) {
+        overrideCore = core;
+        overridePlayer = player;
     }
 
     public Order current(ServerLevel level) {
@@ -87,11 +100,17 @@ public final class CommandTarget {
         return order;
     }
 
-    private static boolean valid(ServerLevel level, Order order) {
-        return order.expires() > level.getGameTime()
-                && (order.entity() == null || order.entity().level() == level
-                    && !order.entity().isDeadOrDying() && !order.entity().isRemoved())
-                && (order.lifeId() == null || activeLife(level, order.lifeId()) != null);
+    private boolean valid(ServerLevel level, Order order) {
+        if (order.expires() <= level.getGameTime()
+                || order.entity() != null && (order.entity().level() != level
+                    || order.entity().isDeadOrDying() || order.entity().isRemoved())) return false;
+        var targetCore = order.lifeId() == null ? null : activeLife(level, order.lifeId());
+        if (order.lifeId() != null && targetCore == null) return false;
+        if (overrideCore == null) return true;
+        var lease = CoreOverride.active(overrideCore);
+        if (lease == null || !lease.player().equals(overridePlayer)) return false;
+        if (targetCore != null) return !CoreRelations.allies(overrideCore, targetCore);
+        return order.entity() != null && CoreRelations.targetAllowed(level, overrideCore.creatureId(), order.entity());
     }
 
     public Order current(ServerLevel level, int moduleMask) {
@@ -107,5 +126,7 @@ public final class CommandTarget {
 
     public void clear() {
         order = null;
+        overrideCore = null;
+        overridePlayer = null;
     }
 }

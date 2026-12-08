@@ -11,7 +11,8 @@ public final class OwnerPlayers {
     public static boolean protectedPlayer(Entity target,UUID coreId,String launchOwner){
         if(!(target instanceof Player p)||!(target.level() instanceof ServerLevel level))return false;
         if(launchOwner!=null&&!launchOwner.isEmpty()&&launchOwner.equalsIgnoreCase(p.getGameProfile().getName()))return true;
-        var core=coreId==null?null:LoadedCoreIndex.find(level,coreId);return core!=null&&core.relations().isOwner(p);
+        var core = coreId == null ? null : LoadedCoreIndex.find(level, coreId);
+        return core != null && (core.relations().isOwner(p) || dev.sablelife.heart.CoreRelations.overrideProtects(core, p));
     }
     public static boolean protectedFromProjectile(Entity target,Entity projectile){var t=projectile.getPersistentData();return protectedPlayer(target,t.hasUUID("SableLifeAttackOwner")?t.getUUID("SableLifeAttackOwner"):null,t.getString(ModuleDamage.ATTACK_PLAYER_OWNER));}
     public static boolean protectedFrom(Entity target,DamageSource source){
