@@ -28,6 +28,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.util.List;
 import java.util.UUID;
 import java.util.HashSet;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.FluidType;
@@ -932,14 +933,26 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     }
 
     public boolean damageAtFromCreature(BlockPos hit, float amount, UUID source, dev.sablelife.module.ArmorRules.HitType hitType) {
-        return damageAt(hit, amount, null, hitType, null, source);
+        return damageAtFromCreature(hit, amount, source, hitType, null);
+    }
+
+    public boolean damageAtFromCreature(BlockPos hit, float amount, UUID source, dev.sablelife.module.ArmorRules.HitType hitType,
+                                        @Nullable BlockHitResult preciseHit) {
+        return damageAt(hit, amount, null, hitType, null, source, preciseHit);
     }
 
     /** Preserve the legacy Arena attribution while carrying the full damage source for incoming-damage targeting. */
     public boolean damageAt(BlockPos hit, float amount, @Nullable Entity attacker, dev.sablelife.module.ArmorRules.HitType hitType,
                             @Nullable DamageSource source, @Nullable UUID creatureAttacker) {
+        return damageAt(hit, amount, attacker, hitType, source, creatureAttacker, null);
+    }
+
+    /** Only collision routes with a real surface hit supply preciseHit. */
+    public boolean damageAt(BlockPos hit, float amount, @Nullable Entity attacker, dev.sablelife.module.ArmorRules.HitType hitType,
+                            @Nullable DamageSource source, @Nullable UUID creatureAttacker, @Nullable BlockHitResult preciseHit) {
         if (!(level instanceof ServerLevel) || health.state() != HeartState.ALIVE || dev.sablelife.combat.EntityHitboxes.blocksStructure(this)) return false;
-        return damageFromHit(hit, dev.sablelife.module.ModuleArmor.damage(this, hit, amount, hitType), attacker, source, creatureAttacker);
+        return damageFromHit(hit, dev.sablelife.module.ModuleArmor.damage(this, hit, amount, hitType, preciseHit),
+                attacker, source, creatureAttacker);
     }
     public boolean damage(float amount) { return damageFromHit(null, amount); }
     /** Applies a settled hit whose part armor, if any, has already been evaluated. */

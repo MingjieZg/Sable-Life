@@ -6,6 +6,7 @@ import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.heart.HeartHealth;
 import dev.sablelife.heart.HeartState;
 import dev.sablelife.module.BlockInteractionPlacement;
+import dev.sablelife.module.ArmorRules.HitType;
 import dev.sablelife.ownership.BodyOwnership;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
@@ -73,8 +74,9 @@ public final class BodyCombat {
         player.connection.send(new ClientboundBlockUpdatePacket(event.getPos(), event.getLevel().getBlockState(event.getPos())));
         if(dev.sablelife.compat.epicfight.EpicFightCompatibility.combatMode(player))return; // Native animation phase owns the strike.
         if (heart.health().state() != HeartState.ALIVE) return;
-        BlockHitResult hit = validateMeleeHit(player, event.getPos());
-        if (hit == null) return;
+        var contact = validateMeleeHit(player, event.getPos());
+        if (contact == null) return;
+        var hit = contact.hit();
 
         long now = player.level().getGameTime();
         Long previous = LAST_MELEE_TICK.get(player);
@@ -90,7 +92,9 @@ public final class BodyCombat {
         damage += enchantmentBonus * strength;
         if (!Float.isFinite(damage) || damage <= 0) return;
         float before = heart.health().current();
-        if (!heart.modules().damageBoxes.bodyDamage(heart,player,hit.getBlockPos(),Math.min(damage,HeartHealth.MAX_CONFIGURED_HEALTH),false,false,dev.sablelife.module.ArmorRules.HitType.MELEE)) return;
+        if (!heart.modules().damageBoxes.bodyDamage(heart, player, hit.getBlockPos(),
+                Math.min(damage, HeartHealth.MAX_CONFIGURED_HEALTH), false, false, HitType.MELEE,
+                contact.precise() ? hit : null)) return;
         LAST_MELEE_TICK.put(player, now);
         player.resetAttackStrengthTicker();
         feedback((ServerLevel) player.level(), hit, heart, before - heart.health().current(), player, critical);
@@ -132,22 +136,33 @@ public final class BodyCombat {
         }
     }
 
-    private static BlockHitResult validateMeleeHit(ServerPlayer player, BlockPos expectedBlock) {
+    private record MeleeContact(BlockHitResult hit, boolean precise) {}
+
+    private static MeleeContact validateMeleeHit(ServerPlayer player, BlockPos expectedBlock) {
         if (!player.canInteractWithBlock(expectedBlock, 1.0) || !player.level().mayInteract(player, expectedBlock)) return null;
         Vec3 eye = SableBodyProbe.toWorld(player.level(), player.getEyePosition());
-        Vec3 center = SableBodyProbe.toWorld(player.level(), Vec3.atCenterOf(expectedBlock));
-        var ray = player.level().clip(new ClipContext(eye, center, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
-        if (ray.getType() == HitResult.Type.BLOCK && ray.getBlockPos().equals(expectedBlock)) return ray;
-        // A non-full block's center may be empty; use the actual sight line as a second shape-aware check.
         var sight = player.level().clip(new ClipContext(eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange() + 1)),
                 ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
-        return sight.getType() == HitResult.Type.BLOCK && sight.getBlockPos().equals(expectedBlock) ? sight : null;
+        if (sight.getType() == HitResult.Type.BLOCK && sight.getBlockPos().equals(expectedBlock)) {
+            return new MeleeContact(sight, true);
+        }
+
+        // Preserve ordinary block damage when the server's view and submitted block differ slightly.
+        Vec3 center = SableBodyProbe.toWorld(player.level(), Vec3.atCenterOf(expectedBlock));
+        var ray = player.level().clip(new ClipContext(eye, center, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        return ray.getType() == HitResult.Type.BLOCK && ray.getBlockPos().equals(expectedBlock)
+                ? new MeleeContact(ray, false) : null;
     }
 
     public static void onProjectileImpact(ProjectileImpactEvent event) {
-        if(!event.isCanceled()&&!(event.getProjectile() instanceof AbstractArrow)&&event.getRayTraceResult() instanceof BlockHitResult external){BodyDamageBridge.projectile(event.getProjectile(),external);return;}
-        if (event.isCanceled() || !(event.getProjectile() instanceof AbstractArrow arrow)
-                || !(arrow.level() instanceof ServerLevel level) || arrow.isRemoved()
+        if (event.isCanceled()) return;
+        if (!(event.getProjectile() instanceof AbstractArrow arrow)) {
+            if (event.getRayTraceResult() instanceof BlockHitResult hit) {
+                BodyDamageBridge.nativeProjectileImpact(event.getProjectile(), hit);
+            }
+            return;
+        }
+        if (!(arrow.level() instanceof ServerLevel level) || arrow.isRemoved()
                 || !(event.getRayTraceResult() instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return;
         var heart = findDamageHeart(level, hit.getBlockPos());
         if (heart == null || heart.health().state() != HeartState.ALIVE) return;
@@ -163,7 +178,8 @@ public final class BodyCombat {
         if (Float.isNaN(damage)) damage = vanillaArrowDamage(arrow);
         if (!Float.isFinite(damage) || damage <= 0) return;
         float before = heart.health().current();
-        if (!heart.modules().damageBoxes.bodyDamage(heart,arrow,hit.getBlockPos(),Math.min(damage,HeartHealth.MAX_CONFIGURED_HEALTH),true,false,true)) return;
+        if (!heart.modules().damageBoxes.bodyDamage(heart, arrow, hit.getBlockPos(),
+                Math.min(damage, HeartHealth.MAX_CONFIGURED_HEALTH), true, false, HitType.PROJECTILE, hit)) return;
         dev.sablelife.attack.AttackHitCredit.record(arrow,Math.max(0,before-heart.health().current()));
         hits.putBoolean(creature, true);
         arrow.getPersistentData().put(ARROW_HITS, hits);

@@ -693,6 +693,15 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                 && !(List.of("sound","trigger_sound").contains(m.type())&&List.of("volume","pitch").contains(f.key()))&&!f.key().equals("bgmVolume")).toList();}
         if (m != null && m.type().equals("melee") && m.value(ModuleFields.MELEE_DISABLE_SHIELD) != 1)
             nextFields = nextFields.stream().filter(field -> !field.key().equals(ModuleFields.MELEE_SHIELD_BREAK_SOUND)).toList();
+        if (m != null && m.type().equals("armor")) {
+            boolean face = ArmorWeakPoint.selected(m);
+            boolean offsets = face && m.value(ArmorWeakPoint.RADIUS) > 0;
+            nextFields = nextFields.stream().filter(field -> switch (field.key()) {
+                case ArmorWeakPoint.RADIUS -> face;
+                case ArmorWeakPoint.OFFSET_U, ArmorWeakPoint.OFFSET_V -> offsets;
+                default -> true;
+            }).toList();
+        }
         if (m != null && m.type().equals("block_interaction")) {
             boolean useItem = m.value(ModuleFields.INTERACTION_USE_ITEM) == 1;
             nextFields = nextFields.stream().filter(field -> !field.key().equals("interactionSize")
@@ -877,7 +886,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                 box.setWidth(announcement ? applyX - inputX - 4 : exists && field.key().equals("phaseChannel") ? 40 : applyX - inputX - 32);
                 boolean checkbox = exists && (ContactSensorQuery.checkbox(field.key())
                         || field.key().equals("targetMultiple") && !m.type().equals("homing") || List.of("ignoreConditions",
-                        "hitboxProvokeMobs", "hitboxRetaliateAgainstWhitelisted", "armorWholeBody", "shockReverse",
+                        "hitboxProvokeMobs", "hitboxRetaliateAgainstWhitelisted", "shockReverse",
                         "fieldBurn", "slashIgnite", "slashBlockable", "arrowFaceCamera", ModuleFields.MELEE_DISABLE_SHIELD,
                         ModuleFields.MELEE_VANILLA_KNOCKBACK, ModuleFields.LASER_BLOCKABLE,
                         ModuleFields.INTERACTION_USE_ITEM).contains(field.key()));
@@ -1070,6 +1079,12 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                 : m != null && (m.type().equals("trigger_sound") && m.value("contactMode") == 1 || m.type().equals("visual_shockwave") && m.value("shockContact") == 1 && SurfaceFieldSettings.visible(m, "shockContact")) ? "mark_contact" : "mark"));
         if(m!=null&&m.type().equals("part_break"))mark.setMessage(tr("mark_part_break"));
         mark.setTooltip(m!=null&&List.of("propulsion","motion_damping").contains(m.type())?net.minecraft.client.gui.components.Tooltip.create(tr(m.type()+"_help")):m!=null&&m.type().equals("entity_hitbox")?net.minecraft.client.gui.components.Tooltip.create(tr("hitbox_help")):m!=null&&m.type().equals("distortion_trail")?net.minecraft.client.gui.components.Tooltip.create(tr(ModuleDistortionTrail.wingtip(m) ? "distortion_trail_wingtip_help" : "distortion_trail_help")):m!=null&&m.type().equals("visual_shockwave")?net.minecraft.client.gui.components.Tooltip.create(tr("shock_help")):m!=null&&m.type().equals("hover_anchor")?net.minecraft.client.gui.components.Tooltip.create(tr("hover_help")):m!=null&&m.type().equals("gyroscope")?net.minecraft.client.gui.components.Tooltip.create(tr("gyro_help")):m!=null&&m.type().equals("sensor")?net.minecraft.client.gui.components.Tooltip.create(tr("sensor_output_help")):m!=null&&m.type().equals("signal_turn")?net.minecraft.client.gui.components.Tooltip.create(tr(m.value("turnMode") == 1 ? "signal_turn_random_help" : "signal_turn_help")):m != null && m.type().equals("auto_facing") ? net.minecraft.client.gui.components.Tooltip.create(tr("auto_facing_help")) : null);
+        if (m != null && ArmorWeakPoint.selected(m)) {
+            mark.setMessage(tr("mark_armor_face"));
+            mark.setTooltip(Tooltip.create(tr("mark_armor_face_point")));
+            preview.active = usable && List.of("valid", "disabled").contains(statuses.get(modules.indexOf(m)));
+            preview.setTooltip(Tooltip.create(tr("armor_face_preview_help")));
+        }
         if (m != null && ModuleLinearMovement.worldDestination(m)) {
             var destination = m.arenaCenter();
             mark.setMessage(destination == null ? tr("mark_move_world")
@@ -1251,8 +1266,11 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                 g.pose().popPose();
             }
             if (!field.choice() && !key.equals("phaseChannel")&&!key.equals("redstoneRampStart") && !ModuleFields.arenaText(key)) {
+                double minimum = field.min() / field.scale();
                 double maximum = displayedMaximum(m, field);
-                String hint = field.min() < 0 ? ((int) (field.min() / field.scale())) + "…" + (int) maximum : "≤" + (maximum == Math.rint(maximum) ? Integer.toString((int) maximum) : Double.toString(maximum));
+                String upper = maximum == Math.rint(maximum) ? Integer.toString((int) maximum) : Double.toString(maximum);
+                String lower = minimum == Math.rint(minimum) ? Integer.toString((int) minimum) : Double.toString(minimum);
+                String hint = minimum < 0 ? lower + "…" + upper : "≤" + upper;
                 float hintScale = Math.min(textScale(), 26f / Math.max(1, font.width(hint)));
                 g.pose().pushPose(); g.pose().translate(applyX - 28, 66 + i * rowPitch, 0); g.pose().scale(hintScale, hintScale, 1);
                 g.drawString(font, hint, 0, 0, 0xBDC5D4, false); g.pose().popPose();

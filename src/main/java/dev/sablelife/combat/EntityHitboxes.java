@@ -13,6 +13,7 @@ import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.*;
+import org.jetbrains.annotations.Nullable;
 import java.util.*;
 
 /** Per-core receiver ownership and tick-scoped aggregate. No world-global references or saved entities. */
@@ -73,14 +74,19 @@ public final class EntityHitboxes {
         return bodyDamage(core,source,block,raw,oneShot,continuous,projectileHit?HitType.PROJECTILE:HitType.OTHER);
     }
     public boolean bodyDamage(HeartBlockEntity core,net.minecraft.world.entity.Entity source,net.minecraft.core.BlockPos block,float raw,boolean oneShot,boolean continuous,HitType hitType){
-        if(!hybrid(core))return core.damageAt(block,raw,source,hitType);
+        return bodyDamage(core, source, block, raw, oneShot, continuous, hitType, null);
+    }
+
+    public boolean bodyDamage(HeartBlockEntity core, net.minecraft.world.entity.Entity source, net.minecraft.core.BlockPos block,
+                              float raw, boolean oneShot, boolean continuous, HitType hitType, @Nullable BlockHitResult preciseHit) {
+        if(!hybrid(core))return core.damageAt(block, raw, source, hitType, null, null, preciseHit);
         if(source==null||!Float.isFinite(raw)||raw<=0||core.health().state()!=HeartState.ALIVE)return false;
         currentTick(core);UUID key=source.getUUID();Boolean route=bodyClaims.get(key);
         if(Boolean.FALSE.equals(route)||Boolean.TRUE.equals(route)&&!continuous)return false;
         if(oneShot){var data=source.getPersistentData();var seen=data.getCompound("SableLifeHitCreatures");String id=core.creatureId().toString();if(seen.getBoolean(id)||seen.getAllKeys().size()>=64)return false;seen.putBoolean(id,true);data.put("SableLifeHitCreatures",seen);}
         bodyClaims.put(key,true);
         pending.entrySet().removeIf(e->!(e.getKey() instanceof DamageSource)&&!(e.getKey() instanceof NativeMeleeStrike.HitKey)&&key.equals(identity(e.getValue().source)));
-        return core.damageAt(block,raw,source,hitType);
+        return core.damageAt(block, raw, source, hitType, null, null, preciseHit);
     }
     /** Body and receiver contributions share the exact native explosion DamageSource. */
     public void bodyExplosion(HeartBlockEntity core,DamageSource source,net.minecraft.core.BlockPos block,float raw){

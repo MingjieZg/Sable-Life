@@ -1,6 +1,7 @@
 package dev.sablelife.combat;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.heart.*;
+import dev.sablelife.module.ArmorRules.HitType;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -8,6 +9,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.*;
 import net.minecraft.world.level.Explosion;
+import org.jetbrains.annotations.Nullable;
 import java.lang.reflect.*;
 import java.util.*;
 /** Explicit hit-to-core transfer: no living entities or proxy hitboxes are spawned. */
@@ -23,14 +25,24 @@ public final class BodyDamageBridge {
   float sablelife$projectileDamage();
  }
  public static boolean hit(Entity source,BlockHitResult hit,float amount){
+  return hit(source, hit, amount, null);
+ }
+ private static boolean hit(Entity source, BlockHitResult hit, float amount, @Nullable BlockHitResult preciseHit) {
   if(!(source.level() instanceof ServerLevel level)||source.isRemoved()||!Float.isFinite(amount)||amount<=0)return false;
   var core=BodyCombat.findDamageHeart(level,hit.getBlockPos());
-  return core!=null&&hit(level,core,source,hit,amount);
+  return core!=null&&hit(level,core,source,hit,amount,preciseHit);
  }
  static boolean hit(ServerLevel level,HeartBlockEntity core,Entity source,BlockHitResult hit,float amount){
+  return hit(level, core, source, hit, amount, null);
+ }
+ private static boolean hit(ServerLevel level, HeartBlockEntity core, Entity source, BlockHitResult hit, float amount,
+                            @Nullable BlockHitResult preciseHit) {
   if(core.isRemoved()||core.isControlCore()||core.health().state()!=HeartState.ALIVE)return false;
   var data=source.getPersistentData();if(data.hasUUID("SableLifeAttackOwner")&&!core.acceptsLifeAttack(data.getUUID("SableLifeAttackOwner")))return false;
-  var hits=data.getCompound(HITS);var key=core.creatureId().toString();if(hits.getBoolean(key)||hits.getAllKeys().size()>=64)return false;float before=core.health().current();if(!core.modules().damageBoxes.bodyDamage(core,source,hit.getBlockPos(),Math.min(amount,HeartHealth.MAX_CONFIGURED_HEALTH),true,false,true))return false;
+  var hits=data.getCompound(HITS);var key=core.creatureId().toString();if(hits.getBoolean(key)||hits.getAllKeys().size()>=64)return false;
+  float before=core.health().current();
+  if (!core.modules().damageBoxes.bodyDamage(core, source, hit.getBlockPos(),
+      Math.min(amount, HeartHealth.MAX_CONFIGURED_HEALTH), true, false, HitType.PROJECTILE, preciseHit)) return false;
   dev.sablelife.attack.AttackHitCredit.record(source,Math.max(0,before-core.health().current()));dev.sablelife.attack.CombatEventHooks.killed(source,core);
   hits.putBoolean(key,true);data.put(HITS,hits);BodyCombat.feedback(level,hit,core,before-core.health().current(),source instanceof Projectile p&&p.getOwner() instanceof net.minecraft.world.entity.player.Player player?player:null,false);return true;
  }
@@ -97,7 +109,18 @@ public final class BodyDamageBridge {
  private static final ClassValue<Optional<Method>> DAMAGE=new ClassValue<>(){protected Optional<Method> computeValue(Class<?> type){for(String key:List.of("getDamage","getBaseDamage","resolveDamage"))for(Class<?>[] args:List.of(new Class<?>[]{Vec3.class},new Class<?>[]{}))try{var method=type.getMethod(key,args);if(Number.class.isAssignableFrom(box(method.getReturnType())))return Optional.of(method);}catch(NoSuchMethodException ignored){}return Optional.empty();}};
  private static Class<?> box(Class<?> type){return type==float.class?Float.class:type==double.class?Double.class:type==int.class?Integer.class:type;}
  public static float projectileDamage(Entity source,Vec3 point){try{var method=DAMAGE.get(source.getClass()).orElse(null);if(method==null)return 0;return ((Number)(method.getParameterCount()==0?method.invoke(source):method.invoke(source,point))).floatValue();}catch(ReflectiveOperationException e){return 0;}}
- public static void projectile(Entity source,BlockHitResult hit){hit(source,hit,projectileDamage(source,SableBodyProbe.toWorld(source.level(),hit.getLocation())));}
+ public static void projectile(Entity source, BlockHitResult hit) {
+  projectile(source, hit, null);
+ }
+
+ static void nativeProjectileImpact(Projectile source, BlockHitResult hit) {
+  projectile(source, hit, hit);
+ }
+
+ private static void projectile(Entity source, BlockHitResult hit, @Nullable BlockHitResult preciseHit) {
+  float damage = projectileDamage(source, SableBodyProbe.toWorld(source.level(), hit.getLocation()));
+  hit(source, hit, damage, preciseHit);
+ }
  private static final ClassValue<Optional<Field>> CANNON_DAMAGE=new ClassValue<>(){protected Optional<Field> computeValue(Class<?> type){for(var c=type;c!=null;c=c.getSuperclass())try{var f=c.getDeclaredField("damage");f.setAccessible(true);return Optional.of(f);}catch(NoSuchFieldException ignored){}return Optional.empty();}};
  public static void cannon(Entity source,BlockHitResult hit){try{var field=CANNON_DAMAGE.get(source.getClass()).orElse(null);if(field!=null)hit(source,hit,((Number)field.get(source)).floatValue());}catch(IllegalAccessException ignored){}}
  public static double explosionRange(Explosion e){if(e instanceof BlastProfile profile)return profile.sablelife$blastRange();try{return ((Number)e.getClass().getMethod("getEntityRadius").invoke(e)).doubleValue()*2;}catch(ReflectiveOperationException ignored){return e.radius()*2;}}

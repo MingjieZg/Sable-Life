@@ -10,6 +10,7 @@ public final class ModuleFields {
     public static final String REDSTONE_RAMP_RELEASE_TIME = "redstoneRampReleaseTime";
     public static final String ARENA_SHAPE = "arenaShape";
     public static final String LASER_BLOCKABLE = "laserBlockable";
+    private static final Field LEGACY_ARMOR_WHOLE_BODY = c("armorWholeBody", "off", "on");
     public static final String INTERACTION_USE_ITEM = "interactionUseItem";
     public static final String INTERACTION_ITEM = "interactionItem";
     public static final String SENSOR_OUTPUT_MODE = "sensorOutputMode";
@@ -124,7 +125,8 @@ public final class ModuleFields {
             case "laser" -> List.of("laserAim", "shotHorizontal", "shotVertical", "laserTracking", "laserFollow", "target", "targetMultiple", "beamLength", "laserBreakBlocks", "laserBreakMode", "laserBreakSpeed", "damage", LASER_BLOCKABLE, "chargeTime", "beamHits", "hitInterval", "interval", "sweepAngle", "sweepSpeed", "verticalSweepAngle", "verticalSweepSpeed", "beamWidth", "direction", "laserVisualStyle", "beamColor", "particles", "laserParticleSpacing", "chargeSound", "fireSound");
             case "slash" -> List.of("shotAim","target","targetMultiple","targetRange","startDistance","slashHorizontal","slashVertical","direction","slashLength","slashWidth","range","slashSpeed","slashCount","slashFan","slashRoll","damage","slashBlockable","slashIgnite","burn","interval","slashVisual","slashColor","particles","effects","flightSound","slashFlightSound");
             case "sphere_blast" -> List.of("releasePosition","target","targetMultiple","castTargetRange","startDistance","sphereDistance","blastRadius","damage","chargeTime","sphereChargeSpeed","interval","direction","blastBlocks","sphereChargeParticles","chargeSound","sphereBlastParticles","blastSound","effects");
-            case "armor" -> List.of("armorWholeBody","armorProjectileOnly","armorRules");
+            case "armor" -> List.of(ArmorWeakPoint.SCOPE, ArmorWeakPoint.RADIUS, ArmorWeakPoint.OFFSET_U, ArmorWeakPoint.OFFSET_V,
+                    "armorProjectileOnly", "armorRules");
             case "melee" -> List.of("damage", "interval", MELEE_DISABLE_SHIELD, MELEE_SHIELD_BREAK_SOUND, "meleeHitLimit", "startDistance", "meleeLength", "meleeWidth", "meleeHeight", "meleeHorizontal", "meleeVertical", "knockback", MELEE_VANILLA_KNOCKBACK, "burn", "effects", "meleeBreakBlocks", "meleeProtected", "meleeDebris", "meleeDrops");
             case "surface_field" -> List.of("fieldRelease","target","fieldShape","fieldRadius","fieldLength","fieldWidth","fieldAngle","fieldPlacement","fieldDuration","damage","hitInterval","fieldBurn","burn","particles","density","effects","fieldBlast","fieldBlastDelay","blastDamage","blastBlocks","fieldBlastParticles","blastSound");
             case "flame" -> List.of("direction", "shotHorizontal", "shotVertical", "range", "damage", "flameDirectHit", "interval", "flameSpeed", "particles", "effects", "flameShape", "flameFanAngle", "width", "burn", "fireSound");
@@ -299,7 +301,9 @@ public final class ModuleFields {
                 n("beamHits", 1, 100, 5), t("hitInterval", 1, 200, 10), t("interval", 1, 12000, 60),
                 n("beamWidth", .1, 4, .5), n("sweepAngle", -180, 180, 0), n("sweepSpeed", 0, 720, 0), n("verticalSweepAngle", -180, 180, 0), n("verticalSweepSpeed", 0, 720, 0), n("laserParticleSpacing", .25, 32, 4), direction(), c("laserVisualStyle","laser_continuous","laser_legacy"), c("beamColor", "strike_red", "strike_orange", "strike_blue", "strike_purple", "strike_green", "strike_white", "strike_yellow"),
                 c("particles", "particles"), c("chargeSound", "library"), c("fireSound", "library"));
-        case "armor" -> List.of(c("armorWholeBody","off","on"),c("armorProjectileOnly","off","on"),c("armorRules","armor_rule_editor"));
+        case "armor" -> List.of(c(ArmorWeakPoint.SCOPE, "armor_part", "armor_whole_body", "armor_weak_point_face"),
+                n(ArmorWeakPoint.RADIUS,0,1,0),n(ArmorWeakPoint.OFFSET_U,-.5,.5,0),n(ArmorWeakPoint.OFFSET_V,-.5,.5,0),
+                c("armorProjectileOnly","off","on"),c("armorRules","armor_rule_editor"));
         case VirtualModule.ENTITY_PASS_THROUGH -> List.of(c(VirtualModule.PASS_THROUGH_WHOLE_BODY, "off", "on"));
         case "melee" -> List.of(n("meleeLength",0,128,0), n("meleeWidth",0,128,0), n("meleeHeight",0,128,0), n("meleeHorizontal", -180, 180, 0), n("meleeVertical", -90, 90, 0), n("meleeHitLimit", 0, 1024, 0), c(MELEE_DISABLE_SHIELD,"off","on"), c(MELEE_SHIELD_BREAK_SOUND,"library"), c("meleeBreakBlocks","off","on"), c("meleeProtected","edit_protected"), c("meleeDebris","off","on"), c("meleeDrops","off","on"), n("damage", .1, 1000, 6), n("knockback", 0, 100, 1), new Field(MELEE_VANILLA_KNOCKBACK, 0, 1, 1, 1, List.of("off", "on")), n("burn", 0, 30, 0), t("interval", 1, 12000, 20));
         case "flame" -> List.of(n("range", 1, 32, 6), n("damage", 1, 1000, 2), new Field("flameDirectHit", 0, 1, 1, 1, List.of("off", "on")), n("burn", 0, 30, 3), t("interval", 1, 100, 10), c("flameShape", "flame_cone", "flame_fan"), n("flameFanAngle", 5, 180, 60), n("width", .25, 4, .75), direction(), c("fireSound", "library"), n("flameSpeed", .1, 4, .8), c("particles","particles"));
@@ -339,6 +343,7 @@ public final class ModuleFields {
     public static final List<Field> HURT_FIELDS = List.of(c("hurtMode", "hurt_once", "hurt_timed", "hurt_stay"), t("hurtCooldown", 0, 12000, 0), t("hurtDuration", 1, 12000, 100));
     private static final java.util.Map<String,java.util.Map<String,Field>> LOOKUP=new java.util.concurrent.ConcurrentHashMap<>();
     public static Field find(String type,String key){
+        if (type.equals("armor") && key.equals("armorWholeBody")) return LEGACY_ARMOR_WHOLE_BODY;
         if(!type.equals("loot"))for(var f:HURT_FIELDS)if(f.key().equals(key))return f;
         if (DatapackModules.isDatapackType(type)) {
             for (var field : forType(type)) if (field.key().equals(key)) return field;

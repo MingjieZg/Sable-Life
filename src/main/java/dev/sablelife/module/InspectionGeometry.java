@@ -104,7 +104,11 @@ final class InspectionGeometry {
                     out.add(make(FRUSTUM, mark, null, false, Vec3.ZERO, new Vec3(.5, module.value("frontWidth"), radius), aim(forward)));
                 }
             }
-            case "armor", "loot" -> part(out, heart, mark);
+            case "armor" -> {
+                if (ArmorWeakPoint.selected(module)) weakPoint(out, module, mark);
+                else part(out, heart, mark);
+            }
+            case "loot" -> part(out, heart, mark);
             case "entity_hitbox" -> {
                 var center = dev.sablelife.combat.EntityHitboxes.center(heart, module);
                 if (center != null) out.add(atWorld(heart, mark, BOX, center,
@@ -329,6 +333,20 @@ final class InspectionGeometry {
     private static void watchedPart(List<InspectionSnapshot.Piece> out, HeartBlockEntity heart, VirtualModule module) {
         var watched = module.listensToPart() ? valid(heart, module.watchedPart()) : null;
         if (watched != null) part(out, heart, watched);
+    }
+
+    private static void weakPoint(List<InspectionSnapshot.Piece> out, VirtualModule module, ModuleAnchor mark) {
+        if (module.invalidated() || module.detached()) return;
+        var edges = ArmorWeakPoint.outline(module, mark.face());
+        // A one-axis cross is a segment, so inspection can use the existing compact shape protocol.
+        for (int i = 0; i + 1 < edges.size() && out.size() < ModuleRedstone.MAX_OUTPUT_FACES; i += 2) {
+            var first = edges.get(i);
+            var second = edges.get(i + 1);
+            var delta = second.subtract(first);
+            double length = delta.length();
+            if (length > 1e-8) out.add(make(CROSS, mark, null, false, first.lerp(second, .5),
+                    new Vec3(0, 0, length / 2), aim(delta.scale(1 / length))));
+        }
     }
 
     private static void part(List<InspectionSnapshot.Piece> out, HeartBlockEntity heart, ModuleAnchor mark) {

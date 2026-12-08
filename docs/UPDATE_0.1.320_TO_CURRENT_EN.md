@@ -13,6 +13,11 @@
 
 ## Unreleased
 
+### Weak point faces for Part Damage Modifier
+
+- Choose Weak point face under Affected area and mark one side of a block. Radius 0 covers the entire face. A positive radius enables an adjustable circle clipped to that face. The preview follows the moving and rotating part.
+- Vanilla melee, direct projectiles and attacks with a precise block impact can activate weak point rules. Matching face rules take precedence over whole-body and part rules. Other faces use the existing damage rules. Entry 151, manual revision 276.
+
 ### Block Interaction held item
 
 - Enable Use item to equip a single slot for dye or block items. Dyes recolor supported Create: Lightworks lamps and the Laser Pointer bundled with Create Aeronautics. Block items place once per trigger using the marked face. Use item defaults to Off for empty-hand right-clicks on vanilla wooden doors, trapdoors, fence gates, buttons, and levers.

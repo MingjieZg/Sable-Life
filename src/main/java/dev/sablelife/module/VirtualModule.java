@@ -477,7 +477,10 @@ public final class VirtualModule {
         changed|=arenaBuffs.channelDeleted(index);changed|=armorRules.channelDeleted(index);
         return changed;
     }
-    public double value(String key) { if(type.equals("health_phase")&&HealthPhaseRules.FIELDS.contains(key))return healthPhaseRules.rows().isEmpty()?0:healthPhaseRules.rows().getFirst().value(key);if(type.equals("slash")&&List.of("slashRed","slashGreen","slashBlue").contains(key))key="slashColor"+key.substring(5);
+    public double value(String key) {
+        if (type.equals("armor") && key.equals("armorWholeBody"))
+            return settings.getDouble(ArmorWeakPoint.SCOPE) == ArmorWeakPoint.WHOLE_BODY ? 1 : 0;
+        if(type.equals("health_phase")&&HealthPhaseRules.FIELDS.contains(key))return healthPhaseRules.rows().isEmpty()?0:healthPhaseRules.rows().getFirst().value(key);if(type.equals("slash")&&List.of("slashRed","slashGreen","slashBlue").contains(key))key="slashColor"+key.substring(5);
         if (key.startsWith("addon_") && DatapackModules.isDatapackType(type)) {
             var field = ModuleFields.find(type, key);
             if (field != null) {
@@ -511,7 +514,13 @@ public final class VirtualModule {
                 return edit("redstoneRampStart",from,"")&&edit("redstoneRampEnd",to,"");
             }catch(NumberFormatException invalid){return false;}
         }
-        if(type.equals("armor")&&(key.equals("armorWholeBody")||key.equals("armorProjectileOnly"))&&value!=Math.rint(value))return false;
+        if (type.equals("armor") && key.equals("armorWholeBody")) {
+            if (value != Math.rint(value)) return false;
+            return edit(ArmorWeakPoint.SCOPE, value > 0 ? ArmorWeakPoint.WHOLE_BODY : ArmorWeakPoint.PART, text);
+        }
+        if (type.equals("armor") && key.equals(ArmorWeakPoint.SCOPE)
+                && value != ArmorWeakPoint.PART && value != ArmorWeakPoint.WHOLE_BODY && value != ArmorWeakPoint.FACE) return false;
+        if (type.equals("armor") && key.equals("armorProjectileOnly") && value != Math.rint(value)) return false;
         if(type.equals("armor")&&List.of("damageModifier","reduction","armorWhen").contains(key))return false;
         if(type.equals("slash")&&List.of("slashRed","slashGreen","slashBlue").contains(key)){edit("slashColorRgb",1,"");key="slashColor"+key.substring(5);}
         switch (key) {
@@ -614,7 +623,9 @@ public final class VirtualModule {
         if (includeItem) tag.put("ProjectileItem", projectileItem.copy());
         if (interactionBlockSample != null) tag.putString(INTERACTION_BLOCK_TAG, interactionBlockSample.toString());
         else if (interactionDyeSample != 0) tag.putInt(INTERACTION_DYE_TAG, interactionDyeSample);
-        tag.put("Settings", settings.copy()); tag.put("LootSamples", lootSamples.copy());
+        var savedSettings = settings.copy();
+        if (type.equals("armor")) savedSettings.putDouble("armorWholeBody", value("armorWholeBody"));
+        tag.put("Settings", savedSettings); tag.put("LootSamples", lootSamples.copy());
         var steps = new ListTag();
         for (var step : sequence) { var row = new CompoundTag(); row.putBoolean("Wait", step.waiting()); row.putInt("Channel", step.channel()); row.putInt("Power", step.power()); row.putInt("Ticks", step.ticks()); steps.add(row); }
         if (!steps.isEmpty()) tag.put("Sequence", steps);
@@ -694,6 +705,9 @@ public final class VirtualModule {
                 if (choice == 0 || choice == 1) module.settings.putDouble(field.key(), choice);
             } else module.edit(field.key(), saved.getDouble(field.key()), ModuleFields.arenaText(field.key()) ? saved.getString(field.key()) : "");
         }
+        if (module.type.equals("armor") && !saved.contains(ArmorWeakPoint.SCOPE)
+                && saved.contains("armorWholeBody", Tag.TAG_ANY_NUMERIC))
+            module.edit("armorWholeBody", saved.getDouble("armorWholeBody"), "");
         if(module.type.equals("melee")){
             if(tag.contains("MeleeProtection",Tag.TAG_COMPOUND))module.meleeProtection().load(tag.getCompound("MeleeProtection"));
             else module.legacyMeleeProtection=module.value("meleeBreakBlocks")==1;

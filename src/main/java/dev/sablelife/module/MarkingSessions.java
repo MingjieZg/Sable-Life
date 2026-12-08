@@ -81,7 +81,7 @@ public final class MarkingSessions {
         }
         if(module.type().equals("visual_shockwave"))ModuleShockwave.preview(player,heart,module);
         beginPreview(player, heart, module);
-        if (TargetNavigation.worldPoint(module)
+        if (TargetNavigation.worldPoint(module) || ArmorWeakPoint.selected(module)
                 || List.of("visual_shockwave", "part_break", "damage_accumulation").contains(module.type()))
             previewModule(player, heart, module);
         if(module.type().equals("blueprint_spawn"))dev.sablelife.ownership.BlueprintSpawns.preview(player,heart,module,true);
@@ -141,6 +141,7 @@ public final class MarkingSessions {
         String key = navigationPoint ? "navigation_world_point" : watchedPart ? "watched_part" : switch (module.type()) {
             case "blueprint_spawn" -> dev.sablelife.ownership.BlueprintSpawnPlacement.follows(module) ? "blueprint_follow" : "blueprint_point";
             case "arena" -> "arena_point";
+            case "armor" -> ArmorWeakPoint.selected(module) ? "armor_face_point" : "point";
             case "linear_movement" -> ModuleLinearMovement.worldDestination(module) ? "move_world_point" : "point";
             case "auto_facing", "signal_turn" -> "auto_facing_point";
             case "navigation" -> "navigation_point";
@@ -228,6 +229,13 @@ public final class MarkingSessions {
         var pos = event.getPos();
         if (!player.canInteractWithBlock(pos, 1) || !player.level().mayInteract(player, pos)) return;
         Vec3 eye = SableBodyProbe.toWorld(player.level(), player.getEyePosition());
+        if (session.channelFace == null && ArmorWeakPoint.selected(module)) {
+            var hit = player.level().clip(new ClipContext(eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange() + 1)),
+                    ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+            if (hit.getType() == HitResult.Type.BLOCK && !hit.isInside() && hit.getBlockPos().equals(pos))
+                select(player, pos, hit.getDirection());
+            return;
+        }
         Vec3 center = SableBodyProbe.toWorld(player.level(), pos.getCenter());
         var hit = player.level().clip(new ClipContext(eye, center, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
         if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(pos)) {
@@ -492,6 +500,18 @@ public final class MarkingSessions {
     }
 
     private static void previewModule(ServerPlayer player, HeartBlockEntity heart, VirtualModule module) {
+        if (ArmorWeakPoint.selected(module)) {
+            var anchors = module.anchors();
+            if (module.invalidated() || module.detached() || anchors.isEmpty()) return;
+            var mark = anchors.getFirst();
+            if (!mark.status(heart).equals("valid")) return;
+            var body = mark.body(heart);
+            var center = mark.position(body).getCenter();
+            var outline = ArmorWeakPoint.outline(module, mark.face()).stream()
+                    .map(point -> body.logicalPose().transformPosition(center.add(point))).toList();
+            MarkOutline.send(player, MarkOutline.Kind.DETAIL, 0xFF5570, outline);
+            return;
+        }
         if (module.type().equals("damage_accumulation")) {
             previewWatchedPart(player, heart, module);
             return;
