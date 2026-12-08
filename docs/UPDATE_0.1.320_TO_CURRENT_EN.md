@@ -1,17 +1,6 @@
 # Updates from 0.1.320 to the current build
 
-## 0.1.469 branch test build
-
-### Heart Core Override
-
-- Enable Allow Override in a Creative Heart Core's settings. Charge, control duration and cooldown default to 5, 15 and 45 seconds. Aim the Override Tool at the body or an attached part to check the status, then hold Use to charge. Releasing, taking attack damage, moving or leaving interaction range interrupts charging. The struck part emits one rising cue per second and a pulse on completion. After control ends, a single cooldown applies to the core for all players.
-- An overridden core temporarily uses the operator's identifiable faction and its own targeting lists. When the operator has no unambiguous faction, the core treats the operator as friendly. Shift-right-click the core with a Command Wand to bind attack orders for the control window. Entry 148. [Java addon API](MODULE_ADDON_API.md#heart-core-override)
-
-### Laser shield blocking
-
-- Laser gains Shield can block. It defaults to Off for new and existing modules. When enabled, a shield raised toward an incoming beam stops that beam. Visual effects and terrain cutting end at the shield, protecting targets behind it. Shield wear follows vanilla rules at the configured damage interval. Entry 149, manual revision 273.
-
-## Unreleased
+## 0.1.470 branch test build
 
 ### Sensor Mine
 
@@ -29,6 +18,19 @@
 - Enable Use item to equip a single slot for dye or block items. Dyes recolor supported Create: Lightworks lamps and the Laser Pointer bundled with Create Aeronautics. Block items place once per trigger using the marked face. Use item defaults to Off for empty-hand right-clicks on vanilla wooden doors, trapdoors, fence gates, buttons, and levers.
 - Creative Heart Cores use a reusable sample. Survival Heart Cores and Redstone Cores use their module's stock, spending one item per successful placement. Dye consumption follows the lamp's rules. Switching Use item off keeps the slot contents.
 - Datapacks can add blocks with native dye right-click interactions to the `sablelife:block_interaction_dye_targets` block tag. Blueprints and copied configurations can carry a Creative Heart Core's sample. Real stock saves with the original core. Entry 150, manual revision 275.
+
+## 0.1.469 branch test build
+
+### Heart Core Override
+
+- Enable Allow Override in a Creative Heart Core's settings. Charge, control duration and cooldown default to 5, 15 and 45 seconds. Aim the Override Tool at the body or an attached part to check the status, then hold Use to charge. Releasing, taking attack damage, moving or leaving interaction range interrupts charging. The struck part emits one rising cue per second and a pulse on completion. After control ends, a single cooldown applies to the core for all players.
+- An overridden core temporarily uses the operator's identifiable faction and its own targeting lists. When the operator has no unambiguous faction, the core treats the operator as friendly. Shift-right-click the core with a Command Wand to bind attack orders for the control window. Entry 148. [Java addon API](MODULE_ADDON_API.md#heart-core-override)
+
+### Laser shield blocking
+
+- Laser gains Shield can block. It defaults to Off for new and existing modules. When enabled, a shield raised toward an incoming beam stops that beam. Visual effects and terrain cutting end at the shield, protecting targets behind it. Shield wear follows vanilla rules at the configured damage interval. Entry 149, manual revision 273.
+
+## Unreleased
 
 ### Redstone Core target whitelist and factions
 
