@@ -302,7 +302,8 @@ public final class ModuleFields {
                 n("beamWidth", .1, 4, .5), n("sweepAngle", -180, 180, 0), n("sweepSpeed", 0, 720, 0), n("verticalSweepAngle", -180, 180, 0), n("verticalSweepSpeed", 0, 720, 0), n("laserParticleSpacing", .25, 32, 4), direction(), c("laserVisualStyle","laser_continuous","laser_legacy"), c("beamColor", "strike_red", "strike_orange", "strike_blue", "strike_purple", "strike_green", "strike_white", "strike_yellow"),
                 c("particles", "particles"), c("chargeSound", "library"), c("fireSound", "library"));
         case "armor" -> List.of(c(ArmorWeakPoint.SCOPE, "armor_part", "armor_whole_body", "armor_weak_point_face"),
-                c(ArmorWeakPoint.SHAPE, "armor_face_single", "armor_face_rectangle"),
+                new Field(ArmorWeakPoint.SHAPE, ArmorWeakPoint.SINGLE, ArmorWeakPoint.BLOCK, ArmorWeakPoint.BLOCK, 1,
+                        List.of("armor_face_single", "armor_face_rectangle", "armor_face_block")),
                 n(ArmorWeakPoint.RADIUS,0,1,0),n(ArmorWeakPoint.OFFSET_U,-.5,.5,0),n(ArmorWeakPoint.OFFSET_V,-.5,.5,0),
                 c("armorProjectileOnly","off","on"),c("armorRules","armor_rule_editor"));
         case VirtualModule.ENTITY_PASS_THROUGH -> List.of(c(VirtualModule.PASS_THROUGH_WHOLE_BODY, "off", "on"));

@@ -553,7 +553,7 @@ public final class VirtualModule {
         if (type.equals("armor") && key.equals(ArmorWeakPoint.SCOPE)
                 && value != ArmorWeakPoint.PART && value != ArmorWeakPoint.WHOLE_BODY && value != ArmorWeakPoint.FACE) return false;
         if (type.equals("armor") && key.equals(ArmorWeakPoint.SHAPE)
-                && value != ArmorWeakPoint.SINGLE && value != ArmorWeakPoint.RECTANGLE) return false;
+                && value != ArmorWeakPoint.SINGLE && value != ArmorWeakPoint.RECTANGLE && value != ArmorWeakPoint.BLOCK) return false;
         if (type.equals("armor") && key.equals("armorProjectileOnly") && value != Math.rint(value)) return false;
         if(type.equals("armor")&&List.of("damageModifier","reduction","armorWhen").contains(key))return false;
         if(type.equals("slash")&&List.of("slashRed","slashGreen","slashBlue").contains(key)){edit("slashColorRgb",1,"");key="slashColor"+key.substring(5);}
@@ -747,9 +747,14 @@ public final class VirtualModule {
                 if (choice == 0 || choice == 1) module.settings.putDouble(field.key(), choice);
             } else module.edit(field.key(), saved.getDouble(field.key()), ModuleFields.arenaText(field.key()) ? saved.getString(field.key()) : "");
         }
-        if (module.type.equals("armor") && !saved.contains(ArmorWeakPoint.SCOPE)
-                && saved.contains("armorWholeBody", Tag.TAG_ANY_NUMERIC))
-            module.edit("armorWholeBody", saved.getDouble("armorWholeBody"), "");
+        if (module.type.equals("armor")) {
+            if (!saved.contains(ArmorWeakPoint.SCOPE) && saved.contains("armorWholeBody", Tag.TAG_ANY_NUMERIC))
+                module.edit("armorWholeBody", saved.getDouble("armorWholeBody"), "");
+            // Old weak points without a valid shape read as one face.
+            if (ArmorWeakPoint.selected(module) && (!saved.contains(ArmorWeakPoint.SHAPE, Tag.TAG_ANY_NUMERIC)
+                    || saved.getDouble(ArmorWeakPoint.SHAPE) != module.value(ArmorWeakPoint.SHAPE)))
+                module.edit(ArmorWeakPoint.SHAPE, ArmorWeakPoint.SINGLE, "");
+        }
         if(module.type.equals("melee")){
             if(tag.contains("MeleeProtection",Tag.TAG_COMPOUND))module.meleeProtection().load(tag.getCompound("MeleeProtection"));
             else module.legacyMeleeProtection=module.value("meleeBreakBlocks")==1;

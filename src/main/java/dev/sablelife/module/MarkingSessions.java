@@ -142,6 +142,7 @@ public final class MarkingSessions {
             case "blueprint_spawn" -> dev.sablelife.ownership.BlueprintSpawnPlacement.follows(module) ? "blueprint_follow" : "blueprint_point";
             case "arena" -> "arena_point";
             case "armor" -> ArmorWeakPoint.rectangle(module) ? (second ? "armor_rectangle_second" : "armor_rectangle_first")
+                    : ArmorWeakPoint.wholeBlock(module) ? "armor_block_point"
                     : ArmorWeakPoint.selected(module) ? "armor_face_point" : "point";
             case "linear_movement" -> ModuleLinearMovement.worldDestination(module) ? "move_world_point" : "point";
             case "auto_facing", "signal_turn" -> "auto_facing_point";

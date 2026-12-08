@@ -695,7 +695,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             nextFields = nextFields.stream().filter(field -> !field.key().equals(ModuleFields.MELEE_SHIELD_BREAK_SOUND)).toList();
         if (m != null && m.type().equals("armor")) {
             boolean face = ArmorWeakPoint.selected(m);
-            boolean singleFace = face && !ArmorWeakPoint.rectangle(m);
+            boolean singleFace = face && m.value(ArmorWeakPoint.SHAPE) == ArmorWeakPoint.SINGLE;
             boolean offsets = singleFace && m.value(ArmorWeakPoint.RADIUS) > 0;
             nextFields = nextFields.stream().filter(field -> switch (field.key()) {
                 case ArmorWeakPoint.SHAPE -> face;
@@ -1083,10 +1083,12 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         mark.setTooltip(m!=null&&List.of("propulsion","motion_damping").contains(m.type())?net.minecraft.client.gui.components.Tooltip.create(tr(m.type()+"_help")):m!=null&&m.type().equals("entity_hitbox")?net.minecraft.client.gui.components.Tooltip.create(tr("hitbox_help")):m!=null&&m.type().equals("distortion_trail")?net.minecraft.client.gui.components.Tooltip.create(tr(ModuleDistortionTrail.wingtip(m) ? "distortion_trail_wingtip_help" : "distortion_trail_help")):m!=null&&m.type().equals("visual_shockwave")?net.minecraft.client.gui.components.Tooltip.create(tr("shock_help")):m!=null&&m.type().equals("hover_anchor")?net.minecraft.client.gui.components.Tooltip.create(tr("hover_help")):m!=null&&m.type().equals("gyroscope")?net.minecraft.client.gui.components.Tooltip.create(tr("gyro_help")):m!=null&&m.type().equals("sensor")?net.minecraft.client.gui.components.Tooltip.create(tr("sensor_output_help")):m!=null&&m.type().equals("signal_turn")?net.minecraft.client.gui.components.Tooltip.create(tr(m.value("turnMode") == 1 ? "signal_turn_random_help" : "signal_turn_help")):m != null && m.type().equals("auto_facing") ? net.minecraft.client.gui.components.Tooltip.create(tr("auto_facing_help")) : null);
         if (m != null && ArmorWeakPoint.selected(m)) {
             boolean rectangle = ArmorWeakPoint.rectangle(m);
-            mark.setMessage(tr(rectangle ? "mark_armor_rectangle" : "mark_armor_face"));
-            mark.setTooltip(Tooltip.create(tr(rectangle ? "mark_armor_rectangle_first" : "mark_armor_face_point")));
+            boolean wholeBlock = ArmorWeakPoint.wholeBlock(m);
+            mark.setMessage(tr(rectangle ? "mark_armor_rectangle" : wholeBlock ? "mark_armor_block" : "mark_armor_face"));
+            mark.setTooltip(Tooltip.create(tr(rectangle ? "mark_armor_rectangle_first"
+                    : wholeBlock ? "mark_armor_block_point" : "mark_armor_face_point")));
             preview.active = usable && List.of("valid", "disabled").contains(statuses.get(modules.indexOf(m)));
-            preview.setTooltip(Tooltip.create(tr("armor_face_preview_help")));
+            preview.setTooltip(Tooltip.create(tr(wholeBlock ? "armor_block_preview_help" : "armor_face_preview_help")));
         }
         if (m != null && ModuleLinearMovement.worldDestination(m)) {
             var destination = m.arenaCenter();

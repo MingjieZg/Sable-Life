@@ -57,12 +57,75 @@ public final class ArmorWeakPointGameTests {
     private static final int WHOLE_BODY = 1;
     private static final int WEAK_POINT_FACE = 2;
 
+    @GameTest(template = "combat", batch = "weak_point_block_default_native", timeoutTicks = 100)
+    public static void DefaultWholeBlockCanBeShrunkWithoutAnExtraMark(GameTestHelper h) {
+        var fixture = fixture(h);
+        var heart = fixture.heart();
+        var mark = fixture.mark();
+        armor(heart, mark, MARKED_PART, -100);
+        var weakPoint = heart.modules().add("armor");
+        h.assertTrue(weakPoint.edit("armorScope", WEAK_POINT_FACE, "")
+                        && weakPoint.value(ArmorWeakPoint.SHAPE) == ArmorWeakPoint.BLOCK,
+                "A new Weak Point did not default to the whole marked block");
+        ArmorTestSupport.set(heart, weakPoint, 100);
+        var author = TestActors.creative(h.getLevel());
+
+        h.runAfterDelay(4, () -> {
+            aimAt(author, fixture, mark, Direction.NORTH, 0, 0);
+            var menu = new HeartDashboardMenu(1, author.getInventory(), heart);
+            startMark(h, menu, author, heart, weakPoint);
+            try {
+                clickFace(h, author, fixture, mark, Direction.NORTH);
+                h.assertTrue(!MarkingSessions.isMarking(author) && weakPoint.anchors().equals(List.of(
+                                ModuleAnchor.create(heart, mark, Direction.NORTH))), "Whole block did not complete with one precise mark");
+            } finally {
+                MarkingSessions.cancel(author);
+            }
+            var originalMarks = weakPoint.anchors();
+            var reloaded = VirtualModule.load(weakPoint.save());
+            var preset = ModulePreset.create(weakPoint.save());
+            h.assertTrue(reloaded.value(ArmorWeakPoint.SHAPE) == ArmorWeakPoint.BLOCK && reloaded.anchors().equals(originalMarks)
+                            && preset.value(ArmorWeakPoint.SHAPE) == ArmorWeakPoint.BLOCK && preset.anchors().isEmpty(),
+                    "New whole-block authoring did not survive world or preset serialization");
+            activate(h, fixture);
+
+            h.runAfterDelay(4, () -> {
+                for (var face : List.of(Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.UP))
+                    expectArrow(h, fixture, mark, face, 0, 0, 12, "Whole-block weak point on exposed side " + face);
+                expectMelee(h, fixture, Direction.SOUTH, 0, 0, 20, "Rear melee hit overrode ordinary part immunity");
+                expectArrow(h, fixture, mark.east(), Direction.NORTH, 0, 0, 0, "Neighboring block remained immune");
+                float before = heart.health().current();
+                h.assertTrue(!heart.damageAt(mark, 20) && heart.health().current() == before,
+                        "Coarse damage without physical contact triggered the whole-block weak point");
+
+                h.assertTrue(heart.resetForCreative(author), "Could not release core to edit the Weak Point");
+                aimAt(author, fixture, mark, Direction.NORTH, 0, 0);
+                var reopened = new HeartDashboardMenu(1, author.getInventory(), heart);
+                var shrink = new ModuleNetworking.Action(1, heart.modules().revision(), weakPoint.id(), "edit",
+                        ArmorWeakPoint.SHAPE, ArmorWeakPoint.SINGLE, "");
+                h.assertTrue(dashboardAction(reopened, author, shrink) && weakPoint.anchors().equals(originalMarks),
+                        "Shrinking the whole block required an extra mark or lost the originally selected face");
+                activate(h, fixture);
+
+                h.runAfterDelay(4, () -> {
+                    expectMelee(h, fixture, Direction.NORTH, 0, 0, 20, "Saved front face after shrinking");
+                    expectArrow(h, fixture, mark, Direction.SOUTH, 0, 0, 0, "Rear face restored ordinary immunity");
+                    expectMelee(h, fixture, Direction.SOUTH, 0, 0, 0, "Rear melee restored ordinary immunity");
+                    region(h, weakPoint);
+                    expectArrow(h, fixture, mark, Direction.NORTH, .25, .15, 12, "Shrunk face reaches its optional circle center");
+                    expectArrow(h, fixture, mark, Direction.NORTH, 0, 0, 0, "Shrunk face excludes part of the marked surface");
+                    h.succeed();
+                });
+            });
+        });
+    }
+
     @GameTest(template = "combat", batch = "weak_point_face_native", timeoutTicks = 80)
     public static void NativeArrowsAndAimedMeleeDistinguishFaceBlockAndCircle(GameTestHelper h) {
         var fixture = fixture(h);
         var heart = fixture.heart();
         armor(heart, fixture.mark(), MARKED_PART, -50);
-        var weakPoint = armor(heart, fixture.mark(), WEAK_POINT_FACE, 100);
+        var weakPoint = singleFaceArmor(heart, fixture.mark(), 100);
         var rule = weakPoint.armorRules().rows().getFirst();
         h.assertTrue(rule.edit("meleeOverride", 1) && rule.edit("meleeModifier", 50), "Cannot set melee override");
         activate(h, fixture);
@@ -89,7 +152,7 @@ public final class ArmorWeakPointGameTests {
     @GameTest(template = "combat", batch = "weak_point_face_rotated", timeoutTicks = 100)
     public static void NativeGeometryTracksBodyTranslationAndRotation(GameTestHelper h) {
         var fixture = fixture(h);
-        var weakPoint = armor(fixture.heart(), fixture.mark(), WEAK_POINT_FACE, 100);
+        var weakPoint = singleFaceArmor(fixture.heart(), fixture.mark(), 100);
         region(h, weakPoint);
         activate(h, fixture);
 
@@ -117,10 +180,9 @@ public final class ArmorWeakPointGameTests {
         var lower = fixture.mark();
         var upper = lower.east(2).above();
         armor(heart, lower, MARKED_PART, -50);
-        var weakPoint = armor(heart, lower, WEAK_POINT_FACE, 100);
+        var weakPoint = singleFaceArmor(heart, lower, 100);
         region(h, weakPoint);
         var savedSingle = weakPoint.anchors();
-        h.assertTrue(weakPoint.value(ArmorWeakPoint.SHAPE) == ArmorWeakPoint.SINGLE, "Existing authoring is not single face by default");
         var author = TestActors.creative(h.getLevel());
 
         h.runAfterDelay(4, () -> {
@@ -189,14 +251,16 @@ public final class ArmorWeakPointGameTests {
         var heart = fixture.heart();
         var lower = fixture.mark();
         armor(heart, lower, MARKED_PART, -50);
-        var weakPoint = armor(heart, lower, WEAK_POINT_FACE, 100);
+        var weakPoint = singleFaceArmor(heart, lower, 100);
         var singleAnchor = ModuleAnchor.create(heart, lower.east(3).above(), Direction.SOUTH);
         weakPoint.anchors(List.of(singleAnchor));
         region(h, weakPoint);
         var oldSave = weakPoint.save();
         oldSave.getCompound("Settings").remove(ArmorWeakPoint.SHAPE);
         var singleFromOld = VirtualModule.load(oldSave);
+        var presetFromOld = ModulePreset.create(oldSave);
         h.assertTrue(singleFromOld.value(ArmorWeakPoint.SHAPE) == ArmorWeakPoint.SINGLE
+                        && presetFromOld.value(ArmorWeakPoint.SHAPE) == ArmorWeakPoint.SINGLE && presetFromOld.anchors().isEmpty()
                         && singleFromOld.anchors().equals(List.of(singleAnchor)),
                 "Missing shape field from an old save did not inherit the precise one-face marking");
 
@@ -242,8 +306,8 @@ public final class ArmorWeakPointGameTests {
         var mark = fixture.mark();
         armor(heart, mark, MARKED_PART, -50);
         armor(heart, mark, WHOLE_BODY, -25);
-        var first = armor(heart, mark, WEAK_POINT_FACE, 100);
-        var second = armor(heart, mark, WEAK_POINT_FACE, 50);
+        var first = singleFaceArmor(heart, mark, 100);
+        var second = singleFaceArmor(heart, mark, 50);
         activate(h, fixture);
 
         var front = new BlockHitResult(point(mark, Direction.NORTH, 0, 0), Direction.NORTH, mark, false);
@@ -281,7 +345,7 @@ public final class ArmorWeakPointGameTests {
         var heart = fixture.heart();
         var target = fixture.mark();
         armor(heart, target, MARKED_PART, -50);
-        var weakPoint = armor(heart, target, WEAK_POINT_FACE, 100);
+        var weakPoint = singleFaceArmor(heart, target, 100);
         region(h, weakPoint);
         var receiver = heart.modules().add("entity_hitbox");
         receiver.anchors(List.of(ModuleAnchor.create(heart, target, Direction.NORTH)));
@@ -316,7 +380,7 @@ public final class ArmorWeakPointGameTests {
         var heart = fixture.heart();
         checkLegacyScope(h, armor(heart, fixture.mark(), MARKED_PART, -50), MARKED_PART);
         checkLegacyScope(h, armor(heart, fixture.mark(), WHOLE_BODY, -25), WHOLE_BODY);
-        var weakPoint = armor(heart, fixture.mark(), WEAK_POINT_FACE, 100);
+        var weakPoint = singleFaceArmor(heart, fixture.mark(), 100);
         region(h, weakPoint);
         var anchor = weakPoint.anchors().getFirst();
 
@@ -428,8 +492,7 @@ public final class ArmorWeakPointGameTests {
     private static void startMark(GameTestHelper h, HeartDashboardMenu menu, ServerPlayer author, HeartBlockEntity heart,
                                   VirtualModule module) {
         var action = ModuleNetworking.Action.mark(1, heart.modules().revision(), module.id(), false);
-        h.assertTrue(dashboardAction(menu, author, action) && MarkingSessions.isMarking(author),
-                "Dashboard could not start two-corner marking");
+        h.assertTrue(dashboardAction(menu, author, action) && MarkingSessions.isMarking(author), "Dashboard could not start marking");
     }
 
     private static boolean dashboardAction(HeartDashboardMenu menu, ServerPlayer player, ModuleNetworking.Action action) {
@@ -445,14 +508,18 @@ public final class ArmorWeakPointGameTests {
 
     private static void clickFace(GameTestHelper h, ServerPlayer player, Fixture fixture, BlockPos block, Direction face) {
         aimAt(player, fixture, block, face, 0, 0);
+        assertAimedFace(h, player, block, face);
+        // An inconsistent packet side must never override the verified server ray.
+        var contact = new BlockHitResult(point(block, face, 0, 0), face.getOpposite(), block, false);
+        player.gameMode.useItemOn(player, player.level(), player.getMainHandItem(), InteractionHand.MAIN_HAND, contact);
+    }
+
+    private static void assertAimedFace(GameTestHelper h, ServerPlayer player, BlockPos block, Direction face) {
         var eye = player.getEyePosition();
         var ray = player.level().clip(new ClipContext(eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange() + 1)),
                 ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
         h.assertTrue(ray.getType() == HitResult.Type.BLOCK && ray.getBlockPos().equals(block) && ray.getDirection() == face,
-                "Invalid marking fixture ray: expected " + block + "/" + face + ", traced " + ray.getBlockPos() + "/" + ray.getDirection());
-        // An inconsistent packet side must never override the verified server ray.
-        var contact = new BlockHitResult(point(block, face, 0, 0), face.getOpposite(), block, false);
-        player.gameMode.useItemOn(player, player.level(), player.getMainHandItem(), InteractionHand.MAIN_HAND, contact);
+                "Invalid aiming fixture ray: expected " + block + "/" + face + ", traced " + ray.getBlockPos() + "/" + ray.getDirection());
     }
 
     private static VirtualModule armor(HeartBlockEntity heart, BlockPos block, int scope, double modifier) {
@@ -460,6 +527,13 @@ public final class ArmorWeakPointGameTests {
         if (!module.edit("armorScope", scope, "")) throw new IllegalStateException("Invalid fixture armor scope " + scope);
         module.anchors(List.of(ModuleAnchor.create(heart, block, Direction.NORTH)));
         ArmorTestSupport.set(heart, module, modifier);
+        return module;
+    }
+
+    private static VirtualModule singleFaceArmor(HeartBlockEntity heart, BlockPos block, double modifier) {
+        var module = armor(heart, block, WEAK_POINT_FACE, modifier);
+        if (!module.edit(ArmorWeakPoint.SHAPE, ArmorWeakPoint.SINGLE, ""))
+            throw new IllegalStateException("Could not configure a single face for the fixture");
         return module;
     }
 
@@ -508,6 +582,11 @@ public final class ArmorWeakPointGameTests {
         var arrow = arrowAt(h, fixture, block, face, u, v);
         var ray = h.getLevel().clip(new ClipContext(arrow.position(), arrow.position().add(arrow.getDeltaMovement()),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, arrow));
+        if (damage == 0) {
+            h.assertTrue(ray.getType() == HitResult.Type.BLOCK && ray.getBlockPos().equals(block) && ray.getDirection() == face
+                            && BodyCombat.findDamageHeart(h.getLevel(), block) == fixture.heart(),
+                    "Immunity probe did not contact the intended structure: " + description);
+        }
         float before = fixture.heart().health().current();
         arrow.tick();
         arrow.discard();
@@ -540,6 +619,7 @@ public final class ArmorWeakPointGameTests {
         player.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(10);
         aimAt(player, fixture, fixture.mark(), face, u, v);
         player.setOnGround(true);
+        if (damage == 0) assertAimedFace(h, player, fixture.mark(), face);
         float before = fixture.heart().health().current();
         player.gameMode.handleBlockBreakAction(fixture.mark(), ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
                 face, level.getMaxBuildHeight(), 0);

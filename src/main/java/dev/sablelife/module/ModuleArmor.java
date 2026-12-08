@@ -29,13 +29,13 @@ public final class ModuleArmor {
         var body = Sable.HELPER.getContaining(heart.getLevel(), hit);
         if (body == null || body.isRemoved()) return amount;
         double modifier = Double.POSITIVE_INFINITY;
-        double faceModifier = Double.POSITIVE_INFINITY;
+        double weakPointModifier = Double.POSITIVE_INFINITY;
         Boolean ownWholeHit = null;
         for (var module : heart.modules().all()) {
             if (!module.type().equals("armor") || (hitType != HitType.PROJECTILE && module.value("armorProjectileOnly") == 1))
                 continue;
-            boolean markedFace = ArmorWeakPoint.selected(module);
-            if (markedFace && impact == null || !HeartModules.triggered(module, heart)) continue;
+            boolean weakPoint = ArmorWeakPoint.selected(module);
+            if ((weakPoint && impact == null) || !HeartModules.triggered(module, heart)) continue;
             if (module.value(ArmorWeakPoint.SCOPE) == ArmorWeakPoint.WHOLE_BODY) {
                 if (ownWholeHit == null) {
                     var core = Sable.HELPER.getContaining(heart.getLevel(), heart.getBlockPos());
@@ -46,16 +46,16 @@ public final class ModuleArmor {
                 if (module.anchors().isEmpty()) continue;
                 var anchor = module.anchors().getFirst();
                 if (!anchor.bodyId().equals(body.getUniqueId())) continue;
-                if (markedFace && !ArmorWeakPoint.matches(module, anchor, body, hit, impact)) continue;
+                if (weakPoint && !ArmorWeakPoint.matches(module, anchor, body, hit, impact)) continue;
             }
             double current = activeModifier(heart,module,hitType);
             if (heart.isSurvivalCore() && current < 0)
                 current = Math.max(current, heart.modules().armorBilling.fundedModifier(heart,module));
-            if (markedFace) faceModifier = Math.min(faceModifier, current);
+            if (weakPoint) weakPointModifier = Math.min(weakPointModifier, current);
             else modifier = Math.min(modifier, current);
         }
         // A matching weak point takes priority over broad armor, with no stacking within either scope.
-        if (faceModifier != Double.POSITIVE_INFINITY) modifier = faceModifier;
+        if (weakPointModifier != Double.POSITIVE_INFINITY) modifier = weakPointModifier;
         if (modifier == Double.POSITIVE_INFINITY) return amount;
         return (float) (amount * (1 + Math.clamp(modifier, -100, 1000) / 100.));
     }

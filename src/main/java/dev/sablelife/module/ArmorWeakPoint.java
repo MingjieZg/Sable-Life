@@ -23,6 +23,7 @@ public final class ArmorWeakPoint {
     public static final int FACE = 2;
     public static final int SINGLE = 0;
     public static final int RECTANGLE = 1;
+    public static final int BLOCK = 2;
     public static final int MAX_RECTANGLE_SPAN = 32;
 
     private static final double FACE_HALF = .5;
@@ -37,6 +38,10 @@ public final class ArmorWeakPoint {
 
     public static boolean rectangle(VirtualModule module) {
         return selected(module) && module.value(SHAPE) == RECTANGLE;
+    }
+
+    public static boolean wholeBlock(VirtualModule module) {
+        return selected(module) && module.value(SHAPE) == BLOCK;
     }
 
     public static boolean validRectangle(ModuleAnchor first, ModuleAnchor second) {
@@ -64,8 +69,10 @@ public final class ArmorWeakPoint {
     }
 
     static boolean matches(VirtualModule module, ModuleAnchor anchor, SubLevel body, BlockPos pos, BlockHitResult hit) {
-        if (hit == null || hit.getType() != HitResult.Type.BLOCK || hit.isInside() || hit.getDirection() != anchor.face()
-                || !pos.equals(hit.getBlockPos())) return false;
+        if (hit == null || hit.getType() != HitResult.Type.BLOCK || hit.isInside() || !pos.equals(hit.getBlockPos()))
+            return false;
+        boolean wholeBlock = wholeBlock(module);
+        if (!wholeBlock && hit.getDirection() != anchor.face()) return false;
         var markPos = anchor.position(body);
         boolean rectangle = rectangle(module);
         if (rectangle ? !containsRectangle(module, anchor, pos.subtract(markPos)) : !pos.equals(markPos)) return false;
@@ -78,7 +85,7 @@ public final class ArmorWeakPoint {
             offset = body.logicalPose().transformPositionInverse(point).subtract(blockCenter);
             if (!inBlock(offset)) return false;
         }
-        if (rectangle) return true;
+        if (wholeBlock || rectangle) return true;
         double radius = module.value(RADIUS);
         if (radius == 0) return true;
         var u = offset.dot(axisU(anchor.face())) - module.value(OFFSET_U);
@@ -123,6 +130,10 @@ public final class ArmorWeakPoint {
 
     /** Pairs of line endpoints relative to the marked block center. */
     public static List<Vec3> outline(VirtualModule module, Direction face) {
+        if (wholeBlock(module)) {
+            var half = new Vec3(.505, .505, .505);
+            return MarkOutline.box(half.scale(-1), half, point -> point);
+        }
         double radius = module.value(RADIUS);
         if (radius == 0) return blockOutline(face);
         var origin = normal(face).scale(.505);
