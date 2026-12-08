@@ -37,6 +37,14 @@ public final class HeartModules {
     private final ModuleArena arena = new ModuleArena();
     private final ModuleGroundStrike groundStrike = new ModuleGroundStrike();
     private final ModuleHoming homing = new ModuleHoming();
+    private final ModuleSensorMine sensorMine = new ModuleSensorMine();
+    public ModuleSensorMine sensorMine() { return sensorMine; }
+    private List<VirtualModule> sensorMineModules;
+    List<VirtualModule> sensorMineModules() {
+        if (sensorMineModules == null)
+            sensorMineModules = modules.stream().filter(m -> m.type().equals(VirtualModule.SENSOR_MINE)).toList();
+        return sensorMineModules;
+    }
     private final ModuleQuake quake = new ModuleQuake();
     private final ModulePull pull = new ModulePull();
     private final ModuleFreeze freeze = new ModuleFreeze();
@@ -117,7 +125,8 @@ public final class HeartModules {
             healthAdjustment.tick(heart); commands.tick(heart); tickMotion(heart); ModuleLoot.tick(heart);
             if (messageModules == null) messageModules = modules.stream().filter(m -> m.type().equals("message_display")).toList();
             messageDisplay.tick(heart, messageModules);
-            tickContactSensors(heart); events.tick(heart); weaponSight.tick(heart); combat.tick(heart); summonedWeapons.tick(heart); surfaceFields.tick(heart);
+            tickContactSensors(heart); sensorMine.tick(heart); events.tick(heart); weaponSight.tick(heart);
+            combat.tick(heart); summonedWeapons.tick(heart); surfaceFields.tick(heart);
             arena.tick(heart); groundStrike.tick(heart); sphereBlast.tick(heart); slash.tick(heart);
             laser.tick(heart); pull.tick(heart); freeze.tick(heart); grab.tick(heart); quake.tick(heart);
             homing.tick(heart); itemDisplays.tick(heart); healthBars.tick(heart); shockwave.tick(heart); distortionTrail.tick(heart);
@@ -144,7 +153,7 @@ public final class HeartModules {
         propulsion.tick(heart);
         motionDamping.tick(heart);
     }
-    public void clearRuntime() { entityPassThrough.clear(); weaponSight.clear(); contactSensor.clear(); propulsion.clear(); motionDamping.clear(); if (addonModules != null) addonModules.clear(); armorBilling.clear(); blockInteraction.clear(); damageBoxes.clear(); summonedWeapons.clear(); signalLogic.clear();combatEvents.clear(); surfaceFields.clear(); distortionTrail.clear(); shockwave.clear(); hitCounter.clear();healthAdjustment.clear(); hoverAnchor.clear(); if(audioLevel!=null)audioModules.forEach(id->ModuleAudio.stop(audioLevel,id));audioModules.clear();audioLevel=null; commandTarget.clear(); linearMovement.clear(); gyroscope.clear(); signalTurn.clear(); autoFacing.clear(); commands.clear(); messageDisplay.clear(); hurtTriggers.clear(); combat.clear(); events.clear(); arena.clear(); groundStrike.clear(); sphereBlast.clear(); slash.clear(); laser.clear(); pull.clear();freeze.clear();grab.clear(); quake.clear(); homing.clear(); moveSets.clear(); sequence.clear(); healthPhase.clear(); damageAccumulation.clear(); partBreak.clear(); }
+    public void clearRuntime() { entityPassThrough.clear(); weaponSight.clear(); contactSensor.clear(); propulsion.clear(); motionDamping.clear(); if (addonModules != null) addonModules.clear(); armorBilling.clear(); blockInteraction.clear(); damageBoxes.clear(); summonedWeapons.clear(); signalLogic.clear();combatEvents.clear(); surfaceFields.clear(); distortionTrail.clear(); shockwave.clear(); hitCounter.clear();healthAdjustment.clear(); hoverAnchor.clear(); if(audioLevel!=null)audioModules.forEach(id->ModuleAudio.stop(audioLevel,id));audioModules.clear();audioLevel=null; commandTarget.clear(); linearMovement.clear(); gyroscope.clear(); signalTurn.clear(); autoFacing.clear(); commands.clear(); messageDisplay.clear(); hurtTriggers.clear(); combat.clear(); events.clear(); arena.clear(); groundStrike.clear(); sphereBlast.clear(); slash.clear(); laser.clear(); pull.clear();freeze.clear();grab.clear(); quake.clear(); homing.clear(); sensorMine.clear(); moveSets.clear(); sequence.clear(); healthPhase.clear(); damageAccumulation.clear(); partBreak.clear(); }
     void resetOverrideTargets() {
         commandTarget.clear();
         moveSets.forgetTargets();
@@ -155,7 +164,7 @@ public final class HeartModules {
     public List<VirtualModule> all() { return List.copyOf(modules); }
     public VirtualModule find(UUID id) { return modules.stream().filter(m -> m.id().equals(id)).findFirst().orElse(null); }
     public int revision() { return revision; }
-    public void changed() { contactModules=null; passThroughModules = null; revision++; partBreakModules = null; messageModules = null; }
+    public void changed() { contactModules=null; passThroughModules = null; sensorMineModules = null; revision++; partBreakModules = null; messageModules = null; }
 
     boolean assignGroups(String group, String encodedIds, boolean replaceGroup) {
         if (!ModuleFolders.valid(group) || encodedIds.length() > ModuleNetworking.Action.GROUP_BATCH_TEXT_LIMIT) return false;
@@ -409,7 +418,7 @@ public final class HeartModules {
     public void load(CompoundTag tag) {
         clearRuntime();
         templateRevision=Integer.MIN_VALUE;templateCreature=null;
-        modules.clear(); contactModules=null; passThroughModules = null; partBreakModules = null; messageModules = null; revision = tag.getInt("Revision"); var list = tag.getList("Modules", 10);
+        modules.clear(); contactModules=null; passThroughModules = null; sensorMineModules = null; partBreakModules = null; messageModules = null; revision = tag.getInt("Revision"); var list = tag.getList("Modules", 10);
         var loadedIds = new java.util.HashSet<UUID>();
         for (int i = 0; i < Math.min(LIMIT, list.size()); i++) {
             if(list.getCompound(i).getString("Type").equals("dispatch"))continue; // Removed standalone scheduler, not a move row.

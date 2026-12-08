@@ -1,6 +1,7 @@
 package dev.sablelife.heart;
 
 import dev.sablelife.SableLifeServerConfig;
+import dev.sablelife.module.VirtualModule;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -8,7 +9,7 @@ import net.minecraft.world.item.Items;
 
 public final class SurvivalTokens {
     public static final java.util.List<String> CAST_TYPES=java.util.List.of("flame","gun","mortar","homing","laser","sphere_blast",
-            "slash","ground_strike","quake","pull","freeze","grab","pulse","surface_field","summoned_weapon");
+            "slash","ground_strike","quake","pull","freeze","grab","pulse","surface_field","summoned_weapon",VirtualModule.SENSOR_MINE);
 
     public static boolean chargeCast(HeartBlockEntity heart,dev.sablelife.module.VirtualModule module,int units){
         return !heart.isSurvivalCore()||heart.spendAttackTokens(castCost(module,units,SableLifeServerConfig.castTokenRate(module.type())));
@@ -51,6 +52,9 @@ public final class SurvivalTokens {
             case "surface_field" -> fieldCost(m,m.value("fieldDuration"))
                     +(m.value("fieldBlast")==1?fieldReach(m,"fieldRadius")*m.value("blastDamage"):0);
             case "summoned_weapon" -> m.value("summonCount")*seconds(m.value("summonDuration"));
+            // Runtime passes the number of accepted sites. The dashboard estimates one mine.
+            case VirtualModule.SENSOR_MINE -> m.value("blastRadius") * m.value("blastDamage")
+                    + m.value("mineDetectRadius") * seconds(m.value("mineLifetime")) / 10;
             default -> throw new IllegalArgumentException("Missing Token formula for "+m.type());
         };
         return roundedCost(cost,units,rate);

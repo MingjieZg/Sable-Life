@@ -13,6 +13,12 @@
 
 ## Unreleased
 
+### Sensor Mine
+
+- Each activation deploys a batch of mines from a marked face onto loaded ground below. Choose Point, Line, Rectangle or Ring, with even or random spacing. Preview shows available sites. A batch can deploy up to 32 mines and a core can keep up to 64 active.
+- Lifetime starts at deployment. Set the arming delay, detection radius and blast radius independently. Mines use faction and target lists, can pulse an internal wireless channel and can display an item or block sample. Terrain damage defaults to Off.
+- A triggered mine can release a linked Persistent area damage effect. Overlapping fields from the same mine module share the sustained damage interval. Survival Heart Cores pay for each deployed mine and pay separately for the linked field. Entry 152, manual revision 279.
+
 ### Weak points for Part Damage Modifier
 
 - New weak points default to Whole block and accept hits from any side of the marked block. Switch to Single face to reuse the marked side and optionally narrow it to a circle with a radius and offsets. Extended rectangle uses Melee's two-mark workflow to cover up to 32×32 blocks with aligned corner marks on the same part.

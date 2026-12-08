@@ -81,6 +81,7 @@ public final class ModulePickerScreen extends Screen {
         // Keep related modules together without changing their capability bits.
         String neighbor = switch (type) {
             case "contact_sensor" -> "sensor";
+            case VirtualModule.SENSOR_MINE -> "mortar";
             case VirtualModule.ENTITY_PASS_THROUGH -> "armor";
             default -> type;
         };

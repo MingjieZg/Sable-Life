@@ -273,4 +273,6 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 
 151. 待发布。部位伤害修正新增「弱点」范围，默认覆盖标记方块的任一面。可以缩到单面或面内圆形，也可以用两个对角标记框选最多 32×32 格的扩展矩形。命中弱点时按匹配的弱点规则优先结算。 / Part Damage Modifier adds a Weak point scope that defaults to any side of the marked block. It also supports a single face, a circle on that face, and an extended rectangle of up to 32×32 blocks selected by two corner marks. Matching weak point rules take precedence on a precise surface hit. Unreleased, manual revision 278.
 
+152. 待发布。感应地雷可在加载的地面成批部署，支持定点、直线、矩形、圆环、间距和自定义外观。布防后按阵营和目标名单感应，可触发无线脉冲和可选的持续范围伤害。同一模块的重叠区域共享持续伤害间隔。 / Sensor Mine deploys batches on loaded ground with point, line, rectangle and ring layouts, spacing and a custom appearance. Armed mines use faction and target filters and can trigger a wireless pulse and a linked Surface Field. Overlapping fields from the same module share the sustained damage interval. Unreleased, manual revision 279.
+
 待发布，修正第 111 项的 Let it Walk! 兼容。脱落肢体清理保留关节仍连接的 Walker 腿段，并重新检查等待清理的腿段。 / Unreleased fix to entry 111. Detached Limb Cleanup checks Walker joints before removing queued segments and keeps segments that are still attached.

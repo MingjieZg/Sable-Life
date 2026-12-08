@@ -176,7 +176,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         }
         if (operation.equals("projectile")) {
             var module = heart.modules().find(id);
-            if (module == null || !module.known() || !java.util.List.of("arrow", "gun", "mortar", "ground_strike", "homing", "item_display", "summoned_weapon").contains(module.type())) return false;
+            if (module == null || !module.known() || !java.util.List.of("arrow", "gun", "mortar", "ground_strike", "homing", "item_display", "summoned_weapon", VirtualModule.SENSOR_MINE).contains(module.type())) return false;
             player.openMenu(new net.minecraft.world.SimpleMenuProvider((container, inventory, ignored) -> new ProjectileItemMenu(container, inventory, heart, module),
                     net.minecraft.network.chat.Component.translatable("projectile.sablelife.title"))); return true;
         }

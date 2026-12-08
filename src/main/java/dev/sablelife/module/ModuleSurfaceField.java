@@ -11,7 +11,7 @@ import java.util.*;
 /** World-fixed impact effects owned and cleaned up by one creature. */
 public final class ModuleSurfaceField {
     public static final int LIMIT=64;
-    public static final Set<String> IMPACT_ATTACKS=Set.of("mortar","flame","gun","arrow","slash","laser","ground_strike","homing");
+    public static final Set<String> IMPACT_ATTACKS=Set.of("mortar","flame","gun","arrow","slash","laser","ground_strike","homing",VirtualModule.SENSOR_MINE);
     private static final class Field {
         final UUID source,template; final VirtualModule config; final SurfaceFieldGeometry.Frame frame; final List<Vec3> samples;
         long expires,nextScan,blastAt;

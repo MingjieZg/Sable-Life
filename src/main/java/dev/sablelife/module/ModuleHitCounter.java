@@ -4,7 +4,7 @@ import net.minecraft.nbt.CompoundTag;
 import java.util.*;
 /** Successful HP losses only. Pulses latch one cycle, with bounded per-module clocks. */
 public final class ModuleHitCounter {
- public static final Set<String> ATTACKS=Set.of("melee","flame","arrow","gun","mortar","homing","laser","sphere_blast","slash","ground_strike","quake","pulse");
+ public static final Set<String> ATTACKS=Set.of("melee","flame","arrow","gun","mortar","homing","laser","sphere_blast","slash","ground_strike","quake","pulse",VirtualModule.SENSOR_MINE);
  private static final class State {final DamageAccumulator count=new DamageAccumulator();long next=Long.MIN_VALUE;double threshold;UUID source;State(VirtualModule m){threshold=m.value("hitThreshold");source=m.hitSourceId();}}
  private final Map<UUID,State> states=new HashMap<>();private HeartBlockEntity owner;
  private State state(VirtualModule m){return states.compute(m.id(),(id,old)->old!=null&&old.threshold==m.value("hitThreshold")&&Objects.equals(old.source,m.hitSourceId())?old:new State(m));}

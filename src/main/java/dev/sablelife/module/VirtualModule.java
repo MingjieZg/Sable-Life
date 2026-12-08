@@ -17,17 +17,18 @@ import java.util.ArrayList;
 public final class VirtualModule {
     public static final String DISPLAY_MODEL_OMITTED = "DisplayModelOmitted";
     public static final String ENTITY_PASS_THROUGH = "entity_pass_through";
+    public static final String SENSOR_MINE = "sensor_mine";
     public static final String PASS_THROUGH_WHOLE_BODY = "passThroughWholeBody";
     public static final String ARMOR_RECTANGLE_INVALIDATED = "ArmorRectangleInvalidated";
     public static final String ARMOR_RECTANGLE_DETACHED = "ArmorRectangleDetached";
     private static final String INTERACTION_DYE_TAG = "InteractionDyeSample";
     private static final String INTERACTION_BLOCK_TAG = "InteractionBlockSample";
-    public static final List<String> TYPES = List.of("move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sensor", "navigation", "arena", "armor", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through");
+    public static final List<String> TYPES = List.of("move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sensor", "navigation", "arena", "armor", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", SENSOR_MINE);
     /** Stable built-in capability order. The picker groups and sorts types for display. */
     public static final List<String> AVAILABLE_TYPES = List.of(
             "move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "damage_accumulation", "sequence", "wireless_redstone", "command", "sensor", "navigation",
             "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon",
-            "arena", "armor", "health_adjustment", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through");
+            "arena", "armor", "health_adjustment", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", "sensor_mine");
     public record Emitter(net.minecraft.world.phys.Vec3 position,net.minecraft.world.phys.Vec3 direction,org.joml.Quaterniond rotation,UUID audioOwner){}
     private Emitter emitter;
     public Emitter emitter(){return emitter;}
@@ -203,12 +204,13 @@ public final class VirtualModule {
         return displayModel;
     }
     boolean omitDisplayModelInEditor(net.minecraft.core.HolderLookup.Provider registries) {
-        return unknown == null && type.equals("item_display") && !projectileItem.isEmpty() && displayModel(registries).bytes() < 0;
+        return unknown == null && (type.equals("item_display") || type.equals(SENSOR_MINE))
+                && !projectileItem.isEmpty() && displayModel(registries).bytes() < 0;
     }
 
     /** Restore saved components verbatim, including items supplied by optional mods. */
     public void restoreBlueprintDisplayItem(CompoundTag item) {
-        if (type.equals("item_display") && unknown == null && projectileItem.isEmpty()) {
+        if ((type.equals("item_display") || type.equals(SENSOR_MINE)) && unknown == null && projectileItem.isEmpty()) {
             projectileItem = item.copy();
         }
     }
@@ -458,13 +460,13 @@ public final class VirtualModule {
         for(var field:ModuleFields.forType(type))if(field.choices().equals(List.of("library"))&&soundTimelines.contains(field.key()))
             sounds.put(field.key(),dev.sablelife.sound.SoundTimeline.load(soundTimelines.getCompound(field.key())).save());
         soundTimelines=sounds;
-        if(!List.of("arrow","gun","mortar","homing","ground_strike","item_display","summoned_weapon").contains(type))projectileItem=new CompoundTag();
+        if(!List.of("arrow","gun","mortar","homing","ground_strike","item_display","summoned_weapon",SENSOR_MINE).contains(type))projectileItem=new CompoundTag();
         if(!List.of("wireless_redstone","damage_accumulation","sensor","hit_counter").contains(type))redBlue=new CompoundTag();
         else {var frequencies=new CompoundTag();for(var key:List.of("Red","Blue"))if(redBlue.contains(key))frequencies.put(key,redBlue.get(key).copy());redBlue=frequencies;}
         if(!type.equals("loot"))lootSamples=new CompoundTag();
         else {var samples=new CompoundTag();for(int i=0;i<27;i++)for(var prefix:List.of("Slot","Chance","Weight")){var key=prefix+i;if(lootSamples.contains(key))samples.put(key,lootSamples.get(key).copy());}lootSamples=samples;}
         impactField(null);summonAttack(null);facingSensor(null);
-        if(type.equals("contact_sensor"))settings.putDouble("sensorChannel",0);
+        if(type.equals("contact_sensor") || type.equals(SENSOR_MINE))settings.putDouble("sensorChannel",0);
         if(type.equals("hit_counter")){settings.putDouble("hitChannel",0);hitSource(null,0);}
         if(type.equals("wireless_redstone"))settings.putDouble("redstoneChannel",0);
         arenaBuffs.unbind();armorRules.unbind();healthPhaseRules.unbind();
@@ -492,7 +494,7 @@ public final class VirtualModule {
         if(type.equals("navigation"))for(String direction:TargetNavigation.DIRECTIONS){String key="navigation"+direction+"Channel";int output=(int)value(key);if(output>index){settings.putDouble(key,output==index+1?0:output-1);changed=true;}}
         if(type.equals("signal_turn"))for(String direction:ModuleSignalTurn.DIRECTIONS){int output=(int)value(direction+"Channel");if(output>index){settings.putDouble(direction+"Channel",output==index+1?0:output-1);changed=true;}}
         if(type.equals("wireless_redstone")){int output=(int)value("redstoneChannel");if(output>index){settings.putDouble("redstoneChannel",output==index+1?0:output-1);changed=true;}}
-        if(type.equals("sensor")||type.equals("contact_sensor")){int output=(int)value("sensorChannel");if(output>index){settings.putDouble("sensorChannel",output==index+1?0:output-1);changed=true;}}
+        if(type.equals("sensor")||type.equals("contact_sensor")||type.equals(SENSOR_MINE)){int output=(int)value("sensorChannel");if(output>index){settings.putDouble("sensorChannel",output==index+1?0:output-1);changed=true;}}
         if (type.equals("damage_accumulation")) {
             int output=(int)value("accumChannel");
             if(output>index){settings.putDouble("accumChannel",output==index+1?0:output-1);changed=true;}

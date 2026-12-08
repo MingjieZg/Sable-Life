@@ -1,5 +1,5 @@
 {
-  "revision": 278,
+  "revision": 279,
   "entries": [
     {
       "id": "getting_started",
@@ -472,6 +472,22 @@
         ]
       },
       "module": "mortar"
+    },
+    {
+      "id": "sensor_mine",
+      "title": "dashboard.sablelife.type_sensor_mine",
+      "sections": {
+        "usage": [
+          "manual.sablelife.sensor_mine.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.sensor_mine.brief_example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.sensor_mine.brief_troubleshooting"
+        ]
+      },
+      "module": "sensor_mine"
     },
     {
       "id": "surface_field",

@@ -25,6 +25,16 @@ public final class ModuleFields {
     public static final int ARENA_ANNOUNCEMENT_LENGTH = 256;
     public static final int ARENA_BATTLE_MIN_TICKS = 100;
     public static final int ARENA_BATTLE_MAX_TICKS = 72000;
+    public static boolean mineFieldVisible(VirtualModule module, String key) {
+        int spread = (int) module.value("mineSpread");
+        return switch (key) {
+            case "mineDistribution", "mineSpacing" -> spread != 0;
+            case "mineLength" -> spread == 1 || spread == 2;
+            case "mineWidth" -> spread == 2;
+            case "mineRingRadius" -> spread == 3;
+            default -> true;
+        };
+    }
     public static boolean facingOffset(String key){return key.equals("facingOffsetLeft")||key.equals("facingOffsetUp");}
     public static boolean arenaAnnouncement(String key) {
         return key.equals("arenaRespawnAnnouncement") || key.equals("arenaDefeatAnnouncement");
@@ -128,6 +138,10 @@ public final class ModuleFields {
             case "armor" -> List.of(ArmorWeakPoint.SCOPE, ArmorWeakPoint.SHAPE, ArmorWeakPoint.RADIUS, ArmorWeakPoint.OFFSET_U, ArmorWeakPoint.OFFSET_V,
                     "armorProjectileOnly", "armorRules");
             case "melee" -> List.of("damage", "interval", MELEE_DISABLE_SHIELD, MELEE_SHIELD_BREAK_SOUND, "meleeHitLimit", "startDistance", "meleeLength", "meleeWidth", "meleeHeight", "meleeHorizontal", "meleeVertical", "knockback", MELEE_VANILLA_KNOCKBACK, "burn", "effects", "meleeBreakBlocks", "meleeProtected", "meleeDebris", "meleeDrops");
+            case VirtualModule.SENSOR_MINE -> List.of("mineSpread", "mineDistribution", "mineLength", "mineWidth", "mineRingRadius", "mineSpacing",
+                    "startDistance", "mineLifetime", "mineArmDelay", "mineArmSound", "target", "mineDetectRadius", "blastDamage", "blastRadius", "blastBlocks",
+                    "impactArea", "sensorChannel", "sensorPower", "minePulse", "projectile", "displaySize", "displayX", "displayY", "displayZ",
+                    "displayRotX", "displayRotY", "displayRotZ");
             case "surface_field" -> List.of("fieldRelease","target","fieldShape","fieldRadius","fieldLength","fieldWidth","fieldAngle","fieldPlacement","fieldDuration","damage","hitInterval","fieldBurn","burn","particles","density","effects","fieldBlast","fieldBlastDelay","blastDamage","blastBlocks","fieldBlastParticles","blastSound");
             case "flame" -> List.of("direction", "shotHorizontal", "shotVertical", "range", "damage", "flameDirectHit", "interval", "flameSpeed", "particles", "effects", "flameShape", "flameFanAngle", "width", "burn", "fireSound");
             case "arrow" -> List.of("shotAim","target","targetMultiple","targetRange","startDistance", "projectile", "projectileRotationX", "projectileRotationY", "projectileRotationZ", "arrowFaceCamera", "particles", "direction", "shotHorizontal", "shotVertical", "damage", "interval", "speed", "arrows", "projectileSize", "arrowHitbox", "arrowResidue", "endRadius", "explode", "blastDamage", "blastRadius", "blastBlocks", "effects", "fireSound", "arrowLandSound");
@@ -174,7 +188,11 @@ public final class ModuleFields {
         }
         if(ModuleSurfaceField.IMPACT_ATTACKS.contains(type)){
             fields.add(c("impactArea","field_select"));
-            var impactOrder=new java.util.ArrayList<>(order);impactOrder.add("impactArea");order=List.copyOf(impactOrder);
+            if (!order.contains("impactArea")) {
+                var impactOrder = new java.util.ArrayList<>(order);
+                impactOrder.add("impactArea");
+                order = List.copyOf(impactOrder);
+            }
         }
         if (List.of("flame","arrow","gun","laser").contains(type)) fields.addAll(List.of(n("shotHorizontal",-180,180,0),n("shotVertical",-90,90,0)));
         if (ProjectileTracer.supports(type)) {
@@ -265,6 +283,14 @@ public final class ModuleFields {
                 n("messageRadius", 1, 256, 64), c("messageGlobal", "off", "on"));
         case "signal_turn" -> turnFields();
         case "hit_counter" -> List.of(n("hitThreshold",1,10000,5),n("hitSource",0,HeartModules.LIMIT,0),t("hitGap",0,1200,0),n("hitChannel",0,65535,0),n("hitPower",1,15,15),t("hitPulse",1,12000,20),c("redstoneFrequency","frequency"));
+        case VirtualModule.SENSOR_MINE -> List.of(c("mineSpread", "mine_point", "mine_line", "mine_rectangle", "mine_ring"),
+                c("mineDistribution", "mine_uniform", "mine_random"), n("mineLength", 1, 32, 6), n("mineWidth", 1, 32, 4),
+                n("mineRingRadius", 1, 16, 3), n("mineSpacing", 1, 16, 2), n("startDistance", 0, 32, 2),
+                t("mineLifetime", 20, 12000, 600), t("mineArmDelay", 0, 1200, 20), c("mineArmSound", "library"), target(2), n("mineDetectRadius", .25, 16, 1.5),
+                n("blastDamage", 0, 1000, 6), n("blastRadius", .5, 16, 3), c("blastBlocks", "off", "on"),
+                n("sensorChannel", 0, 65535, 0), n("sensorPower", 1, 15, 15), t("minePulse", 1, 1200, 4),
+                c("projectile", "item"), n("displaySize", .05, 4, .35), n("displayX", -4, 4, 0), n("displayY", -4, 4, 0),
+                n("displayZ", -4, 4, 0), n("displayRotX", -180, 180, 0), n("displayRotY", -180, 180, 0), n("displayRotZ", -180, 180, 0));
         case "surface_field" -> List.of(c("fieldRelease","field_impact"),target(2),c("fieldShape","field_circle","field_rectangle"),n("fieldRadius",.25,16,4),n("fieldLength",.25,32,8),n("fieldWidth",.25,32,2),n("fieldAngle",-180,180,0),c("fieldPlacement","field_centered","field_ahead"),t("fieldDuration",1,12000,160),n("damage",0,1000,3),t("hitInterval",1,12000,20),c("fieldBurn","off","on"),n("burn",0,30,3),c("particles","particles"),n("density",0,128,24),
                 c("fieldBlast","off","on"),t("fieldBlastDelay",0,12000,20),n("blastDamage",0,1000,20),c("blastBlocks","off","on"),c("fieldBlastParticles","particles"),c("blastSound","library"));
         case "health_adjustment" -> List.of(n("healthAmount",-1000000,1000000,10),c("healthUnits","health_hp","health_percent"),c("healthMode","health_once","health_periodic"),t("healthInterval",1,12000,20),c("healthLethal","off","on"));

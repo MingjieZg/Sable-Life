@@ -276,8 +276,19 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
 
     private VirtualModule selected() { return modules.stream().filter(m -> m.id().equals(selected)).findFirst().orElse(null); }
     private boolean displayModelOmitted(VirtualModule module) {
-        return module != null && module.type().equals("item_display")
+        return module != null && (module.type().equals("item_display") || module.type().equals(VirtualModule.SENSOR_MINE))
                 && snapshot.getList("Modules", 10).getCompound(modules.indexOf(module)).getBoolean(VirtualModule.DISPLAY_MODEL_OMITTED);
+    }
+    private Component projectileAppearance(VirtualModule module) {
+        if (minecraft.level != null && !module.save().getCompound("ProjectileItem").isEmpty())
+            return module.projectileItem(minecraft.level.registryAccess()).getHoverName();
+        return tr(switch (module.type()) {
+            case "item_display" -> "display_empty";
+            case "arrow" -> "projectile_default_arrow";
+            case "homing" -> "projectile_default_homing";
+            case VirtualModule.SENSOR_MINE -> "mineDefaultItem";
+            default -> "projectile_default";
+        });
     }
     private Component interactionItemLabel(VirtualModule module) {
         if (snapshot.getBoolean("ControlCore") || snapshot.getBoolean("SurvivalCore"))
@@ -762,6 +773,8 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                     && (!snapshot.getBoolean("ControlCore") || !dev.sablelife.heart.RedstoneCorePolicy.disabledField(m, f.key()))).toList();
         if(m!=null)nextFields=nextFields.stream().filter(f->dev.sablelife.module.SurfaceFieldSettings.visible(m,f.key())).toList();
         if(m!=null)nextFields=nextFields.stream().filter(f->ProjectileTracer.visible(m,f.key())).toList();
+        if (m != null && m.type().equals(VirtualModule.SENSOR_MINE))
+            nextFields = nextFields.stream().filter(field -> ModuleFields.mineFieldVisible(m, field.key())).toList();
         if(m!=null&&m.type().equals("contact_sensor"))nextFields=nextFields.stream().filter(f->ContactSensorQuery.visible(m,f.key())).toList();
         if(m!=null&&m.type().equals("blueprint_spawn"))nextFields=nextFields.stream().filter(f->!f.key().equals("spawnEvent")).toList();
         if(m!=null&&m.type().equals("arena")) {
@@ -992,11 +1005,12 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                         boolean forcedVanillaKnockback = vanillaKnockbackLocked(m, field.key());
                         if (forcedVanillaKnockback) choices.get(i).active = false;
                         Component label = field.key().equals("signalRules")?Component.translatable("signal_rules.sablelife.count",m.signalRules().rows().size()):field.key().equals("healthPhaseRules")?Component.translatable("phase_rules.sablelife.count",m.healthPhaseRules().rows().size()):field.key().equals("armorRules")?Component.translatable("armor_rules.sablelife.count",m.armorRules().rows().size()):field.key().equals("gyroCalibrate")?tr(snapshot.getList("Modules",10).getCompound(modules.indexOf(m)).getBoolean("GyroCalibrated")?"gyro_recalibrate":"gyro_record"):field.key().equals("arenaRespawnRecord")?Component.translatable("arena_respawn.sablelife.record"+(snapshot.getList("Modules",10).getCompound(modules.indexOf(m)).getCompound("RespawnRuntime").getBoolean("Recorded")?"ed":"")):field.key().equals("arenaBuffGroups")?Component.translatable("arena_buffs.sablelife.count",m.arenaBuffs().groups().size()):checkbox ? Component.literal(m.value(field.key()) == 1 || forcedVanillaKnockback || field.key().equals("ignoreConditions") && snapshot.getBoolean("ControlCore") ? "✓" : "") : VirtualModule.particleStage(field.key())!=null ? Component.translatable("particles.sablelife.count",m.movementParticles(VirtualModule.particleStage(field.key())).particles().size()) : field.key().equals("particles") ? Component.translatable("particles.sablelife.count", m.particles().size()) : field.key().equals("effects") ? Component.translatable("effects.sablelife.count", m.effects().size())
-                                : field.choices().equals(List.of("item")) ? (minecraft.level==null||m.save().getCompound("ProjectileItem").isEmpty() ? tr(m.type().equals("item_display")?"display_empty":m.type().equals("arrow") ? "projectile_default_arrow" : m.type().equals("homing") ? "projectile_default_homing" : "projectile_default") : m.projectileItem(minecraft.level.registryAccess()).getHoverName())
+                                : field.choices().equals(List.of("item")) ? projectileAppearance(m)
                                 : field.key().equals(ModuleFields.INTERACTION_ITEM) ? interactionItemLabel(m)
                                 : field.choices().equals(List.of("library")) ? Component.translatable("sound_timeline.sablelife.count",m.soundTimeline(field.key()).rows().size())
                                 : tr("choice_" + field.choices().get(Math.clamp((int) m.value(field.key()), 0, field.choices().size() - 1)));
-                        if (omittedDisplay && field.key().equals("displayItem")) label = ProjectileItemMenu.oversizedModelLabel();
+                        if (omittedDisplay && List.of("displayItem", "projectile").contains(field.key()))
+                            label = ProjectileItemMenu.oversizedModelLabel();
                         if(m.type().equals("visual_shockwave")&&(field.key().equals("contactDirection")&&m.value("shockContact")==0||field.key().equals("shockMode")&&m.value("shockContact")==1))choices.get(i).active=false;
                         if(colorField&&m.value(field.key()+"Rgb")==1){var rgb=ModuleColors.vector(m,field.key());label=Component.literal(String.format(Locale.ROOT,"#%02X%02X%02X",Math.round(rgb.x*255),Math.round(rgb.y*255),Math.round(rgb.z*255)));}
                         if(field.key().equals("summonAttack")){var ref=modules.stream().filter(x->x.id().equals(m.summonAttackId())).findFirst().orElse(null);label=ref==null?tr(m.summonAttackId()==null?"field_none":"field_missing"):Component.literal((ref.name().isEmpty()?tr("type_"+ref.type()).getString():ref.name())+" #"+(modules.indexOf(ref)+1));}
@@ -1080,7 +1094,9 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                 : m != null && m.type().equals(VirtualModule.ENTITY_PASS_THROUGH) ? "mark_substructure"
                 : m != null && (m.type().equals("trigger_sound") && m.value("contactMode") == 1 || m.type().equals("visual_shockwave") && m.value("shockContact") == 1 && SurfaceFieldSettings.visible(m, "shockContact")) ? "mark_contact" : "mark"));
         if(m!=null&&m.type().equals("part_break"))mark.setMessage(tr("mark_part_break"));
+        if (m != null && m.type().equals(VirtualModule.SENSOR_MINE)) mark.setMessage(tr("mark_mine_origin"));
         mark.setTooltip(m!=null&&List.of("propulsion","motion_damping").contains(m.type())?net.minecraft.client.gui.components.Tooltip.create(tr(m.type()+"_help")):m!=null&&m.type().equals("entity_hitbox")?net.minecraft.client.gui.components.Tooltip.create(tr("hitbox_help")):m!=null&&m.type().equals("distortion_trail")?net.minecraft.client.gui.components.Tooltip.create(tr(ModuleDistortionTrail.wingtip(m) ? "distortion_trail_wingtip_help" : "distortion_trail_help")):m!=null&&m.type().equals("visual_shockwave")?net.minecraft.client.gui.components.Tooltip.create(tr("shock_help")):m!=null&&m.type().equals("hover_anchor")?net.minecraft.client.gui.components.Tooltip.create(tr("hover_help")):m!=null&&m.type().equals("gyroscope")?net.minecraft.client.gui.components.Tooltip.create(tr("gyro_help")):m!=null&&m.type().equals("sensor")?net.minecraft.client.gui.components.Tooltip.create(tr("sensor_output_help")):m!=null&&m.type().equals("signal_turn")?net.minecraft.client.gui.components.Tooltip.create(tr(m.value("turnMode") == 1 ? "signal_turn_random_help" : "signal_turn_help")):m != null && m.type().equals("auto_facing") ? net.minecraft.client.gui.components.Tooltip.create(tr("auto_facing_help")) : null);
+        if (m != null && m.type().equals(VirtualModule.SENSOR_MINE)) mark.setTooltip(Tooltip.create(tr("mark_mine_origin_help")));
         if (m != null && ArmorWeakPoint.selected(m)) {
             boolean rectangle = ArmorWeakPoint.rectangle(m);
             boolean wholeBlock = ArmorWeakPoint.wholeBlock(m);

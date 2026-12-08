@@ -181,10 +181,12 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
         var seen = new HashSet<UUID>();
         for (int i = 0; i < Math.min(modules.size(), HeartModules.LIMIT); i++) {
             var row = modules.getCompound(i);
-            if (row.getString("Type").equals("dispatch")) continue;
+            String type = row.getString("Type");
+            if (type.equals("dispatch")) continue;
             var id = row.getUUID("Id");
             // HeartModules.load keeps the first row for a duplicate UUID.
-            if (!seen.add(id) || !row.getString("Type").equals("item_display") || row.getInt("Version") > 1) continue;
+            if (!seen.add(id) || row.getInt("Version") > 1
+                    || !(type.equals("item_display") || type.equals(VirtualModule.SENSOR_MINE))) continue;
             var item = row.getCompound("ProjectileItem");
             if (!item.isEmpty()) {
                 items.put(id.toString(), item);

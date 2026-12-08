@@ -2,6 +2,7 @@ package dev.sablelife.client;
 
 import dev.sablelife.module.ArmorWeakPoint;
 import dev.sablelife.module.ModuleFields;
+import dev.sablelife.module.VirtualModule;
 import java.util.Set;
 
 /** Editing increments in display units; never changes saved defaults or validation ranges. */
@@ -52,6 +53,13 @@ public final class NumericWheelSteps {
         if(type.equals("blueprint_spawn")&&Set.of("spawnDelay","spawnCooldown","spawnLimit").contains(key))return 1;
         if(type.equals("surface_field")&&Set.of("fieldRadius","fieldLength","fieldWidth","fieldDuration").contains(key))return 1;
         if(type.equals("surface_field")&&key.equals("fieldBlastDelay"))return .25;
+        if (type.equals(VirtualModule.SENSOR_MINE)) return switch (key) {
+            case "startDistance", "mineLength", "mineWidth", "mineRingRadius", "mineSpacing", "mineLifetime", "blastDamage",
+                    "sensorChannel", "sensorPower" -> 1;
+            case "mineDetectRadius", "blastRadius" -> .25;
+            case "minePulse", "mineArmDelay", "displaySize", "displayX", "displayY", "displayZ" -> .05;
+            default -> scale != 1 ? .1 : 1;
+        };
         if(type.equals("freeze")&&Set.of("freezeHeight","fieldLength","fieldWidth").contains(key))return 1;
         if(scale!=1)return .1;
         if(WHOLE.contains(key)||BLOCKS.contains(key)||key.endsWith("Radius")&&minimum>=1)return 1;

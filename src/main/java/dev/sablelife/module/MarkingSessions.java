@@ -81,7 +81,7 @@ public final class MarkingSessions {
         }
         if(module.type().equals("visual_shockwave"))ModuleShockwave.preview(player,heart,module);
         beginPreview(player, heart, module);
-        if (TargetNavigation.worldPoint(module) || ArmorWeakPoint.selected(module)
+        if (TargetNavigation.worldPoint(module) || ArmorWeakPoint.selected(module) || module.type().equals("sensor_mine")
                 || List.of("visual_shockwave", "part_break", "damage_accumulation").contains(module.type()))
             previewModule(player, heart, module);
         if(module.type().equals("blueprint_spawn"))dev.sablelife.ownership.BlueprintSpawns.preview(player,heart,module,true);
@@ -231,7 +231,7 @@ public final class MarkingSessions {
         var pos = event.getPos();
         if (!player.canInteractWithBlock(pos, 1) || !player.level().mayInteract(player, pos)) return;
         Vec3 eye = SableBodyProbe.toWorld(player.level(), player.getEyePosition());
-        if (session.channelFace == null && ArmorWeakPoint.selected(module)) {
+        if (session.channelFace == null && (ArmorWeakPoint.selected(module) || module.type().equals("sensor_mine"))) {
             var hit = player.level().clip(new ClipContext(eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange() + 1)),
                     ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
             if (hit.getType() == HitResult.Type.BLOCK && !hit.isInside() && hit.getBlockPos().equals(pos))
@@ -518,6 +518,12 @@ public final class MarkingSessions {
     }
 
     private static void previewModule(ServerPlayer player, HeartBlockEntity heart, VirtualModule module) {
+        if (module.type().equals("sensor_mine")) {
+            var marks = module.anchors();
+            if (!module.invalidated() && !module.detached() && !marks.isEmpty() && marks.getFirst().status(heart).equals("valid"))
+                MineSpread.preview(player, heart, module);
+            return;
+        }
         if (ArmorWeakPoint.selected(module)) {
             var anchors = module.anchors();
             if (module.invalidated() || module.detached() || anchors.isEmpty()) return;
