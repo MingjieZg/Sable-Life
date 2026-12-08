@@ -269,6 +269,6 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 
 149. 0.1.469 分支测试版。激光新增默认关闭的「可被盾牌格挡」。迎着光束举起的盾牌会截停该束激光、光效和地形切割，盾牌耐久按原版规则在配置的伤害间隔结算。手册修订 273。 / Laser adds Shield can block, Off by default. A raised shield facing the incoming beam stops that beam, its visuals and its terrain cutting. Shield wear follows vanilla rules at the configured damage interval. Branch test build 0.1.469, manual revision 273.
 
-150. 待发布。方块交互新增「使用物品」开关和单个染料槽。创造生命核心使用不消耗的染料样品，生存生命核心和红石核心使用持久库存。支持 Create: Lightworks 灯具染色，默认沿用空手右键。 / Block Interaction gains a Use item toggle and one dye slot. Creative Heart Cores use a reusable sample, while Survival Heart Cores and Redstone Cores use persistent real stock. Supports recoloring Create: Lightworks lamps and defaults to empty-hand right-click. Unreleased.
+150. 待发布。方块交互新增「使用物品」开关和单槽。支持 Create: Lightworks 灯具和 Create Aeronautics 激光指示器染色、方块标签扩展和按标记面放置。创造生命核心使用可重复使用的样品，生存生命核心和红石核心使用持久库存。默认沿用空手右键。手册修订 275。 / Block Interaction gains a Use item toggle and one slot. Supports dyeing Create: Lightworks lamps and the Create Aeronautics Laser Pointer, adding dye targets through a block tag, and placing blocks using the marked face. Creative Heart Cores use a reusable sample, while Survival Heart Cores and Redstone Cores use persistent stock. Defaults to empty-hand right-click. Unreleased, manual revision 275.
 
 待发布，修正第 111 项的 Let it Walk! 兼容。脱落肢体清理保留关节仍连接的 Walker 腿段，并重新检查等待清理的腿段。 / Unreleased fix to entry 111. Detached Limb Cleanup checks Walker joints before removing queued segments and keeps segments that are still attached.

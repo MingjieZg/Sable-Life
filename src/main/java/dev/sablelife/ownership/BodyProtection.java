@@ -1,7 +1,10 @@
 package dev.sablelife.ownership;
 
 import dev.sablelife.compat.sable.SableBodyProbe;
+import dev.sablelife.module.AnchorTransfers;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.event.level.BlockDropsEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 
@@ -86,11 +89,23 @@ public final class BodyProtection {
         if (suppressDrops(event.getLevel(), event.getPos())) event.setCanceled(true);
     }
     public static void placed(BlockEvent.EntityPlaceEvent event) {
-        if (event.isCanceled() || !(event.getLevel() instanceof ServerLevel level)) return;
+        if (event.isCanceled() || !(event.getLevel() instanceof ServerLevel level)
+                || dev.sablelife.module.BlockInteractionPlacement.defersOwnership(event)) return;
+        recordPlacement(level, event.getPos());
+    }
+
+    public static void recordReplacement(ServerLevel level, BlockPos pos, BlockState old, BlockState state) {
+        if (old.isAir()) return;
+        if (!old.is(state.getBlock())) AnchorTransfers.replaced(level, pos);
+        if (state.isAir()) BodyOwnership.get(level).noteRemoved(pos);
+        else if (!old.is(state.getBlock())) BodyOwnership.get(level).forget(pos);
+    }
+
+    public static void recordPlacement(ServerLevel level, BlockPos pos) {
         var data = BodyOwnership.get(level);
         // A new block must never inherit a destroyed block's stale coordinate record.
-        data.forget(event.getPos());
-        var heart = SableBodyProbe.findActivatedHeart(level, event.getPos());
-        if (heart != null) data.bind(event.getPos(), heart.creatureId());
+        data.forget(pos);
+        var heart = SableBodyProbe.findActivatedHeart(level, pos);
+        if (heart != null) data.bind(pos, heart.creatureId());
     }
 }

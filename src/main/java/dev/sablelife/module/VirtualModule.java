@@ -1,8 +1,11 @@
 package dev.sablelife.module;
 
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.DyeItem;
 import net.minecraft.world.item.ItemStack;
@@ -16,6 +19,7 @@ public final class VirtualModule {
     public static final String ENTITY_PASS_THROUGH = "entity_pass_through";
     public static final String PASS_THROUGH_WHOLE_BODY = "passThroughWholeBody";
     private static final String INTERACTION_DYE_TAG = "InteractionDyeSample";
+    private static final String INTERACTION_BLOCK_TAG = "InteractionBlockSample";
     public static final List<String> TYPES = List.of("move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sensor", "navigation", "arena", "armor", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through");
     /** Stable built-in capability order. The picker groups and sorts types for display. */
     public static final List<String> AVAILABLE_TYPES = List.of(
@@ -208,18 +212,37 @@ public final class VirtualModule {
     }
     public net.minecraft.world.item.ItemStack projectileItem(net.minecraft.core.HolderLookup.Provider registries) { return net.minecraft.world.item.ItemStack.parseOptional(registries, projectileItem); }
     public void projectileItem(net.minecraft.world.item.ItemStack sample, net.minecraft.core.HolderLookup.Provider registries) { projectileItem = sample.isEmpty() ? new CompoundTag() : (CompoundTag) sample.copyWithCount(1).save(registries); }
-    // Only a color identifier is authored here. Consumable dye belongs to the core inventory.
+    // Sample identity is portable. The real inventory and stack components stay on the core.
     private int interactionDyeSample;
+    private ResourceLocation interactionBlockSample;
+
     public ItemStack interactionSample() {
-        if (interactionDyeSample == 0) return ItemStack.EMPTY;
-        return new ItemStack(DyeItem.byColor(DyeColor.byId(interactionDyeSample - 1)));
+        if (interactionBlockSample != null) {
+            var item = BuiltInRegistries.ITEM.getOptional(interactionBlockSample).orElse(null);
+            if (!(item instanceof BlockItem)) return ItemStack.EMPTY;
+            var stack = new ItemStack(item);
+            return InteractionStock.supportedItem(stack) ? stack : ItemStack.EMPTY;
+        }
+        return interactionDyeSample == 0 ? ItemStack.EMPTY
+                : new ItemStack(DyeItem.byColor(DyeColor.byId(interactionDyeSample - 1)));
+    }
+
+    public boolean interactionSampleUnavailable() {
+        return interactionBlockSample != null && interactionSample().isEmpty();
     }
 
     public boolean interactionSample(ItemStack sample) {
         if (!type.equals("block_interaction") || !known()) return false;
-        if (sample.isEmpty()) interactionDyeSample = 0;
-        else if (sample.getItem() instanceof DyeItem dye) interactionDyeSample = dye.getDyeColor().getId() + 1;
-        else return false;
+        if (!sample.isEmpty() && !InteractionStock.supportedItem(sample)) return false;
+        if (sample.getItem() instanceof BlockItem block) {
+            var key = BuiltInRegistries.ITEM.getKey(block);
+            if (key == null || BuiltInRegistries.ITEM.get(key) != block) return false;
+            interactionBlockSample = key;
+            interactionDyeSample = 0;
+        } else {
+            interactionBlockSample = null;
+            interactionDyeSample = sample.getItem() instanceof DyeItem dye ? dye.getDyeColor().getId() + 1 : 0;
+        }
         return true;
     }
 
@@ -589,7 +612,8 @@ public final class VirtualModule {
         if(type.equals("flame"))tag.putInt("FlameParticleSelectionVersion",1);
         tag.put("ParticleProperties", ModuleParticles.saveEntries(particleEntries())); tag.put("Particles", ModuleParticles.save(particles)); tag.put("Effects", ModuleEffects.save(effects));
         if (includeItem) tag.put("ProjectileItem", projectileItem.copy());
-        if (interactionDyeSample != 0) tag.putInt(INTERACTION_DYE_TAG, interactionDyeSample);
+        if (interactionBlockSample != null) tag.putString(INTERACTION_BLOCK_TAG, interactionBlockSample.toString());
+        else if (interactionDyeSample != 0) tag.putInt(INTERACTION_DYE_TAG, interactionDyeSample);
         tag.put("Settings", settings.copy()); tag.put("LootSamples", lootSamples.copy());
         var steps = new ListTag();
         for (var step : sequence) { var row = new CompoundTag(); row.putBoolean("Wait", step.waiting()); row.putInt("Channel", step.channel()); row.putInt("Power", step.power()); row.putInt("Ticks", step.ticks()); steps.add(row); }
@@ -705,9 +729,13 @@ public final class VirtualModule {
             }
         }
         module.projectileItem = tag.getCompound("ProjectileItem").copy();
-        if (module.type.equals("block_interaction") && tag.contains(INTERACTION_DYE_TAG, Tag.TAG_INT)) {
-            int color = tag.getInt(INTERACTION_DYE_TAG);
-            if (color > 0 && color <= DyeColor.values().length) module.interactionDyeSample = color;
+        if (module.type.equals("block_interaction")) {
+            if (tag.contains(INTERACTION_BLOCK_TAG, Tag.TAG_STRING))
+                module.interactionBlockSample = ResourceLocation.tryParse(tag.getString(INTERACTION_BLOCK_TAG));
+            if (module.interactionBlockSample == null && tag.contains(INTERACTION_DYE_TAG, Tag.TAG_INT)) {
+                int color = tag.getInt(INTERACTION_DYE_TAG);
+                if (color > 0 && color <= DyeColor.values().length) module.interactionDyeSample = color;
+            }
         }
         module.redBlue=tag.getCompound("RedBlue").copy();
         module.soundTimelines=tag.getCompound("SoundTimelines").copy();

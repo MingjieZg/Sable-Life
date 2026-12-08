@@ -107,6 +107,11 @@ public final class BlockInteractionStockGameTests {
         var pasted = copy.modules().all().getFirst();
         h.assertTrue(pasted.value(USE_ITEM) == 1 && pasted.interactionSample().is(Items.RED_DYE)
                         && copy.interactionStock().get(pasted.id()).isEmpty(), "Creative configuration copy lost its sample or minted real stock");
+        author.setPos(source.getBlockPos().getCenter());
+        menu.setCarried(new ItemStack(Items.GLASS, 5));
+        menu.clicked(0, 0, ClickType.PICKUP, author);
+        h.assertTrue(menu.getCarried().getCount() == 5 && module.interactionSample().is(Items.GLASS)
+                        && module.interactionSample().getCount() == 1, "Selecting a creative block sample spent items or did not replace the dye sample");
         h.succeed();
     }
 
@@ -156,10 +161,10 @@ public final class BlockInteractionStockGameTests {
             var menu = new BlockInteractionItemMenu(1, editor.getInventory(), core, module);
             h.assertTrue(menu.stockSlot() && menu.editable() && menu.stillValid(editor), "Legitimate editor could not use the real dye slot");
 
-            menu.setCarried(new ItemStack(Items.STONE, 3));
+            menu.setCarried(new ItemStack(Items.IRON_SWORD));
             menu.clicked(0, 0, ClickType.PICKUP, editor);
-            h.assertTrue(core.interactionStock().get(module.id()).isEmpty() && menu.getCarried().getCount() == 3,
-                    "Real stock slot accepted or destroyed an unsupported non-dye item");
+            h.assertTrue(core.interactionStock().get(module.id()).isEmpty() && menu.getCarried().is(Items.IRON_SWORD),
+                    "Real stock slot accepted or destroyed an unsupported weapon");
             menu.setCarried(new ItemStack(Items.RED_DYE, 7));
             menu.clicked(0, 0, ClickType.PICKUP, editor);
             h.assertTrue(menu.getCarried().isEmpty() && core.interactionStock().get(module.id()).getCount() == 7,
@@ -181,13 +186,14 @@ public final class BlockInteractionStockGameTests {
             h.assertTrue(menu.getCarried().is(Items.RED_DYE) && menu.getCarried().getCount() == 7
                             && core.interactionStock().get(module.id()).isEmpty(), "Picking up real stock duplicated or destroyed dye");
             menu.setCarried(ItemStack.EMPTY);
-            editor.getInventory().setItem(0, new ItemStack(Items.BLUE_DYE, 5));
+            editor.getInventory().setItem(0, new ItemStack(Items.GLASS, 5));
             h.assertTrue(!menu.quickMoveStack(editor, 28).isEmpty() && editor.getInventory().getItem(0).isEmpty()
+                            && core.interactionStock().get(module.id()).is(Items.GLASS)
                             && core.interactionStock().get(module.id()).getCount() == 5,
-                    "Shift-click did not move exactly the selected hotbar dye into the real slot");
+                    "Shift-click did not move exactly the selected hotbar blocks into the real slot");
             h.assertTrue(!menu.quickMoveStack(editor, 0).isEmpty() && core.interactionStock().get(module.id()).isEmpty()
-                            && editor.getInventory().countItem(Items.BLUE_DYE) == 5,
-                    "Shift-click out did not return precisely the stocked dye");
+                            && editor.getInventory().countItem(Items.GLASS) == 5,
+                    "Shift-click out did not return precisely the stocked blocks");
             core.interactionStock().set(module.id(), new ItemStack(Items.GREEN_DYE, 3));
             h.assertTrue(core.modules().remove(module.id(), editor) && editor.getInventory().countItem(Items.GREEN_DYE) == 3
                             && core.interactionStock().get(module.id()).isEmpty(), "Module removal did not refund its actual dye exactly once");

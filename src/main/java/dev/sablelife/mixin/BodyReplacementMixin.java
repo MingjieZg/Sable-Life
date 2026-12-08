@@ -1,6 +1,8 @@
 package dev.sablelife.mixin;
 
+import dev.sablelife.module.BlockInteractionPlacement;
 import dev.sablelife.ownership.BodyOwnership;
+import dev.sablelife.ownership.BodyProtection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -21,8 +23,11 @@ public abstract class BodyReplacementMixin {
             // Plot coordinates are reused. Protection belongs to an existing block, never to air
             // left behind by an external deletion. Clear stale ownership before the write gate.
             // Assembly clears the destination and installs the incoming ownership before copying blocks.
-            if (previous.isAir() && !state.isAir() && BodyOwnership.MOVING.get() == 0) BodyOwnership.get(level).forget(pos);
-            else if (!previous.is(state.getBlock()) && dev.sablelife.ownership.BodyProtection.locked(level, pos))
+            if (previous.isAir() && !state.isAir() && BodyOwnership.MOVING.get() == 0) {
+                var original = BlockInteractionPlacement.originalSnapshot(level, pos);
+                if (original == null || original.getState().isAir()) BodyOwnership.get(level).forget(pos);
+            }
+            else if (!previous.is(state.getBlock()) && BodyProtection.locked(level, pos))
                 cir.setReturnValue(null);
         }
     }
@@ -32,9 +37,11 @@ public abstract class BodyReplacementMixin {
         if (old != null && BodyOwnership.MOVING.get() == 0
                 && ((LevelChunk) (Object) this).getLevel() instanceof ServerLevel level) {
             if (!old.is(state.getBlock())) dev.sablelife.compat.sable.SableBodyProbe.invalidate(level);
-            if (!old.isAir() && !old.is(state.getBlock())) dev.sablelife.module.AnchorTransfers.replaced(level, pos);
-            if (state.isAir() && !old.isAir()) BodyOwnership.get(level).noteRemoved(pos);
-            else if (!state.isAir() && !old.is(state.getBlock())) BodyOwnership.get(level).forget(pos);
+            if (BlockInteractionPlacement.originalSnapshot(level, pos) == null) {
+                // Keep the prior handling of stale ownership when a non-air block replaces air.
+                if (old.isAir() && !state.isAir()) BodyOwnership.get(level).forget(pos);
+                else BodyProtection.recordReplacement(level, pos, old, state);
+            }
         }
     }
 }

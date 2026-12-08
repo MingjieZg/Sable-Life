@@ -2,12 +2,12 @@ package dev.sablelife.mixin;
 
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.heart.HeartState;
+import dev.sablelife.module.BlockInteractionPlacement;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -23,13 +23,14 @@ public abstract class LivingBlockPlaceMixin {
         BlockPos hit = hitResult.getBlockPos();
         var hearts = SableBodyProbe.findConnectedHearts(level, hit);
         if (hearts.size() != 1 || hearts.getFirst().health().state() == HeartState.DORMANT) return;
-        if (context.getPlayer() == null || !context.getPlayer().isCreative() || !context.getPlayer().hasInfiniteMaterials()) {
+        var player = context.getPlayer();
+        BlockPos candidate = hit.relative(hitResult.getDirection());
+        boolean author = player != null && player.isCreative() && player.hasInfiniteMaterials();
+        if (!author && !BlockInteractionPlacement.isBodyPlacement(player, level, hit, candidate)) {
             cir.setReturnValue(false);
             return;
         }
         if (hearts.getFirst().health().state() != HeartState.ALIVE) return;
-
-        BlockPos candidate = hit.relative(hitResult.getDirection());
         BlockState candidateState = level.getBlockState(candidate);
         if (candidateState.canBeReplaced(context)) {
             cir.setReturnValue(true);

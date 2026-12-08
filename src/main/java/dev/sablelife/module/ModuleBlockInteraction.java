@@ -3,6 +3,7 @@ package dev.sablelife.module;
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import dev.ryanhcode.sable.Sable;
+import dev.sablelife.SableLife;
 import dev.sablelife.compat.lightworks.LightworksDyeTargets;
 import dev.sablelife.diagnostics.CoreProfiler;
 import dev.sablelife.diagnostics.CoreProfiler.Work;
@@ -10,8 +11,11 @@ import dev.sablelife.heart.HeartBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.DyeItem;
 import net.minecraft.world.item.ItemStack;
@@ -22,6 +26,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
@@ -38,7 +43,10 @@ final class ModuleBlockInteraction {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static boolean heldUseFailureLogged;
     private static final Predicate<BlockState> VANILLA_TARGET = ModuleBlockInteraction::supported;
-    private static final Predicate<BlockState> DYE_TARGET = LightworksDyeTargets::supports;
+    private static final TagKey<Block> DYE_TARGETS = TagKey.create(Registries.BLOCK,
+            ResourceLocation.fromNamespaceAndPath(SableLife.MOD_ID, "block_interaction_dye_targets"));
+    private static final Predicate<BlockState> DYE_TARGET =
+            state -> state.is(DYE_TARGETS) || LightworksDyeTargets.supports(state);
     private static final GameProfile ACTOR=new GameProfile(UUID.fromString("16543ce7-37b3-4ccd-bbe8-786035308725"),"[SableLife]");
     // One maximum-size request always fits. Palette pruning can make a scan cheaper,
     // but it must never allow a core to reserve more scan volume than this in one tick.
@@ -67,7 +75,8 @@ final class ModuleBlockInteraction {
             this.heldItem = heldItem.copyWithCount(1);
             oneShot = module.value("interactionMode") == 0 || ModuleHurt.once(module);
             moveSet = module.value("trigger") == 4;
-            volume = (int) module.value("interactionSizeX") * (int) module.value("interactionSizeY")
+            volume = InteractionStock.supportedBlockItem(heldItem) ? 1
+                    : (int) module.value("interactionSizeX") * (int) module.value("interactionSizeY")
                     * (int) module.value("interactionSizeZ");
             for (int i = 0; i < settings.length; i++) settings[i] = module.value(REQUEST_FIELDS.get(i));
         }
@@ -78,7 +87,8 @@ final class ModuleBlockInteraction {
             if (!powered && (!oneShot || moveSet || !HeartModules.status(module, core).equals("valid"))) return false;
             for (int i = 0; i < settings.length; i++) if (settings[i] != module.value(REQUEST_FIELDS.get(i))) return false;
             // Depletion alone does not make a surviving stack a different authored item.
-            return heldItem.isEmpty() || isDye(held) && ItemStack.isSameItemSameComponents(heldItem, held);
+            return heldItem.isEmpty() || InteractionStock.supportedItem(held)
+                    && ItemStack.isSameItemSameComponents(heldItem, held);
         }
     }
 
@@ -128,7 +138,7 @@ final class ModuleBlockInteraction {
             if (previous != null && previous.move() == move
                     && (module.value("interactionMode") == 0 || now < previous.next())) continue;
             var held = heldItem(core, module);
-            if (targetFilter(module, held) == null) continue;
+            if (!InteractionStock.supportedBlockItem(held) && targetFilter(module, held) == null) continue;
             if (!core.modules().hurtTriggers.start(module)) continue;
 
             request = new Request(module, move, held);
@@ -202,10 +212,15 @@ final class ModuleBlockInteraction {
 
     static void preview(ServerPlayer player,HeartBlockEntity core,VirtualModule module){
         var area=area(core,module);
-        var filter = targetFilter(module, heldItem(core, module));
-        var selected = filter == null ? null : target(player.serverLevel(), area, filter);
-        var min=Vec3.atLowerCornerOf(area.min()).subtract(.002,.002,.002);
-        var max=Vec3.atLowerCornerOf(area.max()).add(1.002,1.002,1.002);
+        var held = heldItem(core, module);
+        boolean placementMode = InteractionStock.supportedBlockItem(held);
+        var marked = placementMode ? BlockPos.containing(area.point()) : null;
+        var placement = placementMode ? BlockInteractionPlacement.target(player.serverLevel(), area) : null;
+        var filter = placementMode ? null : targetFilter(module, held);
+        var selected = placement != null ? placement.destination()
+                : filter == null ? null : target(player.serverLevel(), area, filter);
+        var min=Vec3.atLowerCornerOf(marked == null ? area.min() : marked).subtract(.002,.002,.002);
+        var max=Vec3.atLowerCornerOf(marked == null ? area.max() : marked).add(1.002,1.002,1.002);
         MarkOutline.send(player,MarkOutline.Kind.VOLUME,MarkOutline.MARK_COLOR,
                 MarkOutline.box(min,max,area::world));
         if(selected!=null){
@@ -230,7 +245,10 @@ final class ModuleBlockInteraction {
 
     private static Predicate<BlockState> targetFilter(VirtualModule module, ItemStack held) {
         if (!usesHeldItem(module)) return VANILLA_TARGET;
-        return isDye(held) && LightworksDyeTargets.available() ? DYE_TARGET : null;
+        if (!isDye(held)) return null;
+        boolean hasDyeTargets = LightworksDyeTargets.available()
+                || BuiltInRegistries.BLOCK.getTag(DYE_TARGETS).filter(tag -> tag.size() > 0).isPresent();
+        return hasDyeTargets ? DYE_TARGET : null;
     }
 
     private static boolean supported(BlockState state) {
@@ -321,26 +339,35 @@ final class ModuleBlockInteraction {
     }
 
     private static void interact(ServerLevel level, HeartBlockEntity core, VirtualModule module, ItemStack held) {
-        var filter = targetFilter(module, held);
-        if (filter == null) return;
-        var area=area(core,module);
-        long scan = CoreProfiler.begin(level.getServer());
+        var area = area(core, module);
+        boolean placementMode = InteractionStock.supportedBlockItem(held);
+        BlockInteractionPlacement.Target placement = null;
         BlockPos pos;
-        try {
-            pos = target(level, area, filter);
-        } finally {
-            if (scan != 0) CoreProfiler.endWork(core, Work.BLOCK_SCAN, scan, 1);
+        if (placementMode) {
+            placement = BlockInteractionPlacement.target(level, area);
+            if (placement == null) return;
+            pos = placement.clicked();
+        } else {
+            var filter = targetFilter(module, held);
+            if (filter == null) return;
+            long scan = CoreProfiler.begin(level.getServer());
+            try {
+                pos = target(level, area, filter);
+            } finally {
+                if (scan != 0) CoreProfiler.endWork(core, Work.BLOCK_SCAN, scan, 1);
+            }
+            if (pos == null) return;
         }
-        if(pos==null)return;
         var actor=FakePlayerFactory.get(level,ACTOR);
-        if(!level.mayInteract(actor,pos))return;
+        if (placement != null ? !BlockInteractionPlacement.permits(placement, actor) : !level.mayInteract(actor, pos)) return;
         var face=area.face();
         actor.setPos(area.world(area.point()));
         actor.setYRot(face.getAxis().isHorizontal()?face.getOpposite().toYRot():0);
         var hit=pos.getCenter().add(Vec3.atLowerCornerOf(face.getNormal()).scale(.5));
         var result=new BlockHitResult(hit,face,pos,false);
         if (usesHeldItem(module)) {
-            Runnable use = () -> useHeld(level, core, module, held, actor, result);
+            var plannedPlacement = placement;
+            Runnable use = () -> useHeld(level, core, module, held, actor, result, plannedPlacement);
             if (area.body() != null) dev.sablelife.ownership.BodyInteraction.useOwnModule(core, actor, pos, use);
             else use.run();
             return;
@@ -367,7 +394,7 @@ final class ModuleBlockInteraction {
     }
 
     private static void useHeld(ServerLevel level, HeartBlockEntity core, VirtualModule module, ItemStack expected,
-                                FakePlayer actor, BlockHitResult hit) {
+                                FakePlayer actor, BlockHitResult hit, @Nullable BlockInteractionPlacement.Target placement) {
         var stock = core.interactionStock();
         boolean consumesStock = InteractionStock.usesInventory(core);
         var reservation = consumesStock ? stock.reserveOne(module.id(), expected) : null;
@@ -379,11 +406,12 @@ final class ModuleBlockInteraction {
         try {
             actor.setItemInHand(InteractionHand.MAIN_HAND, input);
             equipped = true;
-            actor.gameMode.useItemOn(actor, level, input, InteractionHand.MAIN_HAND, hit);
+            if (placement == null) actor.gameMode.useItemOn(actor, level, input, InteractionHand.MAIN_HAND, hit);
+            else BlockInteractionPlacement.use(placement, actor, input, hit);
         } catch (LinkageError | RuntimeException incompatible) {
             if (!heldUseFailureLogged) {
                 heldUseFailureLogged = true;
-                LOGGER.warn("An optional dye block interaction failed", incompatible);
+                LOGGER.warn("A held block interaction failed", incompatible);
             }
         } finally {
             var remaining = actor.getMainHandItem();

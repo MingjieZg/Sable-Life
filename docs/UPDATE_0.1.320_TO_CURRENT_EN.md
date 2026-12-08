@@ -15,9 +15,9 @@
 
 ### Block Interaction held item
 
-- Enable Use item to equip one dye slot for recoloring supported Create: Lightworks lamps. This defaults to Off. Empty-hand right-click works with vanilla wooden doors, trapdoors, fence gates, buttons, and levers.
-- Creative Heart Cores use the selected dye sample without spending items. Survival Heart Cores and Redstone Cores use stock from the module's own slot, following the lamp's dye consumption rules. Switching Use item off keeps the slot contents. Existing configurations open in empty-hand mode.
-- Blueprints and copied configurations can carry a Creative Heart Core's sample color. Real dye stock saves with the original core in the world. Entry 150.
+- Enable Use item to equip a single slot for dye or block items. Dyes recolor supported Create: Lightworks lamps and the Laser Pointer bundled with Create Aeronautics. Block items place once per trigger using the marked face. Use item defaults to Off for empty-hand right-clicks on vanilla wooden doors, trapdoors, fence gates, buttons, and levers.
+- Creative Heart Cores use a reusable sample. Survival Heart Cores and Redstone Cores use their module's stock, spending one item per successful placement. Dye consumption follows the lamp's rules. Switching Use item off keeps the slot contents.
+- Datapacks can add blocks with native dye right-click interactions to the `sablelife:block_interaction_dye_targets` block tag. Blueprints and copied configurations can carry a Creative Heart Core's sample. Real stock saves with the original core. Entry 150, manual revision 275.
 
 ### Redstone Core target whitelist and factions
 

@@ -280,10 +280,11 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                 && snapshot.getList("Modules", 10).getCompound(modules.indexOf(module)).getBoolean(VirtualModule.DISPLAY_MODEL_OMITTED);
     }
     private Component interactionItemLabel(VirtualModule module) {
-        var sample = module.interactionSample();
-        if (snapshot.getBoolean("ControlCore") || snapshot.getBoolean("SurvivalCore") || sample.isEmpty())
+        if (snapshot.getBoolean("ControlCore") || snapshot.getBoolean("SurvivalCore"))
             return tr("choice_interaction_item_slot");
-        return sample.getHoverName();
+        var sample = module.interactionSample();
+        if (!sample.isEmpty()) return sample.getHoverName();
+        return tr(module.interactionSampleUnavailable() ? "choice_interaction_item_unavailable" : "choice_interaction_item_slot");
     }
     private int frequencySlotsX() { return inputX-2*(Math.min(16,rowPitch-2)+5)-8; }
     private int frequencyButtonX() { return inputX; }

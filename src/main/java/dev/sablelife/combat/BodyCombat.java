@@ -5,6 +5,7 @@ import dev.sablelife.compat.letitwalk.WalkerLegDamage;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.heart.HeartHealth;
 import dev.sablelife.heart.HeartState;
+import dev.sablelife.module.BlockInteractionPlacement;
 import dev.sablelife.ownership.BodyOwnership;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
@@ -112,11 +113,14 @@ public final class BodyCombat {
                 && !player.isSprinting();
     }
 
-    /** Sable's placement bypass is author-only; survival players cannot grow a living body. */
+    /** Only author tools and the exact scoped module action can grow a living body. */
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         if (event.isCanceled() || event.getEntity().isSpectator()
                 || event.getEntity().isCreative() && event.getEntity().hasInfiniteMaterials()
                 || !(event.getItemStack().getItem() instanceof BlockItem)) return;
+        var face = event.getFace();
+        if (face != null && BlockInteractionPlacement.isBodyPlacement(event.getEntity(), event.getLevel(),
+                event.getPos(), event.getPos().relative(face))) return;
         var hearts = SableBodyProbe.findConnectedHearts(event.getLevel(), event.getPos());
         if (BodyOwnership.protects(event.getLevel(), event.getPos())
                 || hearts.size() == 1 && hearts.getFirst().health().state() != HeartState.DORMANT) {
