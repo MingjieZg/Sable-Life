@@ -10,6 +10,8 @@ public final class ModuleFields {
     public static final String REDSTONE_RAMP_RELEASE_TIME = "redstoneRampReleaseTime";
     public static final String ARENA_SHAPE = "arenaShape";
     public static final String LASER_BLOCKABLE = "laserBlockable";
+    public static final String INTERACTION_USE_ITEM = "interactionUseItem";
+    public static final String INTERACTION_ITEM = "interactionItem";
     public static final String SENSOR_OUTPUT_MODE = "sensorOutputMode";
     public static final String SENSOR_DISTANCE_MIN = "sensorDistanceMin";
     public static final String SENSOR_DISTANCE_MAX = "sensorDistanceMax";
@@ -237,7 +239,8 @@ public final class ModuleFields {
                 n("trailThreshold",0,100,.5),t("trailLife",1,60,10),
                 n("trailDistortion",0,1,.35),n("trailOpacity",0,1,.65),n("trailSpacing",.1,4,.35),n("trailRange",1,256,64));
         case "summoned_weapon" -> List.of(t("summonWindup",0,12000,0),c("projectile","item"),c("summonAttack","summon_select"),n("displaySize",.05,32,1),n("summonCount",1,32,1),c("summonFormation","homing_arc","homing_line","homing_star","homing_star_vertical","homing_circle","homing_circle_vertical","homing_backslash","homing_slash"),n("summonRadius",0,32,3),n("summonSpacing",0,32,2),n("summonFan",0,180,120),n("summonFormationRoll",-180,180,0),n("summonFormationYaw",-180,180,0),t("summonDeployGap",0,200,0),direction(),n("startDistance",0,64,2),n("displayX",-64,64,0),n("displayY",-64,64,0),n("displayZ",-64,64,0),c("summonPosition","summon_follow","summon_world"),c("summonAim","summon_fixed","summon_target"),target(2),n("targetRange",1,256,64),n("summonTurnSpeed",1,180,15),n("summonYaw",-180,180,0),n("summonPitch",-90,90,0),n("displayRotX",-180,180,0),n("displayRotY",-180,180,0),n("displayRotZ",-180,180,0),n("summonMuzzleX",-32,32,0),n("summonMuzzleY",-32,32,0),n("summonMuzzleZ",-32,32,0),t("summonDuration",1,12000,100),c("summonSpawnParticles","particles"),c("summonSpawnSound","library"),c("summonEndParticles","particles"),c("summonEndSound","library"));
-        case "block_interaction" -> List.of(c("interactionSpace","interaction_world","interaction_structure"),c("interactionMode","interaction_once","interaction_repeat"),t("interactionInterval",1,1200,20),
+        case "block_interaction" -> List.of(c("interactionSpace","interaction_world","interaction_structure"),c("interactionMode","interaction_once","interaction_repeat"),
+                c(INTERACTION_USE_ITEM,"off","on"),c(INTERACTION_ITEM,"interaction_item_slot"),t("interactionInterval",1,1200,20),
                 n("interactionSize",1,30,1),n("interactionSizeX",1,30,1),n("interactionSizeY",1,30,1),n("interactionSizeZ",1,30,1),
                 n("startDistance",0,128,0),n("interactionOffsetX",-128,128,0),n("interactionOffsetY",-128,128,0),n("interactionOffsetZ",-128,128,0));
         case "health_bar" -> List.of(new Field("healthBarVisibility",0,1,1,1,List.of("health_bar_always","health_bar_on_damage")),t("healthBarHideDelay",2,12000,100),n("healthBarViewDistance",1,256,64),new Field("healthBarStyle",0,1,1,1,List.of("health_bar_rectangle","health_bar_capsule")),n("healthBarWidth",.25,16,1.6),n("healthBarHeight",.05,2,.1),n("startDistance",0,128,.75),new Field("healthBarName",0,1,1,1,List.of("off","on")),n("healthBarNameSize",.05,2,.2),n("healthBarNameGap",0,4,.08));

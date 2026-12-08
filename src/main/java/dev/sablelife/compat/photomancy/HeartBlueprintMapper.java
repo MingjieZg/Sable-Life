@@ -249,6 +249,7 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
         boolean survival=tag.contains("SurvivalTokens",4);
         if(survival)tag.putLong("SurvivalTokens",0);
         dev.sablelife.heart.SurvivalFuel.clearBlueprintContents(tag);
+        tag.remove(dev.sablelife.module.InteractionStock.TAG);
         tag.putString("LifeState", "DORMANT"); tag.putFloat("Health", survival?0:tag.getFloat("MaxHealth"));
         tag.putInt("RemainingDeathTicks", 0);
         tag.getCompound("Wireless").putLong("Elapsed", 0);

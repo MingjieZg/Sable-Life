@@ -2,6 +2,7 @@ package dev.sablelife.heart;
 
 import com.mojang.logging.LogUtils;
 import dev.sablelife.SableLife;
+import dev.sablelife.module.InteractionStock;
 import dev.sablelife.combat.RecentIncomingDamage;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.ownership.BodyOwnership;
@@ -158,6 +159,8 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     private ServerBossEvent bossBar;
     private final HeartWireless wireless = new HeartWireless(this);
     private final dev.sablelife.module.HeartModules modules = new dev.sablelife.module.HeartModules(this);
+    private final InteractionStock interactionStock = new InteractionStock(this);
+    public InteractionStock interactionStock() { return interactionStock; }
     public dev.sablelife.module.HeartModules modules() { return modules; }
 
     private static final int BLUEPRINT_CONNECTION_SETTLE_TICKS = 5;
@@ -572,7 +575,9 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         // The configuration copier has no mapping between the source and destination structures.
         for (var channel : wirelessData.getList("Channels",10))
             ((CompoundTag)channel).remove(WirelessChannel.OUTPUT_FACES_TAG);
-        wireless.load(wirelessData, level.registryAccess()); modules.load(moduleData); if(isSurvivalCore())SurvivalLifeCorePolicy.sanitize(this); if(isControlCore()){RedstoneCorePolicy.sanitize(this);health=new HeartHealth(DEFAULT_MAX_HEALTH,DEFAULT_DEATH_DELAY);boundBody=null;ownershipCaptured=false;}wireless.finishMigration(); changed(); return true;
+        wireless.load(wirelessData, level.registryAccess());
+        interactionStock.refundConfiguration(player);
+        modules.load(moduleData); if(isSurvivalCore())SurvivalLifeCorePolicy.sanitize(this); if(isControlCore()){RedstoneCorePolicy.sanitize(this);health=new HeartHealth(DEFAULT_MAX_HEALTH,DEFAULT_DEATH_DELAY);boundBody=null;ownershipCaptured=false;}wireless.finishMigration(); changed(); return true;
     }
     public boolean canToggleBreaking(Player player) {
         return (player.isCreative() || !isControlCore() && canAccessEditor(player)) && player.level() == level && loadedAtPosition()
@@ -1301,6 +1306,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         tag.put("DeathTemplates", savedTemplates);
         tag.put("Wireless", wireless.save(registries));
         tag.put("VirtualModules", modules.save());
+        interactionStock.save(tag, registries);
     }
 
     @Override
@@ -1344,6 +1350,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         loadRegen(tag); loadDefense(tag);
         wireless.load(tag.getCompound("Wireless"), registries);
         modules.load(tag.getCompound("VirtualModules"));
+        interactionStock.load(tag, registries);
         if(isSurvivalCore())SurvivalLifeCorePolicy.sanitize(this);
         if(isControlCore()){health=new HeartHealth(DEFAULT_MAX_HEALTH,DEFAULT_DEATH_DELAY);ownershipCaptured=false;RedstoneCorePolicy.sanitize(this);}
         wireless.finishMigration();

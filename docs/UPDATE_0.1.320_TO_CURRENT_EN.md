@@ -13,6 +13,12 @@
 
 ## Unreleased
 
+### Block Interaction held item
+
+- Enable Use item to equip one dye slot for recoloring supported Create: Lightworks lamps. This defaults to Off. Empty-hand right-click works with vanilla wooden doors, trapdoors, fence gates, buttons, and levers.
+- Creative Heart Cores use the selected dye sample without spending items. Survival Heart Cores and Redstone Cores use stock from the module's own slot, following the lamp's dye consumption rules. Switching Use item off keeps the slot contents. Existing configurations open in empty-hand mode.
+- Blueprints and copied configurations can carry a Creative Heart Core's sample color. Real dye stock saves with the original core in the world. Entry 150.
+
 ### Redstone Core target whitelist and factions
 
 - Open Target Whitelist & Factions from Core settings. The Players and Mobs tabs let you exclude automatic targets for this core. Faction filtering covers Sable Life structures in the same faction or in a directly allied faction. Use Players to exclude individual players.

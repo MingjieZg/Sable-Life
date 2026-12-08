@@ -133,7 +133,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             var target=heart.modules().find(id);if(target!=null&&!ModuleAvailability.enabled(heart,target))return false;if(target!=null&&target.type().equals("blueprint_spawn")&&!player.canUseGameMasterBlocks())return false;
         }
         if(heart.isControlCore()&&!operation.equals("settings")){
-            if(!java.util.Set.of("add","add_preset","select","wireless","sequence","frequency","preview","mark","face_remove","edit","remove","reorder","copy","signal_rules","move_set","effects","projectile","sound_editor").contains(operation))return false;
+            if(!java.util.Set.of("add","add_preset","select","wireless","sequence","frequency","preview","mark","face_remove","edit","remove","reorder","copy","signal_rules","move_set","effects","projectile","sound_editor",BlockInteractionItemMenu.OPEN).contains(operation))return false;
             if((operation.equals("add")||operation.equals("add_preset"))&&!dev.sablelife.heart.RedstoneCorePolicy.supports(key))return false;
             var existing=heart.modules().find(id);if(!java.util.Set.of("add","add_preset","wireless","select","remove","reorder").contains(operation)&&(existing==null||!dev.sablelife.heart.RedstoneCorePolicy.supports(existing.type())))return false;
             if(operation.equals("edit")&&(key.startsWith("hurt")||existing!=null&&dev.sablelife.heart.RedstoneCorePolicy.disabledField(existing,key)||key.equals("trigger")&&(value<0||value>dev.sablelife.heart.RedstoneCorePolicy.maxTrigger(existing.type()))))return false;
@@ -145,6 +145,10 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             }
         }
         if(operation.equals("release"))return dev.sablelife.heart.CoreRelease.release(heart,player);
+        if (operation.equals(BlockInteractionItemMenu.OPEN)) {
+            return revision == heart.modules().revision() && key.isEmpty() && value == 0 && text.isEmpty()
+                    && BlockInteractionItemMenu.open(player, heart, heart.modules().find(id));
+        }
         DashboardSelection.set(heart, player.getUUID(), id);
         if (operation.equals("select")) { refresh(); broadcastChanges(); return heart.modules().find(id) != null; }
         if (operation.equals("settings")) { heart.openSettings(player); return true; }
@@ -303,7 +307,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             }
             case "gyro_calibrate" -> { result=ModuleGyroscope.calibrate(heart,module); if(result)heart.modules().changed(); }
             case "reorder" -> result=Double.isFinite(value)&&(value==-1||value==1)&&heart.modules().reorder(id,(int)value);
-            case "remove" -> { if(module!=null&&module.type().equals("command")&&!player.canUseGameMasterBlocks())return false;result=heart.modules().remove(id); }
+            case "remove" -> { if(module!=null&&module.type().equals("command")&&!player.canUseGameMasterBlocks())return false;result=heart.modules().remove(id, player); }
             case "mark" -> {
                 if (key.equals(ModuleRedstone.OUTPUT_FACE)) {
                     return ModuleRedstone.validIndex(module, value, true)

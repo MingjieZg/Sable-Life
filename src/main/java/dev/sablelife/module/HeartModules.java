@@ -204,10 +204,16 @@ public final class HeartModules {
         var tag=original.save();tag.putUUID("Id",UUID.randomUUID());var duplicate=VirtualModule.load(tag);
         modules.add(modules.indexOf(original)+1,duplicate);changed();return duplicate;
     }
-    public boolean remove(UUID id) {
-        boolean removed=modules.removeIf(m->m.id().equals(id));
-        if(removed){messageDisplay.reset(id);changed();if(owner!=null)reconcileTemplates(owner);}
-        return removed;
+    public boolean remove(UUID id) { return remove(id, null); }
+    public boolean remove(UUID id, @org.jetbrains.annotations.Nullable net.minecraft.world.entity.player.Player refundTo) {
+        if (!modules.removeIf(module -> module.id().equals(id))) return false;
+        messageDisplay.reset(id);
+        changed();
+        if (owner != null) {
+            owner.interactionStock().refundRemoved(id, refundTo);
+            reconcileTemplates(owner);
+        }
+        return true;
     }
     public boolean reorder(UUID id,int direction){
         if(Math.abs(direction)!=1)return false;

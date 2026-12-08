@@ -100,6 +100,8 @@ public final class SableLife {
             MENUS.register("module_effects", () -> new MenuType<>(dev.sablelife.module.EffectSelectionMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     public static final DeferredHolder<MenuType<?>, MenuType<dev.sablelife.module.ProjectileItemMenu>> PROJECTILE_MENU =
             MENUS.register("projectile_item", () -> new MenuType<>(dev.sablelife.module.ProjectileItemMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
+    public static final DeferredHolder<MenuType<?>, MenuType<dev.sablelife.module.BlockInteractionItemMenu>> BLOCK_INTERACTION_ITEM_MENU =
+            MENUS.register("block_interaction_item", () -> new MenuType<>(dev.sablelife.module.BlockInteractionItemMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     public static final DeferredHolder<MenuType<?>, MenuType<dev.sablelife.module.ModuleFrequencyMenu>> MODULE_FREQUENCY_MENU =
             MENUS.register("module_frequency", () -> new MenuType<>(dev.sablelife.module.ModuleFrequencyMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     public static final DeferredHolder<MenuType<?>, MenuType<dev.sablelife.module.SignalRuleMenu>> SIGNAL_RULE_MENU =

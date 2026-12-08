@@ -279,6 +279,12 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         return module != null && module.type().equals("item_display")
                 && snapshot.getList("Modules", 10).getCompound(modules.indexOf(module)).getBoolean(VirtualModule.DISPLAY_MODEL_OMITTED);
     }
+    private Component interactionItemLabel(VirtualModule module) {
+        var sample = module.interactionSample();
+        if (snapshot.getBoolean("ControlCore") || snapshot.getBoolean("SurvivalCore") || sample.isEmpty())
+            return tr("choice_interaction_item_slot");
+        return sample.getHoverName();
+    }
     private int frequencySlotsX() { return inputX-2*(Math.min(16,rowPitch-2)+5)-8; }
     private int frequencyButtonX() { return inputX; }
     private int frequencyButtonWidth() { return Math.max(45,Math.min(65,Math.round(detailWidth*.2f))); }
@@ -526,6 +532,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         if (field.key().equals("gyroCalibrate")) { action("gyro_calibrate","",0,""); return; }
         if (field.key().equals("redstoneFrequency")) { action("frequency", "", 0, ""); return; }
         if (field.key().equals("effects") || field.key().equals("particles") || VirtualModule.particleStage(field.key())!=null) { action("effects", field.key(), 0, ""); return; }
+        if (field.key().equals(ModuleFields.INTERACTION_ITEM)) { action(BlockInteractionItemMenu.OPEN, "", 0, ""); return; }
         if (field.choices().equals(List.of("item"))) { action("projectile", "", 0, ""); return; }
         if (field.choices().equals(List.of("library"))) {
             action("sound_editor",field.key(),0,"");
@@ -685,8 +692,11 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                 && !(List.of("sound","trigger_sound").contains(m.type())&&List.of("volume","pitch").contains(f.key()))&&!f.key().equals("bgmVolume")).toList();}
         if (m != null && m.type().equals("melee") && m.value(ModuleFields.MELEE_DISABLE_SHIELD) != 1)
             nextFields = nextFields.stream().filter(field -> !field.key().equals(ModuleFields.MELEE_SHIELD_BREAK_SOUND)).toList();
-        if (m != null && m.type().equals("block_interaction"))
-            nextFields = nextFields.stream().filter(field -> !field.key().equals("interactionSize")).toList();
+        if (m != null && m.type().equals("block_interaction")) {
+            boolean useItem = m.value(ModuleFields.INTERACTION_USE_ITEM) == 1;
+            nextFields = nextFields.stream().filter(field -> !field.key().equals("interactionSize")
+                    && (useItem || !field.key().equals(ModuleFields.INTERACTION_ITEM))).toList();
+        }
         if(m!=null&&m.type().equals("propulsion"))nextFields=nextFields.stream().filter(f->ModulePropulsion.visible(m,f.key())).toList();
         if (m != null && m.type().equals("distortion_trail"))
             nextFields = nextFields.stream().filter(field -> ModuleDistortionTrail.visible(m, field.key())).toList();
@@ -868,7 +878,8 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                         || field.key().equals("targetMultiple") && !m.type().equals("homing") || List.of("ignoreConditions",
                         "hitboxProvokeMobs", "hitboxRetaliateAgainstWhitelisted", "armorWholeBody", "shockReverse",
                         "fieldBurn", "slashIgnite", "slashBlockable", "arrowFaceCamera", ModuleFields.MELEE_DISABLE_SHIELD,
-                        ModuleFields.MELEE_VANILLA_KNOCKBACK, ModuleFields.LASER_BLOCKABLE).contains(field.key()));
+                        ModuleFields.MELEE_VANILLA_KNOCKBACK, ModuleFields.LASER_BLOCKABLE,
+                        ModuleFields.INTERACTION_USE_ITEM).contains(field.key()));
                 choices.get(i).setWidth(exists && field.key().equals("redstoneFrequency") ? frequencyButtonWidth() : checkbox ? 18 : exists && List.of("lineOfSight", "arenaDeath", "arenaForceReturn", "trail").contains(field.key()) ? 36 : (imageWidth - inputX - 11) - (hasNone ? 20 : 0));
                 var rgbButton=rgbButtons.get(i);boolean colorField=exists&&ModuleColors.color(m.type(),field.key());rgbButton.visible=colorField;rgbButton.active=colorField&&editable&&usable;
                 if(colorField){rgbButton.setX(leftPos+inputX);LifeUiStyle.bookmark(rgbButton,m.value(field.key()+"Rgb")==1?0xB079E0:0);choices.get(i).setX(leftPos+inputX+40);choices.get(i).setWidth(imageWidth-inputX-51);}
@@ -970,6 +981,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                         if (forcedVanillaKnockback) choices.get(i).active = false;
                         Component label = field.key().equals("signalRules")?Component.translatable("signal_rules.sablelife.count",m.signalRules().rows().size()):field.key().equals("healthPhaseRules")?Component.translatable("phase_rules.sablelife.count",m.healthPhaseRules().rows().size()):field.key().equals("armorRules")?Component.translatable("armor_rules.sablelife.count",m.armorRules().rows().size()):field.key().equals("gyroCalibrate")?tr(snapshot.getList("Modules",10).getCompound(modules.indexOf(m)).getBoolean("GyroCalibrated")?"gyro_recalibrate":"gyro_record"):field.key().equals("arenaRespawnRecord")?Component.translatable("arena_respawn.sablelife.record"+(snapshot.getList("Modules",10).getCompound(modules.indexOf(m)).getCompound("RespawnRuntime").getBoolean("Recorded")?"ed":"")):field.key().equals("arenaBuffGroups")?Component.translatable("arena_buffs.sablelife.count",m.arenaBuffs().groups().size()):checkbox ? Component.literal(m.value(field.key()) == 1 || forcedVanillaKnockback || field.key().equals("ignoreConditions") && snapshot.getBoolean("ControlCore") ? "✓" : "") : VirtualModule.particleStage(field.key())!=null ? Component.translatable("particles.sablelife.count",m.movementParticles(VirtualModule.particleStage(field.key())).particles().size()) : field.key().equals("particles") ? Component.translatable("particles.sablelife.count", m.particles().size()) : field.key().equals("effects") ? Component.translatable("effects.sablelife.count", m.effects().size())
                                 : field.choices().equals(List.of("item")) ? (minecraft.level==null||m.save().getCompound("ProjectileItem").isEmpty() ? tr(m.type().equals("item_display")?"display_empty":m.type().equals("arrow") ? "projectile_default_arrow" : m.type().equals("homing") ? "projectile_default_homing" : "projectile_default") : m.projectileItem(minecraft.level.registryAccess()).getHoverName())
+                                : field.key().equals(ModuleFields.INTERACTION_ITEM) ? interactionItemLabel(m)
                                 : field.choices().equals(List.of("library")) ? Component.translatable("sound_timeline.sablelife.count",m.soundTimeline(field.key()).rows().size())
                                 : tr("choice_" + field.choices().get(Math.clamp((int) m.value(field.key()), 0, field.choices().size() - 1)));
                         if (omittedDisplay && field.key().equals("displayItem")) label = ProjectileItemMenu.oversizedModelLabel();

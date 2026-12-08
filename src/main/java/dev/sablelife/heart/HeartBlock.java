@@ -53,6 +53,7 @@ public class HeartBlock extends CopycatBlock {
         if (!level.isClientSide && !state.is(replacement.getBlock())
                 && dev.sablelife.ownership.BodyOwnership.MOVING.get() == 0
                 && core!=null) {
+            if (!moved && dev.sablelife.ownership.BodyProtection.CLEANING.get() == 0) core.interactionStock().dropOnBreak();
             if (core.health().state() == HeartState.ALIVE) core.forceDeath();
             else if (!moved && dev.sablelife.ownership.BodyProtection.CLEANING.get() == 0) core.removeWaitingBlueprintCore();
         }

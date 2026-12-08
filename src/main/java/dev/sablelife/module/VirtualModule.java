@@ -3,6 +3,9 @@ package dev.sablelife.module;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.DyeItem;
+import net.minecraft.world.item.ItemStack;
 import java.util.UUID;
 import java.util.List;
 import java.util.ArrayList;
@@ -12,6 +15,7 @@ public final class VirtualModule {
     public static final String DISPLAY_MODEL_OMITTED = "DisplayModelOmitted";
     public static final String ENTITY_PASS_THROUGH = "entity_pass_through";
     public static final String PASS_THROUGH_WHOLE_BODY = "passThroughWholeBody";
+    private static final String INTERACTION_DYE_TAG = "InteractionDyeSample";
     public static final List<String> TYPES = List.of("move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sensor", "navigation", "arena", "armor", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through");
     /** Stable built-in capability order. The picker groups and sorts types for display. */
     public static final List<String> AVAILABLE_TYPES = List.of(
@@ -204,6 +208,21 @@ public final class VirtualModule {
     }
     public net.minecraft.world.item.ItemStack projectileItem(net.minecraft.core.HolderLookup.Provider registries) { return net.minecraft.world.item.ItemStack.parseOptional(registries, projectileItem); }
     public void projectileItem(net.minecraft.world.item.ItemStack sample, net.minecraft.core.HolderLookup.Provider registries) { projectileItem = sample.isEmpty() ? new CompoundTag() : (CompoundTag) sample.copyWithCount(1).save(registries); }
+    // Only a color identifier is authored here. Consumable dye belongs to the core inventory.
+    private int interactionDyeSample;
+    public ItemStack interactionSample() {
+        if (interactionDyeSample == 0) return ItemStack.EMPTY;
+        return new ItemStack(DyeItem.byColor(DyeColor.byId(interactionDyeSample - 1)));
+    }
+
+    public boolean interactionSample(ItemStack sample) {
+        if (!type.equals("block_interaction") || !known()) return false;
+        if (sample.isEmpty()) interactionDyeSample = 0;
+        else if (sample.getItem() instanceof DyeItem dye) interactionDyeSample = dye.getDyeColor().getId() + 1;
+        else return false;
+        return true;
+    }
+
     private CompoundTag importData = new CompoundTag();
     private ModuleAnchor source;
     public ModuleAnchor source() { return source; }
@@ -456,6 +475,8 @@ public final class VirtualModule {
         if (key.equals(ModuleFields.MELEE_VANILLA_KNOCKBACK)
                 && (!canEditMeleeVanillaKnockback() || (value != 0 && value != 1))) return false;
         if (key.equals(ModuleFields.SENSOR_OUTPUT_MODE) && value != 0 && value != 1) return false;
+        if (key.equals(ModuleFields.INTERACTION_ITEM)) return false;
+        if (key.equals(ModuleFields.INTERACTION_USE_ITEM) && (value != 0 && value != 1 || !text.isEmpty())) return false;
         if (type.equals(ENTITY_PASS_THROUGH) && key.equals(PASS_THROUGH_WHOLE_BODY) && value != 0 && value != 1) return false;
         if(type.equals("melee")&&List.of("meleeBreakBlocks","meleeDebris","meleeDrops",ModuleFields.MELEE_DISABLE_SHIELD).contains(key)&&value!=0&&value!=1)return false;
         if(type.equals("melee")&&key.equals("meleeDrops"))legacyMeleeDrops=false;
@@ -568,6 +589,7 @@ public final class VirtualModule {
         if(type.equals("flame"))tag.putInt("FlameParticleSelectionVersion",1);
         tag.put("ParticleProperties", ModuleParticles.saveEntries(particleEntries())); tag.put("Particles", ModuleParticles.save(particles)); tag.put("Effects", ModuleEffects.save(effects));
         if (includeItem) tag.put("ProjectileItem", projectileItem.copy());
+        if (interactionDyeSample != 0) tag.putInt(INTERACTION_DYE_TAG, interactionDyeSample);
         tag.put("Settings", settings.copy()); tag.put("LootSamples", lootSamples.copy());
         var steps = new ListTag();
         for (var step : sequence) { var row = new CompoundTag(); row.putBoolean("Wait", step.waiting()); row.putInt("Channel", step.channel()); row.putInt("Power", step.power()); row.putInt("Ticks", step.ticks()); steps.add(row); }
@@ -683,6 +705,10 @@ public final class VirtualModule {
             }
         }
         module.projectileItem = tag.getCompound("ProjectileItem").copy();
+        if (module.type.equals("block_interaction") && tag.contains(INTERACTION_DYE_TAG, Tag.TAG_INT)) {
+            int color = tag.getInt(INTERACTION_DYE_TAG);
+            if (color > 0 && color <= DyeColor.values().length) module.interactionDyeSample = color;
+        }
         module.redBlue=tag.getCompound("RedBlue").copy();
         module.soundTimelines=tag.getCompound("SoundTimelines").copy();
         if (module.type.equals("sequence")) {
