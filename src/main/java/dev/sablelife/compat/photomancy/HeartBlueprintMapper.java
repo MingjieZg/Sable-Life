@@ -4,8 +4,10 @@ import dev.rew1nd.sableschematicapi.api.blueprint.*;
 import dev.sablelife.SableLife;
 import dev.sablelife.heart.HeartBlock;
 import dev.sablelife.heart.HeartBlockEntity;
+import dev.sablelife.module.ArmorWeakPoint;
 import dev.sablelife.module.HeartModules;
 import dev.sablelife.module.ModuleAnchor;
+import dev.sablelife.module.VirtualModule;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -13,7 +15,9 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
 import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 /** Plot offsets alone are not portable: serialize blueprint-local references instead. */
 public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
@@ -46,15 +50,7 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
         tag.putIntArray(CONNECTED_PARTS, parts);
         for (var entry : tag.getCompound("VirtualModules").getList("Modules", 10)) {
             var module = (CompoundTag) entry;
-            for (String key : java.util.List.of("Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "WatchedPart")) {
-                if (!module.contains(key)) continue;
-                var marks = new ListTag();
-                for (var mark : module.getList(key, 10)) {
-                    var saved = saveMark(context, heart, (CompoundTag)mark);
-                    if (saved != null) marks.add(saved);
-                }
-                module.put(key, marks);
-            }
+            mapMarks(module, mark -> saveMark(context, heart, mark));
             if (module.contains("ImportSource")) {
                 var saved = saveMark(context, heart, module.getCompound("ImportSource"));
                 module.remove("ImportSource");
@@ -93,6 +89,28 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
             }
             channel.put(key, faces);
         }
+    }
+
+    private static void mapMarks(CompoundTag module, UnaryOperator<CompoundTag> mapping) {
+        for (String key : List.of("Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "WatchedPart", ArmorWeakPoint.RECTANGLE_ANCHORS)) {
+            if (!module.contains(key)) continue;
+            boolean rectangle = key.equals(ArmorWeakPoint.RECTANGLE_ANCHORS);
+            var incoming = module.getList(key, Tag.TAG_COMPOUND);
+            if (rectangle && (incoming.size() != 2 || module.getBoolean(VirtualModule.ARMOR_RECTANGLE_INVALIDATED)
+                    || module.getBoolean(VirtualModule.ARMOR_RECTANGLE_DETACHED))) {
+                module.remove(key);
+                continue;
+            }
+            var marks = new ListTag();
+            for (var mark : incoming) {
+                var mapped = mapping.apply((CompoundTag) mark);
+                if (mapped != null) marks.add(mapped);
+            }
+            if (rectangle && marks.size() != 2) module.remove(key);
+            else module.put(key, marks);
+        }
+        module.remove(VirtualModule.ARMOR_RECTANGLE_INVALIDATED);
+        module.remove(VirtualModule.ARMOR_RECTANGLE_DETACHED);
     }
 
     private static CompoundTag saveMark(BlueprintBlockSaveContext context, HeartBlockEntity heart, CompoundTag original) {
@@ -139,15 +157,7 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
             }
             for(var value:module.getList("SignalRules",10)){var row=(CompoundTag)value;if(row.hasUUID("Source"))row.putUUID("Source",context.allocateMappedUuid(row.getUUID("Source")));}
             module.remove("RewardOwner"); module.remove("Detached"); module.remove("Invalidated");
-            for (String key : java.util.List.of("Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "WatchedPart")) {
-                if (!module.contains(key)) continue;
-                var marks = new ListTag();
-                for (var mark : module.getList(key, 10)) {
-                    var mapped = placeMark(context, (CompoundTag)mark);
-                    if (mapped != null) marks.add(mapped);
-                }
-                module.put(key, marks);
-            }
+            mapMarks(module, mark -> placeMark(context, mark));
             if (module.contains("ImportSource")) {
                 var mapped = placeMark(context, module.getCompound("ImportSource"));
                 module.remove("ImportSource");

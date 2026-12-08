@@ -8,33 +8,47 @@ import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.sablelife.SableLife;
+import dev.sablelife.combat.BodyCombat;
 import dev.sablelife.compat.photomancy.PhotomancyRespawnBridge;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.module.ArmorRules.HitType;
+import dev.sablelife.module.ArmorWeakPoint;
+import dev.sablelife.module.HeartDashboardMenu;
+import dev.sablelife.module.HeartModules;
+import dev.sablelife.module.MarkingSessions;
 import dev.sablelife.module.ModuleAnchor;
 import dev.sablelife.module.ModuleArena;
 import dev.sablelife.module.ModuleArmor;
+import dev.sablelife.module.ModuleNetworking;
 import dev.sablelife.module.ModulePreset;
 import dev.sablelife.module.VirtualModule;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.projectile.Arrow;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 @GameTestHolder("sablelife_defense_tests")
 @PrefixGameTestTemplate(false)
@@ -93,6 +107,131 @@ public final class ArmorWeakPointGameTests {
                 expectMelee(h, fixture, Direction.NORTH, 0, 0, 10, "Rotated, pitched melee miss");
                 h.succeed();
             });
+        });
+    }
+
+    @GameTest(template = "combat", batch = "weak_point_rectangle_native", timeoutTicks = 120)
+    public static void RectangleUsesTwoNativeMarksAndFollowsTheRotatedBody(GameTestHelper h) {
+        var fixture = rectangleFixture(h);
+        var heart = fixture.heart();
+        var lower = fixture.mark();
+        var upper = lower.east(2).above();
+        armor(heart, lower, MARKED_PART, -50);
+        var weakPoint = armor(heart, lower, WEAK_POINT_FACE, 100);
+        region(h, weakPoint);
+        var savedSingle = weakPoint.anchors();
+        h.assertTrue(weakPoint.value(ArmorWeakPoint.SHAPE) == ArmorWeakPoint.SINGLE, "Existing authoring is not single face by default");
+        var author = TestActors.creative(h.getLevel());
+
+        h.runAfterDelay(4, () -> {
+            aimAt(author, fixture, lower, Direction.NORTH, 0, 0);
+            var menu = new HeartDashboardMenu(1, author.getInventory(), heart);
+            var shape = new ModuleNetworking.Action(1, heart.modules().revision(), weakPoint.id(), "edit",
+                    ArmorWeakPoint.SHAPE, ArmorWeakPoint.RECTANGLE, "");
+            h.assertTrue(dashboardAction(menu, author, shape) && weakPoint.anchors().isEmpty(),
+                    "Dashboard rejected rectangle or reused the one-face mark as a corner");
+            startMark(h, menu, author, heart, weakPoint);
+            try {
+                clickFace(h, author, fixture, upper, Direction.NORTH);
+                h.assertTrue(MarkingSessions.isMarking(author) && weakPoint.anchors().isEmpty(),
+                        "First corner was committed before a second one was marked");
+                clickFace(h, author, fixture, lower, Direction.SOUTH);
+                h.assertTrue(MarkingSessions.isMarking(author) && weakPoint.anchors().isEmpty(),
+                        "Opposite face completed a rectangle");
+                clickFace(h, author, fixture, lower.north(4), Direction.NORTH);
+                h.assertTrue(MarkingSessions.isMarking(author) && weakPoint.anchors().isEmpty(),
+                        "Different parallel depth completed a rectangle");
+                clickFace(h, author, fixture, lower, Direction.NORTH);
+                h.assertTrue(!MarkingSessions.isMarking(author) && weakPoint.anchors().equals(List.of(
+                                ModuleAnchor.create(heart, upper, Direction.NORTH), ModuleAnchor.create(heart, lower, Direction.NORTH))),
+                        "Two native coplanar corner clicks did not commit in reverse order");
+            } finally {
+                MarkingSessions.cancel(author);
+            }
+
+            var savedRectangle = weakPoint.anchors();
+            checkRectangleLimits(h, savedRectangle.getLast());
+            startMark(h, menu, author, heart, weakPoint);
+            try {
+                clickFace(h, author, fixture, upper, Direction.NORTH);
+                clickFace(h, author, fixture, lower, Direction.SOUTH);
+                h.assertTrue(MarkingSessions.isMarking(author) && weakPoint.anchors().equals(savedRectangle),
+                        "An invalid re-mark erased the working rectangle");
+            } finally {
+                MarkingSessions.cancel(author);
+            }
+            h.assertTrue(weakPoint.edit(ArmorWeakPoint.SHAPE, ArmorWeakPoint.SINGLE, "")
+                            && weakPoint.anchors().equals(savedSingle) && weakPoint.value("armorFaceRadius") == .125
+                            && weakPoint.value("armorFaceOffsetU") == .25 && weakPoint.value("armorFaceOffsetV") == .15
+                            && weakPoint.edit(ArmorWeakPoint.SHAPE, ArmorWeakPoint.RECTANGLE, "")
+                            && weakPoint.anchors().equals(savedRectangle),
+                    "Switching shapes changed the other shape's marks or circular settings");
+
+            activate(h, fixture);
+            h.runAfterDelay(4, () -> {
+                expectRectangleDamage(h, fixture);
+                var initial = fixture.body().logicalPose();
+                var turned = new Quaterniond().rotationXYZ(.35, Math.PI / 2, -.27);
+                RigidBodyHandle.of(fixture.body()).teleport(new Vector3d(initial.position()).add(4, 1, 0), turned);
+                h.runAfterDelay(4, () -> {
+                    var transformedNorth = normal(fixture, Direction.NORTH);
+                    h.assertTrue(Math.abs(transformedNorth.x) > .8, "Fixture did not swing the original face into a new world direction");
+                    expectRectangleDamage(h, fixture);
+                    h.succeed();
+                });
+            });
+        });
+    }
+
+    @GameTest(template = "combat", batch = "weak_point_rectangle_blueprint", timeoutTicks = 100)
+    public static void BlueprintRemapsBothIndependentShapeMarksAndPreservesOldSingleScope(GameTestHelper h) {
+        var fixture = rectangleFixture(h);
+        var heart = fixture.heart();
+        var lower = fixture.mark();
+        armor(heart, lower, MARKED_PART, -50);
+        var weakPoint = armor(heart, lower, WEAK_POINT_FACE, 100);
+        var singleAnchor = ModuleAnchor.create(heart, lower.east(3).above(), Direction.SOUTH);
+        weakPoint.anchors(List.of(singleAnchor));
+        region(h, weakPoint);
+        var oldSave = weakPoint.save();
+        oldSave.getCompound("Settings").remove(ArmorWeakPoint.SHAPE);
+        var singleFromOld = VirtualModule.load(oldSave);
+        h.assertTrue(singleFromOld.value(ArmorWeakPoint.SHAPE) == ArmorWeakPoint.SINGLE
+                        && singleFromOld.anchors().equals(List.of(singleAnchor)),
+                "Missing shape field from an old save did not inherit the precise one-face marking");
+
+        h.assertTrue(weakPoint.edit(ArmorWeakPoint.SHAPE, ArmorWeakPoint.RECTANGLE, ""), "Cannot set rectangle shape");
+        var rectangle = List.of(ModuleAnchor.create(heart, lower.east(2).above(), Direction.NORTH),
+                ModuleAnchor.create(heart, lower, Direction.NORTH));
+        weakPoint.anchors(rectangle);
+        var saved = VirtualModule.load(weakPoint.save());
+        h.assertTrue(saved.value(ArmorWeakPoint.SHAPE) == ArmorWeakPoint.RECTANGLE && saved.anchors().equals(rectangle)
+                        && saved.edit(ArmorWeakPoint.SHAPE, ArmorWeakPoint.SINGLE, "")
+                        && saved.anchors().equals(List.of(singleAnchor)) && saved.value("armorFaceRadius") == .125,
+                "Module NBT lost one shape's independent marking or circular settings");
+
+        var preset = ModulePreset.create(weakPoint.save());
+        h.assertTrue(preset.value(ArmorWeakPoint.SHAPE) == ArmorWeakPoint.RECTANGLE && preset.anchors().isEmpty()
+                        && preset.edit(ArmorWeakPoint.SHAPE, ArmorWeakPoint.SINGLE, "") && preset.anchors().isEmpty(),
+                "Preset either lost its shape or retained an anchor from a foreign plot");
+
+        var placed = captureAndPlace(h, fixture);
+        var mapped = placed.heart().modules().all().stream().filter(m -> m.value("armorScope") == WEAK_POINT_FACE).findFirst().orElseThrow();
+        assertRemappedAnchors(h, fixture, rectangle, placed, mapped.anchors());
+        h.assertTrue(mapped.value(ArmorWeakPoint.SHAPE) == ArmorWeakPoint.RECTANGLE
+                        && mapped.edit(ArmorWeakPoint.SHAPE, ArmorWeakPoint.SINGLE, ""), "Placed rectangle lost configured shape");
+        assertRemappedAnchors(h, fixture, List.of(singleAnchor), placed, mapped.anchors());
+        h.assertTrue(mapped.edit(ArmorWeakPoint.SHAPE, ArmorWeakPoint.RECTANGLE, ""), "Restored single could not switch back to rectangle");
+        h.assertTrue(weakPoint.edit(ArmorWeakPoint.SHAPE, ArmorWeakPoint.SINGLE, ""), "Could not return source to single mark");
+        h.getLevel().setBlockAndUpdate(lower, Blocks.GOLD_BLOCK.defaultBlockState());
+        h.assertTrue(HeartModules.status(weakPoint, heart).equals("valid") && weakPoint.anchors().equals(List.of(singleAnchor))
+                        && weakPoint.edit(ArmorWeakPoint.SHAPE, ArmorWeakPoint.RECTANGLE, "")
+                        && HeartModules.status(weakPoint, heart).equals("destroyed"),
+                "Replacing an inactive corner either contaminated the single mark or let the destroyed rectangle remain valid");
+        activate(h, placed);
+        h.runAfterDelay(4, () -> {
+            expectRectangleDamage(h, placed);
+            h.succeed();
         });
     }
 
@@ -189,21 +328,13 @@ public final class ArmorWeakPointGameTests {
         h.assertTrue(preset.anchors().isEmpty() && preset.armorRules().rows().getFirst().channel() == 0,
                 "Preset copied a foreign plot or wireless binding");
 
-        var blueprint = PhotomancyRespawnBridge.capture(heart, ModuleArena.corePosition(heart));
-        h.assertTrue(blueprint != null, "Native blueprint capture failed");
-        var decoded = SableBlueprint.loadWithDiagnostics(blueprint);
-        h.assertTrue(decoded.diagnostics().isEmpty(), "Native blueprint decode failed: " + decoded.diagnostics());
-        var placed = SableBlueprintPlacer.place(h.getLevel(), decoded.blueprint(), ModuleArena.corePosition(heart).add(14, 0, 0));
-        h.assertTrue(placed.placedSubLevels() == 1 && placed.diagnostics().isEmpty(), "Native blueprint placement failed: " + placed.diagnostics());
-        var body = (ServerSubLevel) SubLevelContainer.getContainer(h.getLevel()).getSubLevel(placed.subLevelUuidMap().values().iterator().next());
-        var newHeart = (HeartBlockEntity) h.getLevel().getBlockEntity(body.getPlot().getCenterBlock());
-        var newWeakPoint = newHeart.modules().all().stream().filter(m -> m.value("armorScope") == WEAK_POINT_FACE).findFirst().orElseThrow();
+        var newFixture = captureAndPlace(h, fixture);
+        var newWeakPoint = newFixture.heart().modules().all().stream().filter(m -> m.value("armorScope") == WEAK_POINT_FACE).findFirst().orElseThrow();
         checkRegion(h, newWeakPoint);
         var mapped = newWeakPoint.anchors().getFirst();
-        h.assertTrue(mapped.bodyId().equals(body.getUniqueId()) && !mapped.bodyId().equals(anchor.bodyId())
+        h.assertTrue(mapped.bodyId().equals(newFixture.body().getUniqueId()) && !mapped.bodyId().equals(anchor.bodyId())
                         && mapped.offset().equals(anchor.offset()) && mapped.face() == anchor.face(),
                 "New blueprint kept a foreign mark or lost its local face");
-        var newFixture = new Fixture(body, newHeart);
         activate(h, newFixture);
         h.runAfterDelay(4, () -> {
             expectArrow(h, newFixture, newFixture.mark(), Direction.NORTH, .25, .15, 12, "Mapped blueprint region");
@@ -213,18 +344,115 @@ public final class ArmorWeakPointGameTests {
     }
 
     private static Fixture fixture(GameTestHelper h) {
-        var level = h.getLevel();
         var pos = h.absolutePos(new BlockPos(4, 18, 4));
         var mark = pos.above();
         var end = mark.east();
+        return assemble(h.getLevel(), pos, List.of(mark, end), pos, end);
+    }
+
+    private static Fixture rectangleFixture(GameTestHelper h) {
+        var pos = h.absolutePos(new BlockPos(4, 28, 4));
+        var wall = new ArrayList<BlockPos>();
+        for (int x = 0; x <= 3; x++)
+            for (int y = 1; y <= 2; y++) wall.add(pos.offset(x, y, 0));
+        // Support a parallel face at the same tangent coordinates while leaving a clear approach to both faces.
+        var depthBlock = pos.above().north(4);
+        wall.add(depthBlock);
+        for (int depth = 1; depth <= 4; depth++) wall.add(pos.north(depth));
+        return assemble(h.getLevel(), pos, wall, pos.north(4), pos.offset(3, 2, 0));
+    }
+
+    private static Fixture assemble(ServerLevel level, BlockPos pos, List<BlockPos> iron, BlockPos min, BlockPos max) {
         level.setBlockAndUpdate(pos, SableLife.HEART.get().defaultBlockState());
-        level.setBlockAndUpdate(mark, Blocks.IRON_BLOCK.defaultBlockState());
-        level.setBlockAndUpdate(end, Blocks.IRON_BLOCK.defaultBlockState());
-        var body = (ServerSubLevel) SubLevelAssemblyHelper.assembleBlocks(level, pos, List.of(pos, mark, end),
-                new BoundingBox3i(pos.getX(), pos.getY(), pos.getZ(), end.getX(), end.getY(), end.getZ()));
+        iron.forEach(block -> level.setBlockAndUpdate(block, Blocks.IRON_BLOCK.defaultBlockState()));
+        var blocks = new ArrayList<BlockPos>(iron.size() + 1);
+        blocks.add(pos);
+        blocks.addAll(iron);
+        var body = (ServerSubLevel) SubLevelAssemblyHelper.assembleBlocks(level, pos, blocks,
+                new BoundingBox3i(min.getX(), min.getY(), min.getZ(), max.getX(), max.getY(), max.getZ()));
         var heart = (HeartBlockEntity) level.getBlockEntity(body.getPlot().getCenterBlock());
         heart.configure(1000, 60);
         return new Fixture(body, heart);
+    }
+
+    private static Fixture captureAndPlace(GameTestHelper h, Fixture fixture) {
+        var heart = fixture.heart();
+        var center = ModuleArena.corePosition(heart);
+        var blueprint = PhotomancyRespawnBridge.capture(heart, center);
+        h.assertTrue(blueprint != null, "Native blueprint capture failed");
+        var decoded = SableBlueprint.loadWithDiagnostics(blueprint);
+        h.assertTrue(decoded.diagnostics().isEmpty(), "Native blueprint decode failed: " + decoded.diagnostics());
+        var placed = SableBlueprintPlacer.place(h.getLevel(), decoded.blueprint(), center.add(14, 0, 0));
+        h.assertTrue(placed.placedSubLevels() == 1 && placed.diagnostics().isEmpty(), "Native blueprint placement failed: " + placed.diagnostics());
+        var body = (ServerSubLevel) SubLevelContainer.getContainer(h.getLevel()).getSubLevel(placed.subLevelUuidMap().values().iterator().next());
+        var newHeart = body.getPlot().getLoadedChunks().stream()
+                .flatMap(chunk -> chunk.getChunk().getBlockEntities().values().stream())
+                .filter(HeartBlockEntity.class::isInstance).map(HeartBlockEntity.class::cast).findFirst().orElseThrow();
+        return new Fixture(body, newHeart);
+    }
+
+    private static void assertRemappedAnchors(GameTestHelper h, Fixture source, List<ModuleAnchor> from,
+                                              Fixture placed, List<ModuleAnchor> mapped) {
+        h.assertTrue(from.size() == mapped.size(), "Blueprint placement changed the size of the shape's mark set");
+        for (int i = 0; i < from.size(); i++) {
+            var oldAnchor = from.get(i);
+            var newAnchor = mapped.get(i);
+            var fromHeart = oldAnchor.position(source.body()).subtract(source.heart().getBlockPos());
+            var toHeart = newAnchor.position(placed.body()).subtract(placed.heart().getBlockPos());
+            h.assertTrue(newAnchor.bodyId().equals(placed.body().getUniqueId()) && !newAnchor.bodyId().equals(oldAnchor.bodyId())
+                            && toHeart.equals(fromHeart) && newAnchor.face() == oldAnchor.face(),
+                    "Blueprint did not remap the original local face and offset: " + oldAnchor);
+        }
+    }
+
+    private static void expectRectangleDamage(GameTestHelper h, Fixture fixture) {
+        var lower = fixture.mark();
+        for (int x = 0; x < 3; x++)
+            for (int y = 0; y < 2; y++)
+                expectArrow(h, fixture, lower.offset(x, y, 0), Direction.NORTH, -.37, .41, 12,
+                        "Inclusive 3×2 rectangle at column " + x + ", row " + y);
+        expectArrow(h, fixture, lower.east(1).above(), Direction.SOUTH, 0, 0, 3, "Opposite face of an interior rectangle block");
+        expectArrow(h, fixture, lower.east(3), Direction.NORTH, 0, 0, 3, "Adjacent coplanar block outside rectangle");
+        expectArrow(h, fixture, lower.north(4), Direction.NORTH, 0, 0, 3, "Parallel face in the rectangle projection at a different depth");
+    }
+
+    private static void checkRectangleLimits(GameTestHelper h, ModuleAnchor corner) {
+        var largest = new ModuleAnchor(corner.bodyId(), corner.offset().offset(31, 31, 0), corner.face());
+        var tooWide = new ModuleAnchor(corner.bodyId(), corner.offset().east(32), corner.face());
+        var foreign = new ModuleAnchor(UUID.randomUUID(), largest.offset(), largest.face());
+        h.assertTrue(ArmorWeakPoint.validRectangle(corner, largest) && !ArmorWeakPoint.validRectangle(corner, tooWide)
+                        && !ArmorWeakPoint.validRectangle(corner, foreign),
+                "Inherited 32×32 rectangle bound or same-sublevel requirement changed");
+    }
+
+    private static void startMark(GameTestHelper h, HeartDashboardMenu menu, ServerPlayer author, HeartBlockEntity heart,
+                                  VirtualModule module) {
+        var action = ModuleNetworking.Action.mark(1, heart.modules().revision(), module.id(), false);
+        h.assertTrue(dashboardAction(menu, author, action) && MarkingSessions.isMarking(author),
+                "Dashboard could not start two-corner marking");
+    }
+
+    private static boolean dashboardAction(HeartDashboardMenu menu, ServerPlayer player, ModuleNetworking.Action action) {
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), player.registryAccess());
+        try {
+            ModuleNetworking.Action.CODEC.encode(buffer, action);
+            var decoded = ModuleNetworking.Action.CODEC.decode(buffer);
+            return menu.action(player, decoded.revision(), decoded.module(), decoded.operation(), decoded.key(), decoded.value(), decoded.text());
+        } finally {
+            buffer.release();
+        }
+    }
+
+    private static void clickFace(GameTestHelper h, ServerPlayer player, Fixture fixture, BlockPos block, Direction face) {
+        aimAt(player, fixture, block, face, 0, 0);
+        var eye = player.getEyePosition();
+        var ray = player.level().clip(new ClipContext(eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange() + 1)),
+                ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        h.assertTrue(ray.getType() == HitResult.Type.BLOCK && ray.getBlockPos().equals(block) && ray.getDirection() == face,
+                "Invalid marking fixture ray: expected " + block + "/" + face + ", traced " + ray.getBlockPos() + "/" + ray.getDirection());
+        // An inconsistent packet side must never override the verified server ray.
+        var contact = new BlockHitResult(point(block, face, 0, 0), face.getOpposite(), block, false);
+        player.gameMode.useItemOn(player, player.level(), player.getMainHandItem(), InteractionHand.MAIN_HAND, contact);
     }
 
     private static VirtualModule armor(HeartBlockEntity heart, BlockPos block, int scope, double modifier) {
@@ -278,9 +506,17 @@ public final class ArmorWeakPointGameTests {
     private static void expectArrow(GameTestHelper h, Fixture fixture, BlockPos block, Direction face,
                                     double u, double v, float damage, String description) {
         var arrow = arrowAt(h, fixture, block, face, u, v);
+        var ray = h.getLevel().clip(new ClipContext(arrow.position(), arrow.position().add(arrow.getDeltaMovement()),
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, arrow));
         float before = fixture.heart().health().current();
         arrow.tick();
         arrow.discard();
+        if (Math.abs(before - fixture.heart().health().current() - damage) >= .001) {
+            var target = BodyCombat.findDamageHeart(h.getLevel(), block);
+            description += "; expected contact " + block + "/" + face + ", ray " + ray.getType() + " " + ray.getBlockPos()
+                    + "/" + ray.getDirection() + ", target state " + h.getLevel().getBlockState(block)
+                    + ", probe returned fixture core " + (target == fixture.heart());
+        }
         checkDamage(h, fixture.heart(), before, damage, description);
     }
 
@@ -298,21 +534,25 @@ public final class ArmorWeakPointGameTests {
     private static void expectMelee(GameTestHelper h, Fixture fixture, Direction face, double u, double v,
                                     float damage, String description) {
         ServerLevel level = h.getLevel();
-        var aim = fixture.body().logicalPose().transformPosition(point(fixture.mark(), face, u, v));
-        var eye = aim.add(normal(fixture, face).scale(2));
-        Vec3 look = aim.subtract(eye);
         var player = TestActors.creative(level);
         player.setGameMode(GameType.SURVIVAL);
         player.getAttribute(Attributes.ATTACK_SPEED).setBaseValue(1000);
         player.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(10);
-        player.setPos(eye.subtract(0, player.getEyeHeight(), 0));
-        player.setYRot((float) Math.toDegrees(Math.atan2(-look.x, look.z)));
-        player.setXRot((float) Math.toDegrees(-Math.atan2(look.y, look.horizontalDistance())));
+        aimAt(player, fixture, fixture.mark(), face, u, v);
         player.setOnGround(true);
         float before = fixture.heart().health().current();
         player.gameMode.handleBlockBreakAction(fixture.mark(), ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
                 face, level.getMaxBuildHeight(), 0);
         checkDamage(h, fixture.heart(), before, damage, description);
+    }
+
+    private static void aimAt(ServerPlayer player, Fixture fixture, BlockPos block, Direction face, double u, double v) {
+        var aim = fixture.body().logicalPose().transformPosition(point(block, face, u, v));
+        var eye = aim.add(normal(fixture, face).scale(2));
+        Vec3 look = aim.subtract(eye);
+        player.setPos(eye.subtract(0, player.getEyeHeight(), 0));
+        player.setYRot((float) Math.toDegrees(Math.atan2(-look.x, look.z)));
+        player.setXRot((float) Math.toDegrees(-Math.atan2(look.y, look.horizontalDistance())));
     }
 
     private static void checkDamage(GameTestHelper h, HeartBlockEntity heart, float before, float damage,

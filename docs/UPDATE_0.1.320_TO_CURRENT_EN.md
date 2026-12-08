@@ -15,8 +15,8 @@
 
 ### Weak point faces for Part Damage Modifier
 
-- Choose Weak point face under Affected area and mark one side of a block. Radius 0 covers the entire face. A positive radius enables an adjustable circle clipped to that face. The preview follows the moving and rotating part.
-- Vanilla melee, direct projectiles and attacks with a precise block impact can activate weak point rules. Matching face rules take precedence over whole-body and part rules. Other faces use the existing damage rules. Entry 151, manual revision 276.
+- Choose Weak point face under Affected area. Single block covers an entire face or a circle on it. Extended rectangle uses the same two-mark workflow as Melee. Mark opposite corners on the same part, in the same block layer and facing the same way, to select up to 32×32 blocks. Each shape saves its own marks, and the preview follows the moving and rotating part.
+- Vanilla melee, direct projectiles and attacks with a precise block impact can activate weak point rules. Matching face rules take precedence over whole-body and part rules. Other faces use the existing damage rules. Entry 151, manual revision 277.
 
 ### Block Interaction held item
 

@@ -61,6 +61,10 @@ public final class AnchorTransfers {
             if (watchedBody != null && watched.position(watchedBody).equals(pos)) {
                 module.watchedPart(null); heart.modules().changed(); heart.setChanged();
             }
+            if (module.type().equals("armor")) {
+                if (invalidateArmorMarks(heart, module, pos)) { heart.modules().changed(); heart.setChanged(); }
+                continue;
+            }
             if (module.invalidated()) continue;
             boolean wireless = module.type().equals("wireless_redstone");
             boolean changed = false;
@@ -77,7 +81,19 @@ public final class AnchorTransfers {
         }
     }
 
+    private static boolean invalidateArmorMarks(HeartBlockEntity heart, VirtualModule module, BlockPos pos) {
+        boolean changed = false;
+        for (var stored : module.storedAnchors()) {
+            var anchor = stored.anchor();
+            var body = anchor.body(heart);
+            if (body != null && anchor.position(body).equals(pos)) changed |= module.invalidateArmorAnchor(stored.group());
+        }
+        return changed;
+    }
+
     private static boolean invalidate(VirtualModule module, VirtualModule.StoredAnchor stored) {
+        if (module.type().equals("armor") && (stored.group().equals("Anchors") || stored.group().equals(ArmorWeakPoint.RECTANGLE_ANCHORS)))
+            return module.invalidateArmorAnchor(stored.group());
         if (module.type().equals("wireless_redstone") && stored.group().equals("Anchors"))
             return module.invalidateRedstoneFace(stored.index());
         module.invalidate();

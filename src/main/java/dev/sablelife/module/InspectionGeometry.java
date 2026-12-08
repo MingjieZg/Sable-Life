@@ -105,7 +105,7 @@ final class InspectionGeometry {
                 }
             }
             case "armor" -> {
-                if (ArmorWeakPoint.selected(module)) weakPoint(out, module, mark);
+                if (ArmorWeakPoint.selected(module)) weakPoint(out, heart, module, mark, marks);
                 else part(out, heart, mark);
             }
             case "loot" -> part(out, heart, mark);
@@ -335,9 +335,10 @@ final class InspectionGeometry {
         if (watched != null) part(out, heart, watched);
     }
 
-    private static void weakPoint(List<InspectionSnapshot.Piece> out, VirtualModule module, ModuleAnchor mark) {
-        if (module.invalidated() || module.detached()) return;
-        var edges = ArmorWeakPoint.outline(module, mark.face());
+    private static void weakPoint(List<InspectionSnapshot.Piece> out, HeartBlockEntity heart, VirtualModule module,
+                                  ModuleAnchor mark, List<ModuleAnchor> marks) {
+        if (module.invalidated() || module.detached() || ArmorWeakPoint.rectangle(module) && second(heart, mark, marks) == null) return;
+        var edges = ArmorWeakPoint.outline(module, mark);
         // A one-axis cross is a segment, so inspection can use the existing compact shape protocol.
         for (int i = 0; i + 1 < edges.size() && out.size() < ModuleRedstone.MAX_OUTPUT_FACES; i += 2) {
             var first = edges.get(i);

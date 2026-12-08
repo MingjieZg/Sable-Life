@@ -364,6 +364,9 @@ public final class HeartModules {
                 && module.anchors().size() != 1) return "unmarked";
         if (module.type().equals("particles") && !module.area() && module.anchors().size() != 1) return "unmarked";
         if (module.area() && !module.anchors().getFirst().bodyId().equals(module.anchors().get(1).bodyId())) return "disconnected";
+        if (ArmorWeakPoint.rectangle(module)
+                && !ArmorWeakPoint.validRectangle(module.anchors().getFirst(), module.anchors().get(1)))
+            return "unmarked";
         for (var anchor : module.anchors()) { String state = anchor.status(heart); if (!state.equals("valid")) return state; }
         if (TargetNavigation.worldPoint(module) && !TargetNavigation.hasWorldPoint(heart, module)
                 && !(heart.getLevel() instanceof net.minecraft.server.level.ServerLevel level

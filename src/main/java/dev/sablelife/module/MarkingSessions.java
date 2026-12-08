@@ -141,7 +141,8 @@ public final class MarkingSessions {
         String key = navigationPoint ? "navigation_world_point" : watchedPart ? "watched_part" : switch (module.type()) {
             case "blueprint_spawn" -> dev.sablelife.ownership.BlueprintSpawnPlacement.follows(module) ? "blueprint_follow" : "blueprint_point";
             case "arena" -> "arena_point";
-            case "armor" -> ArmorWeakPoint.selected(module) ? "armor_face_point" : "point";
+            case "armor" -> ArmorWeakPoint.rectangle(module) ? (second ? "armor_rectangle_second" : "armor_rectangle_first")
+                    : ArmorWeakPoint.selected(module) ? "armor_face_point" : "point";
             case "linear_movement" -> ModuleLinearMovement.worldDestination(module) ? "move_world_point" : "point";
             case "auto_facing", "signal_turn" -> "auto_facing_point";
             case "navigation" -> "navigation_point";
@@ -294,14 +295,26 @@ public final class MarkingSessions {
         } else {
             if (!session.points.isEmpty()) {
                 var first = session.points.getFirst();
-                if (!first.bodyId().equals(anchor.bodyId()) || Math.abs(first.offset().getX() - anchor.offset().getX()) > 31
+                if (ArmorWeakPoint.rectangle(module)) {
+                    if (!first.status(session.heart).equals("valid")) {
+                        session.points.clear();
+                        prompt(player, module, false, false, false);
+                        return false;
+                    }
+                    if (!ArmorWeakPoint.validRectangle(first, anchor)) {
+                        player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_armor_rectangle_invalid"), true);
+                        return false;
+                    }
+                } else if (!first.bodyId().equals(anchor.bodyId()) || Math.abs(first.offset().getX() - anchor.offset().getX()) > 31
                         || Math.abs(first.offset().getY() - anchor.offset().getY()) > 31 || Math.abs(first.offset().getZ() - anchor.offset().getZ()) > 31) {
                     player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_same_body"), true); return false;
                 }
             }
             session.points.add(anchor);
             if (!session.watchedPart && module.area() && session.points.size() < 2) {
-                player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_second"), true); return true;
+                player.displayClientMessage(Component.translatable(ArmorWeakPoint.rectangle(module)
+                        ? "dashboard.sablelife.mark_armor_rectangle_second" : "dashboard.sablelife.mark_second"), true);
+                return true;
             }
             if (session.watchedPart) module.watchedPart(anchor);
             else {
@@ -379,6 +392,10 @@ public final class MarkingSessions {
                 }
                 prompt(player, module, session.watchedPart, session.navigationPoint, !session.points.isEmpty());
                 if (module.type().equals("part_break")) previewPartBreak(player, session.heart, module, session.points);
+                else if (ArmorWeakPoint.rectangle(module) && !session.points.isEmpty()) {
+                    var first = session.points.getFirst();
+                    if (first.status(session.heart).equals("valid")) previewRedstoneSurface(player, session.heart, first, false, 0);
+                }
                 else preview(player, session.heart, session.points);
                 if(module.type().equals("visual_shockwave")&&session.points.isEmpty())previewModule(player,session.heart,module);
             }
@@ -503,11 +520,13 @@ public final class MarkingSessions {
         if (ArmorWeakPoint.selected(module)) {
             var anchors = module.anchors();
             if (module.invalidated() || module.detached() || anchors.isEmpty()) return;
+            if (ArmorWeakPoint.rectangle(module) && (anchors.size() != 2 || !anchors.get(1).status(heart).equals("valid")))
+                return;
             var mark = anchors.getFirst();
             if (!mark.status(heart).equals("valid")) return;
             var body = mark.body(heart);
             var center = mark.position(body).getCenter();
-            var outline = ArmorWeakPoint.outline(module, mark.face()).stream()
+            var outline = ArmorWeakPoint.outline(module, mark).stream()
                     .map(point -> body.logicalPose().transformPosition(center.add(point))).toList();
             MarkOutline.send(player, MarkOutline.Kind.DETAIL, 0xFF5570, outline);
             return;

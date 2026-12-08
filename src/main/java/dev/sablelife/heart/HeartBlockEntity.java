@@ -2,7 +2,9 @@ package dev.sablelife.heart;
 
 import com.mojang.logging.LogUtils;
 import dev.sablelife.SableLife;
+import dev.sablelife.module.ArmorWeakPoint;
 import dev.sablelife.module.InteractionStock;
+import dev.sablelife.module.VirtualModule;
 import dev.sablelife.combat.RecentIncomingDamage;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.ownership.BodyOwnership;
@@ -505,7 +507,8 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         var list = new net.minecraft.nbt.ListTag();
         for (var module : modules.all()) if (module.known()) {
             var tag = module.save(); tag.putUUID("CopySourceId", module.id());
-            for (String key : java.util.List.of("Id", "GyroDown", "Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "ArenaCenter", "ImportSource", "RewardOwner", "Invalidated", "Detached")) tag.remove(key);
+            for (String key : java.util.List.of("Id", "GyroDown", "Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "ArenaCenter", "ImportSource", "RewardOwner", "Invalidated", "Detached",
+                    ArmorWeakPoint.RECTANGLE_ANCHORS, VirtualModule.ARMOR_RECTANGLE_INVALIDATED, VirtualModule.ARMOR_RECTANGLE_DETACHED)) tag.remove(key);
             list.add(tag);
         }
         result.put("Modules", list); return result;
@@ -529,7 +532,8 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
             var tag = incoming.getCompound(i).copy();
             if (player.canUseGameMasterBlocks() || allowLocalMessages && tag.getString("Type").equals("message_display"))
                 tag.remove("CommandApprovalRequired");
-            for (String key : java.util.List.of("GyroDown", "Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "ArenaCenter", "ImportSource", "RewardOwner", "Invalidated", "Detached")) tag.remove(key);
+            for (String key : java.util.List.of("GyroDown", "Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "ArenaCenter", "ImportSource", "RewardOwner", "Invalidated", "Detached",
+                    ArmorWeakPoint.RECTANGLE_ANCHORS, VirtualModule.ARMOR_RECTANGLE_INVALIDATED, VirtualModule.ARMOR_RECTANGLE_DETACHED)) tag.remove(key);
             var newId = java.util.UUID.randomUUID();
             if (tag.hasUUID("CopySourceId")) copiedIds.put(tag.getUUID("CopySourceId"), newId);
             tag.remove("CopySourceId"); tag.putUUID("Id", newId);

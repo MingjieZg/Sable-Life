@@ -18,6 +18,8 @@ public final class VirtualModule {
     public static final String DISPLAY_MODEL_OMITTED = "DisplayModelOmitted";
     public static final String ENTITY_PASS_THROUGH = "entity_pass_through";
     public static final String PASS_THROUGH_WHOLE_BODY = "passThroughWholeBody";
+    public static final String ARMOR_RECTANGLE_INVALIDATED = "ArmorRectangleInvalidated";
+    public static final String ARMOR_RECTANGLE_DETACHED = "ArmorRectangleDetached";
     private static final String INTERACTION_DYE_TAG = "InteractionDyeSample";
     private static final String INTERACTION_BLOCK_TAG = "InteractionBlockSample";
     public static final List<String> TYPES = List.of("move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sensor", "navigation", "arena", "armor", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through");
@@ -140,7 +142,7 @@ public final class VirtualModule {
         var addon = ModuleTypes.find(type);
         if (addon != null) return addon.markMode() == dev.sablelife.api.module.ModuleDefinition.MarkMode.AREA;
         return type.equals("melee") || type.equals("particles") && value("particlePattern") == 0
-                || type.equals("part_break") && value("partBreakShape") == 1;
+                || type.equals("part_break") && value("partBreakShape") == 1 || ArmorWeakPoint.rectangle(this);
     }
     private final List<String> particles = new ArrayList<>();
     public List<String> particles() { return List.copyOf(particles); }
@@ -255,6 +257,8 @@ public final class VirtualModule {
     private int trigger, channel;
     private final List<ModuleAnchor> particlePointAnchors = new ArrayList<>();
     private final List<ModuleAnchor> anchors = new ArrayList<>();
+    private final List<ModuleAnchor> armorRectangleAnchors = new ArrayList<>();
+    private boolean armorRectangleInvalidated, armorRectangleDetached;
     private long invalidRedstoneFaces;
     private CompoundTag unknown;
     public VirtualModule(String type) {
@@ -321,10 +325,27 @@ public final class VirtualModule {
     public String type() { return type; }
     public String name() { return name; }
     public boolean enabled() { return enabled; }
-    public boolean invalidated() { return invalidated; }
-    public boolean detached() { return detached; }
-    public void detach() { detached = true; }
-    public void invalidate() { invalidated = true; }
+    public boolean invalidated() { return ArmorWeakPoint.rectangle(this) ? armorRectangleInvalidated : invalidated; }
+    public boolean detached() { return ArmorWeakPoint.rectangle(this) ? armorRectangleDetached : detached; }
+    public void detach() {
+        if (ArmorWeakPoint.rectangle(this)) armorRectangleDetached = true;
+        else detached = true;
+    }
+    public void invalidate() {
+        if (ArmorWeakPoint.rectangle(this)) armorRectangleInvalidated = true;
+        else invalidated = true;
+    }
+    public boolean invalidateArmorAnchor(String group) {
+        if (!type.equals("armor")) return false;
+        if (group.equals(ArmorWeakPoint.RECTANGLE_ANCHORS)) {
+            if (armorRectangleInvalidated) return false;
+            armorRectangleInvalidated = true;
+        } else if (group.equals("Anchors")) {
+            if (invalidated) return false;
+            invalidated = true;
+        } else return false;
+        return true;
+    }
     public static boolean supportsType(String type) {
         return TYPES.contains(type) || ModuleTypes.find(type) != null;
     }
@@ -341,17 +362,27 @@ public final class VirtualModule {
         for (int i = 0; i < anchors.size(); i++) result.add(new StoredAnchor("Anchors", i, anchors.get(i)));
         if (type.equals("particles")) for (int i = 0; i < particlePointAnchors.size(); i++)
             result.add(new StoredAnchor("ParticlePointAnchors", i, particlePointAnchors.get(i)));
+        if (type.equals("armor")) for (int i = 0; i < armorRectangleAnchors.size(); i++)
+            result.add(new StoredAnchor(ArmorWeakPoint.RECTANGLE_ANCHORS, i, armorRectangleAnchors.get(i)));
         return List.copyOf(result);
     }
     public boolean replaceStoredAnchor(String group, int index, ModuleAnchor anchor) {
         if (group.equals("WatchedPart")) { if (watchedPart == null) return false; watchedPart = anchor; return true; }
         if (group.equals("ImportSource")) { if (source == null) return false; source = anchor; return true; }
-        var values = group.equals("Anchors") ? anchors : group.equals("ParticlePointAnchors") && type.equals("particles") ? particlePointAnchors : null;
+        var values = switch (group) {
+            case "Anchors" -> anchors;
+            case "ParticlePointAnchors" -> type.equals("particles") ? particlePointAnchors : null;
+            case ArmorWeakPoint.RECTANGLE_ANCHORS -> type.equals("armor") ? armorRectangleAnchors : null;
+            default -> null;
+        };
         if (values == null || index < 0 || index >= values.size()) return false;
         if (type.equals("gyroscope") && !values.get(index).bodyId().equals(anchor.bodyId())) gyroDown = null;
         values.set(index, anchor); return true;
     }
-    private List<ModuleAnchor> activeAnchors() { return type.equals("particles") && !area() ? particlePointAnchors : anchors; }
+    private List<ModuleAnchor> activeAnchors() {
+        if (ArmorWeakPoint.rectangle(this)) return armorRectangleAnchors;
+        return type.equals("particles") && !area() ? particlePointAnchors : anchors;
+    }
     public List<ModuleAnchor> anchors() { return List.copyOf(activeAnchors()); }
     public void clearMarks() { anchors(List.of()); arenaCenter=null; arenaDimension=""; }
     public void clearFixedPoint(){
@@ -365,7 +396,8 @@ public final class VirtualModule {
         active.clear();
         active.addAll(type.equals("wireless_redstone") && values.size() > ModuleRedstone.MAX_OUTPUT_FACES
                 ? values.subList(0, ModuleRedstone.MAX_OUTPUT_FACES) : values);
-        invalidated = detached = false;
+        if (ArmorWeakPoint.rectangle(this)) armorRectangleInvalidated = armorRectangleDetached = false;
+        else invalidated = detached = false;
         invalidRedstoneFaces = 0L;
     }
     public int redstoneFaceCount() { return type.equals("wireless_redstone") ? anchors.size() : 0; }
@@ -520,6 +552,8 @@ public final class VirtualModule {
         }
         if (type.equals("armor") && key.equals(ArmorWeakPoint.SCOPE)
                 && value != ArmorWeakPoint.PART && value != ArmorWeakPoint.WHOLE_BODY && value != ArmorWeakPoint.FACE) return false;
+        if (type.equals("armor") && key.equals(ArmorWeakPoint.SHAPE)
+                && value != ArmorWeakPoint.SINGLE && value != ArmorWeakPoint.RECTANGLE) return false;
         if (type.equals("armor") && key.equals("armorProjectileOnly") && value != Math.rint(value)) return false;
         if(type.equals("armor")&&List.of("damageModifier","reduction","armorWhen").contains(key))return false;
         if(type.equals("slash")&&List.of("slashRed","slashGreen","slashBlue").contains(key)){edit("slashColorRgb",1,"");key="slashColor"+key.substring(5);}
@@ -632,7 +666,8 @@ public final class VirtualModule {
         tag.put("ImportData", importData.copy()); if (source != null) tag.put("ImportSource", source.save());
         if (watchedPart != null) { var part = new ListTag(); part.add(watchedPart.save()); tag.put("WatchedPart", part); }
         var list = new ListTag();
-        var active = activeAnchors();
+        // Keep the original armor mark in its existing save slot, regardless of the selected face shape.
+        var active = type.equals("armor") ? anchors : activeAnchors();
         for (int i = 0; i < active.size(); i++) {
             var mark = active.get(i).save();
             if (type.equals("wireless_redstone") && (invalidRedstoneFaces & (1L << i)) != 0)
@@ -640,6 +675,13 @@ public final class VirtualModule {
             list.add(mark);
         }
         tag.put("Anchors", list);
+        if (type.equals("armor") && !armorRectangleAnchors.isEmpty()) {
+            var corners = new ListTag();
+            armorRectangleAnchors.forEach(anchor -> corners.add(anchor.save()));
+            tag.put(ArmorWeakPoint.RECTANGLE_ANCHORS, corners);
+            if (armorRectangleInvalidated) tag.putBoolean(ARMOR_RECTANGLE_INVALIDATED, true);
+            if (armorRectangleDetached) tag.putBoolean(ARMOR_RECTANGLE_DETACHED, true);
+        }
         if (type.equals("particles")) {
             var areaMarks = new ListTag(); anchors.forEach(a -> areaMarks.add(a.save())); tag.put("ParticleAreaAnchors", areaMarks);
             var pointMarks = new ListTag(); particlePointAnchors.forEach(a -> pointMarks.add(a.save())); tag.put("ParticlePointAnchors", pointMarks);
@@ -806,10 +848,19 @@ public final class VirtualModule {
             var mark = list.getCompound(i);
             var anchor = ModuleAnchor.load(mark);
             if (anchor == null) continue;
-            var active = module.activeAnchors();
+            var active = module.type.equals("armor") ? module.anchors : module.activeAnchors();
             if (module.type.equals("wireless_redstone") && mark.getBoolean("Invalidated"))
                 module.invalidRedstoneFaces |= 1L << active.size();
             active.add(anchor);
+        }
+        if (module.type.equals("armor")) {
+            var corners = tag.getList(ArmorWeakPoint.RECTANGLE_ANCHORS, Tag.TAG_COMPOUND);
+            for (int i = 0; i < Math.min(2, corners.size()); i++) {
+                var anchor = ModuleAnchor.load(corners.getCompound(i));
+                if (anchor != null) module.armorRectangleAnchors.add(anchor);
+            }
+            module.armorRectangleInvalidated = tag.getBoolean(ARMOR_RECTANGLE_INVALIDATED);
+            module.armorRectangleDetached = tag.getBoolean(ARMOR_RECTANGLE_DETACHED);
         }
         if (module.type.equals("particles") && tag.contains("ParticleAreaAnchors")) {
             module.anchors.clear(); module.particlePointAnchors.clear();
