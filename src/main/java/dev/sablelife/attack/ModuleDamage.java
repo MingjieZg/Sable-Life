@@ -2,13 +2,17 @@ package dev.sablelife.attack;
 
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 
 /** Module attacks apply their own cadence rather than inheriting vanilla hurt immunity. */
 public final class ModuleDamage {
     /** Physical module hits use ordinary armor/protection rules, unlike vanilla generic/magic. */
     public static DamageSource physical(net.minecraft.world.level.Level level) {
+        return physical(level, null);
+    }
+    public static DamageSource physical(net.minecraft.world.level.Level level, Vec3 origin) {
         return new DamageSource(level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.DAMAGE_TYPE)
-                .getHolderOrThrow(net.minecraft.world.damagesource.DamageTypes.MOB_ATTACK));
+                .getHolderOrThrow(net.minecraft.world.damagesource.DamageTypes.MOB_ATTACK), origin);
     }
     /** Boss-authored blast damage stays configured even in Peaceful; armor and blast protection still apply. */
     public static DamageSource blast(net.minecraft.world.level.Level level, net.minecraft.world.entity.Entity projectile) {

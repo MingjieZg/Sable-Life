@@ -1,12 +1,14 @@
 package dev.sablelife.module;
 
 import dev.sablelife.attack.ModuleDamage;
+import dev.sablelife.combat.SegmentBoxContact;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.sense.SensorGeometry;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
@@ -16,6 +18,9 @@ import java.util.*;
 
 /** Charge, then emit a finite beam burst. Redstone withdrawal cancels either phase. */
 public final class ModuleLaser {
+    private static final Vec3 UNIFORM_CONTACT = new Vec3(1, 1, 1);
+    private record ShieldContact(LivingEntity defender, Vec3 point, double fraction, DamageSource source) {}
+
     private static final class State {
         long ready, fireAt, finishAt, nextHit;
         final LaserBlockCut.Front cut=new LaserBlockCut.Front();
@@ -62,6 +67,23 @@ public final class ModuleLaser {
     private static boolean eligible(LivingEntity e, VirtualModule m) {
         return ModuleTargets.matches(e,m);
     }
+
+    private static ShieldContact nearestShield(ServerLevel level, Vec3 start, Vec3 end, Vec3 direction, double radius) {
+        var bounds = new AABB(start, end).inflate(radius);
+        var incoming = direction.normalize().scale(2);
+        ShieldContact nearest = null;
+        for (var defender : level.getEntitiesOfClass(LivingEntity.class, bounds,
+                e -> e.isAlive() && !e.isSpectator() && !(e instanceof Player player && player.isCreative()) && e.isBlocking())) {
+            var contact = SegmentBoxContact.closest(start, end, defender.getBoundingBox(), UNIFORM_CONTACT);
+            if (nearest != null && contact.fraction() >= nearest.fraction()) continue;
+            var point = start.lerp(end, contact.fraction());
+            if (point.distanceToSqr(contact.point()) > radius * radius) continue;
+            var source = ModuleDamage.physical(level, defender.position().subtract(incoming));
+            if (defender.isDamageSourceBlocked(source)) nearest = new ShieldContact(defender, point, contact.fraction(), source);
+        }
+        return nearest;
+    }
+
     public static List<LivingEntity> acquireTargets(ServerLevel level, HeartBlockEntity heart, VirtualModule m, Vec3 start) {
         return acquireTargets(level, heart, m, start, ModuleTargets.attackAim(heart, m), false);
     }
@@ -298,6 +320,8 @@ public final class ModuleLaser {
             }
             boolean hit = s.firing && now >= s.nextHit && s.hits < m.value("beamHits");
             if (hit) { s.nextHit = now + (long) m.value("hitInterval"); s.hits++; }
+            boolean shieldBlockable = s.firing && m.value(ModuleFields.LASER_BLOCKABLE) == 1;
+            double radius = shieldBlockable || hit ? m.value("beamWidth") / 2 : 0;
             var damaged = new HashSet<UUID>();
             var visualEnds=new ArrayList<LaserVisual.End>();
             var body=!external&&s.firing&&continuousVisual(m)?m.anchors().getFirst().body(heart):null;
@@ -341,8 +365,13 @@ public final class ModuleLaser {
                     ModuleAudio.play(level, m, "fireSound", origin);
                 }
                 var dir = direction(heart, m, beam); var start = origin;
-                var endpoint=start.add(dir.scale(range));
-                var end=s.firing&&m.value("laserBreakBlocks")==1?LaserBlockCut.cut(level,heart,m,start,endpoint,beam.cut,now):SensorGeometry.beamEnd(level,heart.creatureId(),start,endpoint);
+                var endpoint = start.add(dir.scale(range));
+                var shield = shieldBlockable ? nearestShield(level, start, endpoint, dir, radius) : null;
+                var limit = shield == null ? endpoint : shield.point();
+                var end = s.firing && m.value("laserBreakBlocks") == 1
+                        ? LaserBlockCut.cut(level, heart, m, start, limit, beam.cut, now, shield != null)
+                        : SensorGeometry.beamEnd(level, heart.creatureId(), start, limit);
+                boolean reachedLimit = end.distanceToSqr(limit) <= 1e-6;
                 if(s.firing&&continuousVisual(m)){
                     boolean local=body!=null&&!tracking&&end.distanceToSqr(endpoint)<1e-6;
                     visualEnds.add(new LaserVisual.End(local?body.logicalPose().transformPositionInverse(end):end,local));
@@ -352,13 +381,21 @@ public final class ModuleLaser {
                     ModuleParticles.send(level, color(m), start.x, start.y, start.z, 3, .15, .15, .15, 0);
                     continue;
                 }
-                if(end.distanceToSqr(endpoint)>1e-6)SurfaceFieldImpact.terrainEnd(heart,m,end,dir);
+                if (!reachedLimit) SurfaceFieldImpact.terrainEnd(heart, m, end, dir);
                 if (!hit) continue;
-                double radius = m.value("beamWidth") / 2;
+                if (shield != null && reachedLimit) {
+                    var defender = shield.defender();
+                    if (m.value("damage") > 0 && eligible(defender, m) && !heart.relations().isOwner(defender)
+                            && damaged.add(defender.getUUID())) {
+                        ModuleDamage.hurt(defender, shield.source(), (float) m.value("damage"), heart, m);
+                    }
+                } else shield = null;
                 for (var victim : ModuleTargets.damageQuery(level, heart.creatureId(), new AABB(start, end).inflate(radius), e -> eligible(e, m))) {
                     var box = victim.getBoundingBox().inflate(radius);
                     if (!box.contains(start) && box.clip(start, end).isEmpty()) continue;
-                    var contact = dev.sablelife.combat.SegmentBoxContact.closest(start, end, victim.getBoundingBox(), new Vec3(1, 1, 1)).point();
+                    var intersection = SegmentBoxContact.closest(start, shield == null ? end : endpoint, victim.getBoundingBox(), UNIFORM_CONTACT);
+                    if (shield != null && (victim == shield.defender() || intersection.fraction() >= shield.fraction())) continue;
+                    var contact = intersection.point();
                     boolean clear = tracking && victim instanceof net.minecraft.world.entity.player.Player
                             ? SensorGeometry.visible(level, heart.creatureId(), start, contact)
                             : ModuleTargets.visible(level, heart.creatureId(), start, victim);

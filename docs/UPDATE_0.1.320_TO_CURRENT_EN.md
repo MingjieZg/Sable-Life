@@ -1,11 +1,17 @@
 # Updates from 0.1.320 to the current build
 
-## Unreleased
+## 0.1.469 branch test build
 
 ### Heart Core Override
 
 - Enable Allow Override in a Creative Heart Core's settings. Charge, control duration and cooldown default to 5, 15 and 45 seconds. Aim the Override Tool at the body or an attached part to check the status, then hold Use to charge. Releasing, taking attack damage, moving or leaving interaction range interrupts charging. The struck part emits one rising cue per second and a pulse on completion. After control ends, a single cooldown applies to the core for all players.
 - An overridden core temporarily uses the operator's identifiable faction and its own targeting lists. When the operator has no unambiguous faction, the core treats the operator as friendly. Shift-right-click the core with a Command Wand to bind attack orders for the control window. Entry 148. [Java addon API](MODULE_ADDON_API.md#heart-core-override)
+
+### Laser shield blocking
+
+- Laser gains Shield can block. It defaults to Off for new and existing modules. When enabled, a shield raised toward an incoming beam stops that beam. Visual effects and terrain cutting end at the shield, protecting targets behind it. Shield wear follows vanilla rules at the configured damage interval. Entry 149, manual revision 273.
+
+## Unreleased
 
 ### Redstone Core target whitelist and factions
 

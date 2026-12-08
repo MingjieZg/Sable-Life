@@ -9,6 +9,7 @@ public final class ModuleFields {
     public static final String MELEE_VANILLA_KNOCKBACK = "meleeVanillaKnockback";
     public static final String REDSTONE_RAMP_RELEASE_TIME = "redstoneRampReleaseTime";
     public static final String ARENA_SHAPE = "arenaShape";
+    public static final String LASER_BLOCKABLE = "laserBlockable";
     public static final String SENSOR_OUTPUT_MODE = "sensorOutputMode";
     public static final String SENSOR_DISTANCE_MIN = "sensorDistanceMin";
     public static final String SENSOR_DISTANCE_MAX = "sensorDistanceMax";
@@ -118,7 +119,7 @@ public final class ModuleFields {
                     "spawnDelay", "spawnCooldown", "spawnLimit", "spawnEvent");
             case "quake" -> List.of("quakeMode", "quakeOrigin", "target", "targetMultiple", "quakeDetectRange", "quakeRange", "quakeWidth", "quakeSpeed", "warningTime", "damage", "quakeLaunch", "quakePush", "quakeRise", "quakeGrounded", "quakeReach", "quakeWaves", "quakeGap", "interval", "direction", "quakeColor", "warningSound", "quakeSound", "particles");
             case "ground_strike" -> List.of("strikeMode", "target", "targetMultiple", "strikeStart", "strikeRadius", "strikeRange", "strikeRays", "strikeRandomCount", "damage", "interval", "warningTime", "projectile", "projectileHitbox", "strikeItemSize", "strikeItemMode", "strikeItemX", "strikeItemY", "strikeItemZ", "particles", "strikeSpeed", "strikeHeight", "strikeColor", "direction", "strikeStep", "waveDelay", "fallSound", "impactSound", "impactVisual","impactParticles","impactSpreadMode","impactSpreadRadius","impactCount");
-            case "laser" -> List.of("laserAim", "shotHorizontal", "shotVertical", "laserTracking", "laserFollow", "target", "targetMultiple", "beamLength", "laserBreakBlocks", "laserBreakMode", "laserBreakSpeed", "damage", "chargeTime", "beamHits", "hitInterval", "interval", "sweepAngle", "sweepSpeed", "verticalSweepAngle", "verticalSweepSpeed", "beamWidth", "direction", "laserVisualStyle", "beamColor", "particles", "laserParticleSpacing", "chargeSound", "fireSound");
+            case "laser" -> List.of("laserAim", "shotHorizontal", "shotVertical", "laserTracking", "laserFollow", "target", "targetMultiple", "beamLength", "laserBreakBlocks", "laserBreakMode", "laserBreakSpeed", "damage", LASER_BLOCKABLE, "chargeTime", "beamHits", "hitInterval", "interval", "sweepAngle", "sweepSpeed", "verticalSweepAngle", "verticalSweepSpeed", "beamWidth", "direction", "laserVisualStyle", "beamColor", "particles", "laserParticleSpacing", "chargeSound", "fireSound");
             case "slash" -> List.of("shotAim","target","targetMultiple","targetRange","startDistance","slashHorizontal","slashVertical","direction","slashLength","slashWidth","range","slashSpeed","slashCount","slashFan","slashRoll","damage","slashBlockable","slashIgnite","burn","interval","slashVisual","slashColor","particles","effects","flightSound","slashFlightSound");
             case "sphere_blast" -> List.of("releasePosition","target","targetMultiple","castTargetRange","startDistance","sphereDistance","blastRadius","damage","chargeTime","sphereChargeSpeed","interval","direction","blastBlocks","sphereChargeParticles","chargeSound","sphereBlastParticles","blastSound","effects");
             case "armor" -> List.of("armorWholeBody","armorProjectileOnly","armorRules");
@@ -291,7 +292,7 @@ public final class ModuleFields {
                 c("homingMode", "homing_direct", "homing_shulker"), n("homingTracking", .01, 1, .5), n("speed", .05, 2, .3), t("homingLife", 1, 1200, 200), n("damage", 0, 1000, 6), t("interval", 1, 12000, 80),
                 c("particles", "particles"), c("chargeSound", "library"), c("fireSound", "library"), c("impactSound", "library"), c("blastSound", "library")), false);
         case "laser" -> List.of(c("laserAim", "fixed", "laser_auto"), n("laserTracking", .1, 1, 1), n("laserFollow", .01, 1, .1), target(0),
-                n("beamLength", 1, 128, 32), c("laserBreakBlocks","off","on"),c("laserBreakMode","laser_clear_line","laser_cut_forward"),n("laserBreakSpeed",.1,128,16), n("damage", .1, 1000, 6), t("chargeTime", 0, 1200, 40),
+                n("beamLength", 1, 128, 32), c("laserBreakBlocks","off","on"),c("laserBreakMode","laser_clear_line","laser_cut_forward"),n("laserBreakSpeed",.1,128,16), n("damage", .1, 1000, 6), c(LASER_BLOCKABLE,"off","on"), t("chargeTime", 0, 1200, 40),
                 n("beamHits", 1, 100, 5), t("hitInterval", 1, 200, 10), t("interval", 1, 12000, 60),
                 n("beamWidth", .1, 4, .5), n("sweepAngle", -180, 180, 0), n("sweepSpeed", 0, 720, 0), n("verticalSweepAngle", -180, 180, 0), n("verticalSweepSpeed", 0, 720, 0), n("laserParticleSpacing", .25, 32, 4), direction(), c("laserVisualStyle","laser_continuous","laser_legacy"), c("beamColor", "strike_red", "strike_orange", "strike_blue", "strike_purple", "strike_green", "strike_white", "strike_yellow"),
                 c("particles", "particles"), c("chargeSound", "library"), c("fireSound", "library"));
