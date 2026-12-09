@@ -1,5 +1,6 @@
 package dev.sablelife.module;
 
+import dev.sablelife.attack.ModuleShot;
 import dev.sablelife.heart.HeartBlockEntity;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -15,7 +16,9 @@ import java.util.*;
 
 /** A finite formation per trigger session. Each member owns its lifetime, audio and attack clocks. */
 public final class ModuleSummonedWeapon {
-    public static final Set<String> ATTACKS=Set.of("gun","arrow","flame","laser","slash","ground_strike","quake","pull","freeze","pulse","grab");
+    private static final int MAX_MORTAR_SHELLS = 64;
+    public static final Set<String> ATTACKS = Set.of("gun", "arrow", "flame", "laser", "slash", "ground_strike",
+            "quake", "pull", "freeze", "pulse", "grab", "mortar", "sphere_blast", VirtualModule.SENSOR_MINE, "homing");
     public record Frame(Vec3 item,Vec3 muzzle,Vec3 direction,Quaterniond aim,Quaterniond visual){}
     private static final class Visual extends Display.ItemDisplay {
         Visual(ServerLevel level){super(EntityType.ITEM_DISPLAY,level);}
@@ -24,11 +27,15 @@ public final class ModuleSummonedWeapon {
     private static final class State {
         final UUID audioId;final VirtualModule attack;final long spawnAt,end,attackAt;
         final VirtualModule lifecycle;final Vec3 fixedPoint,fixedDirection,localOffset;final ModuleCombat combat=new ModuleCombat();final ModuleLaser laser=new ModuleLaser();final ModuleSlash slash=new ModuleSlash();final ModuleGroundStrike strike=new ModuleGroundStrike();final ModuleQuake quake=new ModuleQuake();final ModulePull pull=new ModulePull();final ModuleFreeze freeze=new ModuleFreeze();final ModuleGrab grab=new ModuleGrab();
+        final ModuleSphereBlast sphere;
         final SightMemory memory = new SightMemory();
         int moduleRevision;
-        UUID target;long targetRevision=Long.MIN_VALUE;Vec3 direction;Frame frame;Visual display;boolean started,finished;
+        UUID target;long targetRevision=Long.MIN_VALUE;Vec3 direction;Frame frame;Visual display;boolean started,finished,mineAttempted;
         State(VirtualModule source,VirtualModule summon,Vec3 point,Vec3 forward,Vec3 localOffset,long spawnAt,UUID audioId){
-            attack=VirtualModule.load(source.save());attack.edit("enabled",1,"");attack.edit("trigger",0,"");attack.edit("shotAim",0,"");attack.edit("laserAim",0,"");attack.edit("sweepAngle",0,"");attack.edit("verticalSweepAngle",0,"");attack.edit("target",summon.value("target"),"");attack.edit("releasePosition",0,"");attack.edit("quakeOrigin",0,"");lifecycle=VirtualModule.load(summon.save());
+            attack=VirtualModule.load(source.save());attack.edit("enabled",1,"");attack.edit("trigger",0,"");attack.edit("shotAim",0,"");attack.edit("laserAim",0,"");attack.edit("sweepAngle",0,"");attack.edit("verticalSweepAngle",0,"");attack.edit("target",summon.value("target"),"");
+            if (!source.type().equals(VirtualModule.SENSOR_MINE)) attack.edit("releasePosition", 0, "");
+            attack.edit("quakeOrigin",0,"");lifecycle=VirtualModule.load(summon.save());
+            sphere = source.type().equals("sphere_blast") ? new ModuleSphereBlast() : null;
             fixedPoint=point;fixedDirection=forward;direction=forward;this.localOffset=localOffset;this.spawnAt=spawnAt;end=spawnAt+(long)summon.value("summonDuration");attackAt=spawnAt+(long)summon.value("summonWindup");this.audioId=audioId;
         }
     }
@@ -46,9 +53,28 @@ public final class ModuleSummonedWeapon {
         }
     }
     private final Map<UUID,List<Group>> states=new HashMap<>();private final Map<UUID,Long> held=new HashMap<>();private ServerLevel level;private long lastTick=Long.MIN_VALUE;
-    private void stop(State s){if(s.finished)return;if(s.display!=null){s.display.discard();s.display=null;}s.combat.clear();s.laser.clear();s.slash.clear();s.strike.clear();s.quake.clear();s.pull.clear();s.freeze.clear();s.grab.clear();if(s.started&&level!=null)ModuleAudio.stop(level,s.audioId);if(s.started&&s.frame!=null&&level!=null)lifecycle(level,s.lifecycle,s.frame.item(),false);s.target=null;s.finished=true;}
+    private final ModuleHoming.Summoned homing = new ModuleHoming.Summoned();
+    private final Set<ModuleShot> mortarShells = new HashSet<>();
+    private void stop(State s) {
+        if (s.finished) return;
+        if (s.display != null) { s.display.discard(); s.display = null; }
+        s.combat.clear();s.laser.clear();s.slash.clear();s.strike.clear();s.quake.clear();s.pull.clear();s.freeze.clear();s.grab.clear();
+        if (s.sphere != null) s.sphere.clear();
+        else if (s.attack.type().equals("homing")) homing.stop(s.audioId);
+        else if (s.started && level != null) ModuleAudio.stop(level, s.audioId);
+        if (s.started && s.frame != null && level != null) lifecycle(level, s.lifecycle, s.frame.item(), false);
+        s.target = null;
+        s.finished = true;
+    }
     private void stop(Group group){group.members.forEach(this::stop);group.targets.suspend();group.ready.clear();group.points.clear();}
-    public void clear(){states.values().forEach(groups->groups.forEach(this::stop));states.clear();held.clear();level=null;lastTick=Long.MIN_VALUE;}
+    public void mineOutputChannelDeleted(int index) {
+        for (var groups : states.values()) for (var group : groups) for (var member : group.members) {
+            if (!member.finished && member.attack.type().equals(VirtualModule.SENSOR_MINE)) {
+                member.attack.wirelessChannelDeleted(index);
+            }
+        }
+    }
+    public void clear(){states.values().forEach(groups->groups.forEach(this::stop));homing.clear();mortarShells.forEach(ModuleShot::discard);mortarShells.clear();states.clear();held.clear();level=null;lastTick=Long.MIN_VALUE;}
     private static void lifecycle(ServerLevel level,VirtualModule config,Vec3 point,boolean spawn){
         var child=config.movementParticles(spawn?"Spawn":"End");if(child!=null)for(var entry:child.particleEntries())ModuleParticles.send(level,entry,point.x,point.y,point.z,1,0,0,0,0);
         // Separate one-shot owner: removing the weapon must not immediately cancel its final cue.
@@ -77,6 +103,7 @@ public final class ModuleSummonedWeapon {
     public void tick(HeartBlockEntity heart){
         if(!(heart.getLevel() instanceof ServerLevel server))return;level=server;long now=level.getGameTime();if(now==lastTick)return;lastTick=now;
         if(!heart.operational()){clear();return;}
+        if (!mortarShells.isEmpty()) mortarShells.removeIf(ModuleShot::isRemoved);
         var powered=new HashSet<UUID>();
         for(var m:heart.modules().all()){
             if(!m.type().equals("summoned_weapon")||!HeartModules.triggered(m,heart))continue;
@@ -153,7 +180,14 @@ public final class ModuleSummonedWeapon {
                     var aimedAt = inheriting ? moveTarget : SummonTargetCache.resolveInherited(level, heart, m, member.target);
                     canAttack = aimedAt != null && ModuleTargets.visible(level, heart.creatureId(), member.frame.muzzle, aimedAt);
                 }
-                if(canAttack && now>=member.attackAt)switch(member.attack.type()){
+                if (now < member.attackAt) continue;
+                if (member.sphere != null) {
+                    member.sphere.tickEmitter(heart, member.attack, canAttack);
+                    continue;
+                }
+                if (!canAttack) continue;
+                UUID selectedTarget = targeting ? (inheriting ? group.preferred.id() : member.target) : null;
+                switch (member.attack.type()) {
                     case "laser"->member.laser.tickEmitter(heart,member.attack);
                     case "slash"->member.slash.tickEmitter(heart,member.attack);
                     case "ground_strike"->member.strike.tickEmitter(heart,member.attack);
@@ -161,6 +195,19 @@ public final class ModuleSummonedWeapon {
                     case "pull"->member.pull.tickEmitter(heart,member.attack);
                     case "freeze"->member.freeze.tickEmitter(heart,member.attack);
                     case "grab"->member.grab.tickEmitter(heart,member.attack);
+                    case "mortar" -> {
+                        if (mortarShells.size() < MAX_MORTAR_SHELLS) {
+                            var shell = member.combat.tickMortarEmitter(heart, member.attack, selectedTarget, targeting);
+                            if (shell != null) mortarShells.add(shell);
+                        }
+                    }
+                    case "homing" -> homing.tick(heart, member.attack, selectedTarget, targeting);
+                    case VirtualModule.SENSOR_MINE -> {
+                        if (!member.mineAttempted && (!targeting || selectedTarget != null || !MineSpread.targetsFeet(member.attack))) {
+                            member.mineAttempted = true;
+                            heart.modules().sensorMine().deploySummoned(heart, member.attack, selectedTarget, targeting);
+                        }
+                    }
                     default->member.combat.tickEmitter(heart,member.attack);
                 }
             }

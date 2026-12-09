@@ -10,28 +10,67 @@ public final class ModuleFields {
     public static final String REDSTONE_RAMP_RELEASE_TIME = "redstoneRampReleaseTime";
     public static final String ARENA_SHAPE = "arenaShape";
     public static final String LASER_BLOCKABLE = "laserBlockable";
+    public static final String WINGTIP_TRAIL_LIFE = "wingtipTrailLife";
+    public static final String WINGTIP_TRAIL_COLOR = "wingtipTrailColor";
     private static final Field LEGACY_ARMOR_WHOLE_BODY = c("armorWholeBody", "off", "on");
     public static final String INTERACTION_USE_ITEM = "interactionUseItem";
     public static final String INTERACTION_ITEM = "interactionItem";
     public static final String SENSOR_OUTPUT_MODE = "sensorOutputMode";
     public static final String SENSOR_DISTANCE_MIN = "sensorDistanceMin";
     public static final String SENSOR_DISTANCE_MAX = "sensorDistanceMax";
+    public static final String MINE_LINE_ANGLE = "mineLineAngle";
+    public static final String MINE_RING_FILL = "mineRingFill";
+    public static final String MINE_DENSITY = "mineDensity";
+    public static final String MINE_DEPLOY_MODE = "mineDeployMode";
+    public static final String MINE_DEPLOY_TIME = "mineDeployTime";
+    public static final String MINE_RELEASE_SOUND = "mineReleaseSound";
+    public static final String MINE_DEPLOY_PARTICLES = "mineDeployParticles";
+    public static final String MINE_ARC_TRAIL_PARTICLES = "mineArcTrailParticles";
+    public static final String MINE_KNOCKBACK = "mineKnockback";
+    public static final String MINE_VERTICAL_LAUNCH = "mineVerticalLaunch";
+    public static final String MINE_TRIGGER_SOUND = "mineTriggerSound";
+    public static final String MINE_BLAST_PATTERN = "mineBlastPattern";
+    public static final String QUAKE_REVERSE = "quakeReverse";
+    private static final int MAX_LAUNCH_HEIGHT = 32;
     public static boolean sensorDistanceOutput(VirtualModule module) {
         return module.type().equals("sensor") && module.value(SENSOR_OUTPUT_MODE) == 1;
     }
     public static boolean sensorDistanceField(String key) {
         return key.equals(SENSOR_DISTANCE_MIN) || key.equals(SENSOR_DISTANCE_MAX);
     }
+    public static boolean signalStrengthField(String key) {
+        return switch (key) {
+            case "redstonePower", "redstoneRampStart", "redstoneRampEnd", "sensorPower",
+                    "accumPower", "logicPower", "hitPower", "phasePower", "eventPower" -> true;
+            default -> false;
+        };
+    }
     public static final int ARENA_ANNOUNCEMENT_LENGTH = 256;
     public static final int ARENA_BATTLE_MIN_TICKS = 100;
     public static final int ARENA_BATTLE_MAX_TICKS = 72000;
     public static boolean mineFieldVisible(VirtualModule module, String key) {
         int spread = (int) module.value("mineSpread");
+        boolean insideRing = spread == 3 && module.value(MINE_RING_FILL) == 1;
+        int deployMode = (int) module.value(MINE_DEPLOY_MODE);
+        boolean targetFeet = module.value("releasePosition") == 1;
+        boolean customBlast = module.value("impactVisual") == 1;
+        boolean expandedBlast = customBlast && module.value(MINE_BLAST_PATTERN) != 0;
         return switch (key) {
-            case "mineDistribution", "mineSpacing" -> spread != 0;
+            case "startDistance" -> !targetFeet;
+            case "castTargetRange" -> targetFeet;
+            case "mineDistribution" -> spread != 0;
+            case "mineSpacing" -> spread != 0 && !insideRing;
             case "mineLength" -> spread == 1 || spread == 2;
+            case MINE_LINE_ANGLE -> spread == 1;
             case "mineWidth" -> spread == 2;
-            case "mineRingRadius" -> spread == 3;
+            case "mineRingRadius", MINE_RING_FILL -> spread == 3;
+            case MINE_DENSITY -> insideRing;
+            case MINE_DEPLOY_TIME, MINE_RELEASE_SOUND -> deployMode != 0;
+            case MINE_DEPLOY_PARTICLES -> deployMode == 2;
+            case MINE_ARC_TRAIL_PARTICLES -> deployMode == 1;
+            case "impactParticles", MINE_BLAST_PATTERN -> customBlast;
+            case "impactSpreadMode", "impactCount" -> expandedBlast;
+            case "impactSpreadRadius" -> expandedBlast && module.value("impactSpreadMode") == 1;
             default -> true;
         };
     }
@@ -130,7 +169,7 @@ public final class ModuleFields {
                     "spawnPosition", "spawnAnchor", "direction", "startDistance",
                     "spawnOffsetX", "spawnOffsetY", "spawnOffsetZ", "spawnYaw", "spawnPitch", "spawnRoll",
                     "spawnDelay", "spawnCooldown", "spawnLimit", "spawnEvent");
-            case "quake" -> List.of("quakeMode", "quakeOrigin", "target", "targetMultiple", "quakeDetectRange", "quakeRange", "quakeWidth", "quakeSpeed", "warningTime", "damage", "quakeLaunch", "quakePush", "quakeRise", "quakeGrounded", "quakeReach", "quakeWaves", "quakeGap", "interval", "direction", "quakeColor", "warningSound", "quakeSound", "particles");
+            case "quake" -> List.of("quakeMode", QUAKE_REVERSE, "quakeOrigin", "target", "targetMultiple", "quakeDetectRange", "quakeRange", "quakeWidth", "quakeSpeed", "warningTime", "damage", "quakeLaunch", "quakePush", "quakeRise", "quakeGrounded", "quakeReach", "quakeWaves", "quakeGap", "interval", "direction", "quakeColor", "warningSound", "quakeSound", "particles");
             case "ground_strike" -> List.of("strikeMode", "target", "targetMultiple", "strikeStart", "strikeRadius", "strikeRange", "strikeRays", "strikeRandomCount", "damage", "interval", "warningTime", "projectile", "projectileHitbox", "strikeItemSize", "strikeItemMode", "strikeItemX", "strikeItemY", "strikeItemZ", "particles", "strikeSpeed", "strikeHeight", "strikeColor", "direction", "strikeStep", "waveDelay", "fallSound", "impactSound", "impactVisual","impactParticles","impactSpreadMode","impactSpreadRadius","impactCount");
             case "laser" -> List.of("laserAim", "shotHorizontal", "shotVertical", "laserTracking", "laserFollow", "target", "targetMultiple", "beamLength", "laserBreakBlocks", "laserBreakMode", "laserBreakSpeed", "damage", LASER_BLOCKABLE, "chargeTime", "beamHits", "hitInterval", "interval", "sweepAngle", "sweepSpeed", "verticalSweepAngle", "verticalSweepSpeed", "beamWidth", "direction", "laserVisualStyle", "beamColor", "particles", "laserParticleSpacing", "chargeSound", "fireSound");
             case "slash" -> List.of("shotAim","target","targetMultiple","targetRange","startDistance","slashHorizontal","slashVertical","direction","slashLength","slashWidth","range","slashSpeed","slashCount","slashFan","slashRoll","damage","slashBlockable","slashIgnite","burn","interval","slashVisual","slashColor","particles","effects","flightSound","slashFlightSound");
@@ -138,9 +177,12 @@ public final class ModuleFields {
             case "armor" -> List.of(ArmorWeakPoint.SCOPE, ArmorWeakPoint.SHAPE, ArmorWeakPoint.RADIUS, ArmorWeakPoint.OFFSET_U, ArmorWeakPoint.OFFSET_V,
                     "armorProjectileOnly", "armorRules");
             case "melee" -> List.of("damage", "interval", MELEE_DISABLE_SHIELD, MELEE_SHIELD_BREAK_SOUND, "meleeHitLimit", "startDistance", "meleeLength", "meleeWidth", "meleeHeight", "meleeHorizontal", "meleeVertical", "knockback", MELEE_VANILLA_KNOCKBACK, "burn", "effects", "meleeBreakBlocks", "meleeProtected", "meleeDebris", "meleeDrops");
-            case VirtualModule.SENSOR_MINE -> List.of("mineSpread", "mineDistribution", "mineLength", "mineWidth", "mineRingRadius", "mineSpacing",
-                    "startDistance", "mineLifetime", "mineArmDelay", "mineArmSound", "target", "mineDetectRadius", "blastDamage", "blastRadius", "blastBlocks",
-                    "impactArea", "sensorChannel", "sensorPower", "minePulse", "projectile", "displaySize", "displayX", "displayY", "displayZ",
+            case VirtualModule.SENSOR_MINE -> List.of("releasePosition", "castTargetRange", "mineSpread", "mineDistribution", "mineLength", MINE_LINE_ANGLE, "mineWidth",
+                    "mineRingRadius", MINE_RING_FILL, MINE_DENSITY, "mineSpacing", "startDistance", MINE_DEPLOY_MODE,
+                    MINE_DEPLOY_TIME, MINE_RELEASE_SOUND, MINE_ARC_TRAIL_PARTICLES, MINE_DEPLOY_PARTICLES, "mineLifetime", "mineArmDelay", "mineArmSound",
+                    MINE_TRIGGER_SOUND, "target", "mineDetectRadius", "blastDamage", "blastRadius", MINE_KNOCKBACK, MINE_VERTICAL_LAUNCH,
+                    "blastBlocks", "impactVisual", "impactParticles", MINE_BLAST_PATTERN, "impactSpreadMode", "impactSpreadRadius", "impactCount",
+                    "effects", "impactArea", "sensorChannel", "sensorPower", "minePulse", "projectile", "displaySize", "displayX", "displayY", "displayZ",
                     "displayRotX", "displayRotY", "displayRotZ");
             case "surface_field" -> List.of("fieldRelease","target","fieldShape","fieldRadius","fieldLength","fieldWidth","fieldAngle","fieldPlacement","fieldDuration","damage","hitInterval","fieldBurn","burn","particles","density","effects","fieldBlast","fieldBlastDelay","blastDamage","blastBlocks","fieldBlastParticles","blastSound");
             case "flame" -> List.of("direction", "shotHorizontal", "shotVertical", "range", "damage", "flameDirectHit", "interval", "flameSpeed", "particles", "effects", "flameShape", "flameFanAngle", "width", "burn", "fireSound");
@@ -255,8 +297,11 @@ public final class ModuleFields {
         case "motion_damping" -> PhysicsModuleFields.damping();
         case "distortion_trail" -> List.of(c("trailStyle", "trail_refraction", "trail_wingtip"),
                 n("trailLength",.1,64,3),n("trailWidth",.1,64,1),n("trailHeight",.1,64,1),n("trailLineWidth",.01,1,.08),
+                new Field(WINGTIP_TRAIL_COLOR, 0, 6, 5, 1,
+                        List.of("strike_red", "strike_orange", "strike_blue", "strike_purple", "strike_green", "strike_white", "strike_yellow")),
                 n("trailOffset",-64,64,0),n("trailOffsetX",-64,64,0),n("trailOffsetY",-64,64,0),n("trailOffsetZ",-64,64,0),
                 n("trailThreshold",0,100,.5),t("trailLife",1,60,10),
+                t(WINGTIP_TRAIL_LIFE, 1, WingtipTrailPacket.MAX_LIFE_TICKS, 40),
                 n("trailDistortion",0,1,.35),n("trailOpacity",0,1,.65),n("trailSpacing",.1,4,.35),n("trailRange",1,256,64));
         case "summoned_weapon" -> List.of(t("summonWindup",0,12000,0),c("projectile","item"),c("summonAttack","summon_select"),n("displaySize",.05,32,1),n("summonCount",1,32,1),c("summonFormation","homing_arc","homing_line","homing_star","homing_star_vertical","homing_circle","homing_circle_vertical","homing_backslash","homing_slash"),n("summonRadius",0,32,3),n("summonSpacing",0,32,2),n("summonFan",0,180,120),n("summonFormationRoll",-180,180,0),n("summonFormationYaw",-180,180,0),t("summonDeployGap",0,200,0),direction(),n("startDistance",0,64,2),n("displayX",-64,64,0),n("displayY",-64,64,0),n("displayZ",-64,64,0),c("summonPosition","summon_follow","summon_world"),c("summonAim","summon_fixed","summon_target"),target(2),n("targetRange",1,256,64),n("summonTurnSpeed",1,180,15),n("summonYaw",-180,180,0),n("summonPitch",-90,90,0),n("displayRotX",-180,180,0),n("displayRotY",-180,180,0),n("displayRotZ",-180,180,0),n("summonMuzzleX",-32,32,0),n("summonMuzzleY",-32,32,0),n("summonMuzzleZ",-32,32,0),t("summonDuration",1,12000,100),c("summonSpawnParticles","particles"),c("summonSpawnSound","library"),c("summonEndParticles","particles"),c("summonEndSound","library"));
         case "block_interaction" -> List.of(c("interactionSpace","interaction_world","interaction_structure"),c("interactionMode","interaction_once","interaction_repeat"),
@@ -283,14 +328,22 @@ public final class ModuleFields {
                 n("messageRadius", 1, 256, 64), c("messageGlobal", "off", "on"));
         case "signal_turn" -> turnFields();
         case "hit_counter" -> List.of(n("hitThreshold",1,10000,5),n("hitSource",0,HeartModules.LIMIT,0),t("hitGap",0,1200,0),n("hitChannel",0,65535,0),n("hitPower",1,15,15),t("hitPulse",1,12000,20),c("redstoneFrequency","frequency"));
-        case VirtualModule.SENSOR_MINE -> List.of(c("mineSpread", "mine_point", "mine_line", "mine_rectangle", "mine_ring"),
-                c("mineDistribution", "mine_uniform", "mine_random"), n("mineLength", 1, 32, 6), n("mineWidth", 1, 32, 4),
-                n("mineRingRadius", 1, 16, 3), n("mineSpacing", 1, 16, 2), n("startDistance", 0, 32, 2),
-                t("mineLifetime", 20, 12000, 600), t("mineArmDelay", 0, 1200, 20), c("mineArmSound", "library"), target(2), n("mineDetectRadius", .25, 16, 1.5),
-                n("blastDamage", 0, 1000, 6), n("blastRadius", .5, 16, 3), c("blastBlocks", "off", "on"),
+        case VirtualModule.SENSOR_MINE -> impactVisualFields(List.of(c("releasePosition", "release_marked", "release_target_feet"),
+                n("castTargetRange", 1, 128, 32), c("mineSpread", "mine_point", "mine_line", "mine_rectangle", "mine_ring"),
+                c("mineDistribution", "mine_uniform", "mine_random"), n("mineLength", 1, 32, 6), n(MINE_LINE_ANGLE, -180, 180, 0), n("mineWidth", 1, 32, 4),
+                n("mineRingRadius", 1, 16, 3), c(MINE_RING_FILL, "mine_ring_edge", "mine_ring_inside"),
+                n(MINE_DENSITY, 1, MineSpread.MAX_BATCH, 12), n("mineSpacing", 1, 16, 2), n("startDistance", 0, 32, 2),
+                c(MINE_DEPLOY_MODE, "mine_deploy_direct", "mine_deploy_arc", "mine_deploy_effect"),
+                t(MINE_DEPLOY_TIME, 1, 100, 12), c(MINE_RELEASE_SOUND, "library"),
+                c(MINE_ARC_TRAIL_PARTICLES, "particles"), c(MINE_DEPLOY_PARTICLES, "particles"),
+                t("mineLifetime", 20, 12000, 600), t("mineArmDelay", 0, 1200, 20), c("mineArmSound", "library"),
+                c(MINE_TRIGGER_SOUND, "library"), target(2), n("mineDetectRadius", .25, 16, 1.5),
+                n("blastDamage", 0, 1000, 6), n("blastRadius", .5, 16, 3), n(MINE_KNOCKBACK, 0, 8, 0),
+                n(MINE_VERTICAL_LAUNCH, 0, MAX_LAUNCH_HEIGHT, 0), c("blastBlocks", "off", "on"),
+                c(MINE_BLAST_PATTERN, "mine_blast_center", "mine_blast_disk", "mine_blast_ring", "mine_blast_hemisphere"),
                 n("sensorChannel", 0, 65535, 0), n("sensorPower", 1, 15, 15), t("minePulse", 1, 1200, 4),
                 c("projectile", "item"), n("displaySize", .05, 4, .35), n("displayX", -4, 4, 0), n("displayY", -4, 4, 0),
-                n("displayZ", -4, 4, 0), n("displayRotX", -180, 180, 0), n("displayRotY", -180, 180, 0), n("displayRotZ", -180, 180, 0));
+                n("displayZ", -4, 4, 0), n("displayRotX", -180, 180, 0), n("displayRotY", -180, 180, 0), n("displayRotZ", -180, 180, 0)));
         case "surface_field" -> List.of(c("fieldRelease","field_impact"),target(2),c("fieldShape","field_circle","field_rectangle"),n("fieldRadius",.25,16,4),n("fieldLength",.25,32,8),n("fieldWidth",.25,32,2),n("fieldAngle",-180,180,0),c("fieldPlacement","field_centered","field_ahead"),t("fieldDuration",1,12000,160),n("damage",0,1000,3),t("hitInterval",1,12000,20),c("fieldBurn","off","on"),n("burn",0,30,3),c("particles","particles"),n("density",0,128,24),
                 c("fieldBlast","off","on"),t("fieldBlastDelay",0,12000,20),n("blastDamage",0,1000,20),c("blastBlocks","off","on"),c("fieldBlastParticles","particles"),c("blastSound","library"));
         case "health_adjustment" -> List.of(n("healthAmount",-1000000,1000000,10),c("healthUnits","health_hp","health_percent"),c("healthMode","health_once","health_periodic"),t("healthInterval",1,12000,20),c("healthLethal","off","on"));
@@ -306,9 +359,9 @@ public final class ModuleFields {
                 c("moveArrivalParticles","particles"),c("moveArrivalSound","library"),n("moveArrivalSoundVolume",0,4,1),n("moveArrivalSoundRadius",1,256,32));
         case "sequence" -> List.of(c("sequenceSteps", "sequence_editor"), c("sequenceRepeat", "sequence_once", "sequence_repeat"), c("stopOnLow", "off", "on"), n("resetChannel", 0, 65535, 0), c("resetSource", "sequence_external", "sequence_internal"));
         case "arena" -> arenaWithTitles(List.of(c(ARENA_SHAPE, "arena_circle", "arena_square"), n("arenaRadius", 4, 256, 48), n("warningRange", 4, 256, 64), t("countdown", 20, 1200, 100), new Field("arenaDeath", 0, 1, 1, 1, List.of("off", "on")), t("arenaPlayerDeathCountdown", 20, 1200, 100), c("arenaForceReturn", "off", "on"), c("arenaReturn", "off", "on"),c("arenaBuffEnabled","off","on"),c("arenaBuffGroups","arena_buff_editor"),c("arenaRespawnEnabled","off","on"),t("arenaRespawnDelay",100,72000,1200),c("arenaRespawnRecord","arena_respawn_record"),c("arenaRespawnClear","arena_respawn_clear"),c("arenaRespawnBattleTimer","off","on"),t("arenaRespawnBattleLimit",ARENA_BATTLE_MIN_TICKS,ARENA_BATTLE_MAX_TICKS,6000),n("arenaRespawnAnnouncement",0,ARENA_ANNOUNCEMENT_LENGTH,0),n("arenaDefeatAnnouncement",0,ARENA_ANNOUNCEMENT_LENGTH,0)));
-        case "quake" -> List.of(c("quakeMode", "quake_line", "quake_ring", "quake_area"), c("quakeOrigin", "marked", "quake_target_feet"),
+        case "quake" -> List.of(c("quakeMode", "quake_line", "quake_ring", "quake_area"), c(QUAKE_REVERSE, "off", "on"), c("quakeOrigin", "marked", "quake_target_feet"),
                 target(0), n("quakeDetectRange", 1, 128, 32), n("quakeRange", 1, 64, 16), n("quakeWidth", .5, 16, 3), n("quakeSpeed", .1, 4, .6),
-                t("warningTime", 1, 1200, 30), n("damage", 0, 1000, 6), n("quakeLaunch", 0, 20, 3), n("quakePush", 0, 3, .5), n("quakeRise", 0, 4, .8),
+                t("warningTime", 1, 1200, 30), n("damage", 0, 1000, 6), n("quakeLaunch", 0, MAX_LAUNCH_HEIGHT, 3), n("quakePush", 0, 3, .5), n("quakeRise", 0, 4, .8),
                 c("quakeGrounded", "on", "off"), n("quakeReach", .25, 8, 2), n("quakeWaves", 1, 8, 1), t("quakeGap", 1, 200, 12), t("interval", 1, 12000, 60),
                 direction(), c("quakeColor", "strike_red", "strike_orange", "strike_blue", "strike_purple", "strike_green", "strike_white", "strike_yellow"),
                 c("warningSound", "library"), c("quakeSound", "library"), c("particles", "particles"));

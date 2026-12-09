@@ -6,7 +6,7 @@ Downloads, screenshots and the full gameplay description are available on [Curse
 
 ## Current Source Version
 
-**0.1.458 test branch**
+**0.1.470 branch test build**
 
 [中文更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md) · [English changelog](docs/UPDATE_0.1.320_TO_CURRENT_EN.md) · [Stress-test results](docs/TEST_REPORTS.md)
 
@@ -101,13 +101,15 @@ Other mods using standard Minecraft damage or block interaction mechanics may wo
 
 `BodyCombatApi` lets addons forward projectile impacts (`projectile`), timed contact (`contact`), and radial damage (`sphere`) from their own server-side attack callbacks.
 
-The 0.1.458 test branch adds `beginMeleePhase` for melee attacks. Body blocks and overlapping Entity Hitboxes count as one target per Heart Core within each phase. Addons supply their own damage and timing and start a new phase for each distinct damage stage.
+Since 0.1.458, `beginMeleePhase` supports melee attacks. Body blocks and overlapping Entity Hitboxes count as one target per Heart Core within each phase. Addons supply their own damage and timing and start a new phase for each distinct damage stage.
 
 The public API uses Sable Life and Minecraft types. Built-in weapon adapters are optional and enable only when their required hooks pass validation.
 
 [Combat API guide and examples](docs/COMBAT_API.md) · [Melee phase example](docs/COMBAT_API.md#native-melee-phase)
 
 ### Heart Core Override API for Java addons
+
+Extend `OverrideToolItem` to give a custom item the built-in charge, takeover and HUD. For a custom HUD, use `CoreOverrideClientApi` to read the same display state on the client.
 
 Addon tools can query the settings and status of an eligible Creative Heart Core and start a validated temporary override through `CoreOverrideApi`. Each core shares its control timer and cooldown across all tools.
 

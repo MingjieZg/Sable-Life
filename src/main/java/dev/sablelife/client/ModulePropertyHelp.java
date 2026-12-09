@@ -56,6 +56,10 @@ final class ModulePropertyHelp {
                 .append("\n").append(detail);
     }
     private static String presentationKey(VirtualModule module, String key) {
+        if (module.type().equals(VirtualModule.SENSOR_MINE) && switch (key) {
+            case "impactVisual", "impactParticles", "impactSpreadMode", "impactSpreadRadius", "impactCount" -> true;
+            default -> false;
+        }) return "sensor_mine." + key;
         if (key.equals("targetMultiple") && module.type().equals("homing")) return "homingTargetAssignment";
         if (key.equals("arenaRadius") && ModuleArena.square(module)) return "arenaHalfSide";
         if (key.equals("visualTime") && SurfaceFieldSettings.isDeployableShield(module)) return "visualShieldPreviewTime";

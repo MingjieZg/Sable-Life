@@ -135,7 +135,7 @@ public final class SableLifeServerConfig {
                 .define("disabledAddonModules", java.util.List.of(), SableLifeServerConfig::validAddonIds);
         builder.pop();
         builder.push("survivalTokens");
-        TOKEN_VALUES=builder.comment("All refueling materials as item_id=energy_value, including copper. Later duplicate entries override earlier ones. An empty list disables refueling.")
+        TOKEN_VALUES=builder.comment("Item refueling materials as item_id=energy_value, including copper. Later duplicate entries override earlier ones. An empty list disables item refueling; fluid refueling is configured separately in fluidDepositValues.")
                 .define("depositValues",DEFAULT_TOKEN_VALUES,value->value instanceof java.util.List<?> entries&&entries.size()<=257
                         &&entries.stream().allMatch(entry->entry instanceof String text&&text.matches("[a-z0-9_.-]+:[a-z0-9/_.-]+=[1-9][0-9]{0,6}")&&Integer.parseInt(text.substring(text.indexOf('=')+1))<=1000000));
         FLUID_VALUES = builder.comment(

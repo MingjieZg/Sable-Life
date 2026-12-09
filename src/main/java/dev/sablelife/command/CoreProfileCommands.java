@@ -70,7 +70,7 @@ final class CoreProfileCommands {
     }
 
     private static void helpLine(CommandSourceStack source, String usage, Component description) {
-        send(source, Component.literal(COMMAND + usage + " — ").append(description));
+        HeartCommandHelp.line(source, COMMAND + usage, description);
     }
 
     private static int start(CommandSourceStack source, int seconds) {

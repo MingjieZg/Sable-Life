@@ -47,6 +47,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     public CoreRelations relations(){return relations;}
     private CoreOverrideSettings overrideSettings = CoreOverrideSettings.DEFAULTS;
     public CoreOverrideSettings overrideSettings() { return overrideSettings; }
+    void overrideChannelDeleted(int index) { overrideSettings = overrideSettings.channelDeleted(index); }
 
     public boolean supportsOverride() { return getBlockState().is(SableLife.HEART.get()); }
 

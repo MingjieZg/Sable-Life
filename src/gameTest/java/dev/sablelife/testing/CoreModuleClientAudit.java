@@ -27,6 +27,10 @@ public final class CoreModuleClientAudit {
     private static final boolean PART_DAMAGE_ONLY = Boolean.getBoolean("sablelife.partDamageUiOnly");
     private static final boolean TRACER_ONLY = Boolean.getBoolean("sablelife.projectileTracerUiOnly");
     private static final boolean SIGNAL_TURN_ONLY = Boolean.getBoolean("sablelife.signalTurnUiOnly");
+    private static final boolean MINE_LINE_ONLY = Boolean.getBoolean("sablelife.mineLineUiOnly");
+    private static final boolean MINE_DEPLOY_ONLY = Boolean.getBoolean("sablelife.mineDeployUiOnly");
+    private static final boolean MINE_HIT_ONLY = Boolean.getBoolean("sablelife.mineHitUiOnly");
+    private static final boolean MINE_RELEASE_ONLY = Boolean.getBoolean("sablelife.mineReleaseUiOnly");
     private static int phase,index,ticks,checked,pages;
     private static java.util.concurrent.CompletableFuture<?> reload;
     private static Preview screen;
@@ -53,6 +57,35 @@ public final class CoreModuleClientAudit {
                 cases.removeIf(value -> !value.type.equals("signal_turn"));
                 for (var entry : List.copyOf(cases)) cases.add(new Case(entry.kind, entry.type, "turnMode", 1));
             }
+            if (MINE_LINE_ONLY) {
+                cases.clear();
+                for (int spread = 0; spread < 4; spread++) {
+                    cases.add(new Case(0, VirtualModule.SENSOR_MINE, "mineSpread", spread));
+                }
+            }
+            if (MINE_DEPLOY_ONLY) {
+                cases.clear();
+                for (int mode = 0; mode < 3; mode++) {
+                    cases.add(new Case(0, VirtualModule.SENSOR_MINE, ModuleFields.MINE_DEPLOY_MODE, mode));
+                }
+                for (int fill = 0; fill < 2; fill++) {
+                    cases.add(new Case(0, VirtualModule.SENSOR_MINE, ModuleFields.MINE_RING_FILL, fill));
+                }
+            }
+            if (MINE_HIT_ONLY) {
+                cases.clear();
+                cases.add(new Case(0, VirtualModule.SENSOR_MINE, "impactVisual", 0));
+                for (int pattern = 0; pattern < 4; pattern++) {
+                    cases.add(new Case(0, VirtualModule.SENSOR_MINE, ModuleFields.MINE_BLAST_PATTERN, pattern));
+                }
+                cases.add(new Case(2, VirtualModule.SENSOR_MINE, ModuleFields.MINE_BLAST_PATTERN, 2));
+            }
+            if (MINE_RELEASE_ONLY) {
+                cases.clear();
+                cases.add(new Case(0, VirtualModule.SENSOR_MINE, "releasePosition", 0));
+                cases.add(new Case(0, VirtualModule.SENSOR_MINE, "releasePosition", 1));
+                cases.add(new Case(2, VirtualModule.SENSOR_MINE, "releasePosition", 1));
+            }
             if(Boolean.getBoolean("sablelife.corePatternUi")){
                 var baseline=List.copyOf(cases);
                 for(var entry:baseline)for(var field:ModuleFields.forType(entry.type))if(field.choice()&&field.choices().size()>1)
@@ -64,7 +97,7 @@ public final class CoreModuleClientAudit {
         if(++ticks<3)return;
         var value=cases.get(index);String label=mc.options.languageCode+"/"+value.kind+"/"+value.type+"/"+value.key+"="+value.value;
         try{check();checked++;System.out.println("CORE_UI_AUDIT PASS "+label);
-            if(PART_DAMAGE_ONLY||TRACER_ONLY||SIGNAL_TURN_ONLY||(value.key.equals("default")||List.of("flameShape","fieldShape","particlePattern","pullShape","laserVisual").contains(value.key))&&(value.type.equals("flame")||value.type.equals("block_interaction")||Boolean.getBoolean("sablelife.survivalAimOnly")&&List.of("arrow","gun","mortar","slash").contains(value.type)||Boolean.getBoolean("sablelife.propertyHelpPreview")&&List.of("linear_movement","sensor","health_bar","laser").contains(value.type))){
+            if(PART_DAMAGE_ONLY||TRACER_ONLY||SIGNAL_TURN_ONLY||MINE_DEPLOY_ONLY||MINE_HIT_ONLY||MINE_RELEASE_ONLY||(MINE_LINE_ONLY&&value.value==1)||(value.key.equals("default")||List.of("flameShape","fieldShape","particlePattern","pullShape","laserVisual").contains(value.key))&&(value.type.equals("flame")||value.type.equals("block_interaction")||Boolean.getBoolean("sablelife.survivalAimOnly")&&List.of("arrow","gun","mortar","slash").contains(value.type)||Boolean.getBoolean("sablelife.propertyHelpPreview")&&List.of("linear_movement","sensor","health_bar","laser").contains(value.type))){
                 var target=mc.gameDirectory.toPath().resolve("screenshots/"+mc.options.languageCode+"-"+value.kind+"-"+value.type+"-"+value.key+"-"+value.value+".png");java.nio.file.Files.createDirectories(target.getParent());
                 try(var picture=Screenshot.takeScreenshot(mc.getMainRenderTarget())){picture.writeToFile(target);}
             }
@@ -140,6 +173,77 @@ public final class CoreModuleClientAudit {
             }
         }
         int aimPage=0;
+        int mineSearchRow = -1;
+        if (MINE_RELEASE_ONLY) {
+            var scenario = cases.get(index);
+            var keys = fields.stream().map(ModuleFields.Field::key).toList();
+            boolean targetFeet = scenario.kind == 0 && scenario.value == 1;
+            if (keys.contains("releasePosition") != (scenario.kind == 0)
+                    || keys.contains("castTargetRange") != targetFeet || keys.contains("startDistance") == targetFeet) {
+                throw new AssertionError("Wrong mine release fields for " + scenario);
+            }
+            if (targetFeet) {
+                mineSearchRow = keys.indexOf("castTargetRange");
+                var range = fields.get(mineSearchRow);
+                if (range.min() != 1 || range.max() != 128
+                        || NumericWheelSteps.module(scenario.type, range.key(), range.scale(), range.min()) != 1) {
+                    throw new AssertionError("Wrong mine target range or wheel step");
+                }
+            }
+        }
+        if (MINE_HIT_ONLY) {
+            var scenario = cases.get(index);
+            var keys = fields.stream().map(ModuleFields.Field::key).toList();
+            boolean custom = scenario.key.equals(ModuleFields.MINE_BLAST_PATTERN);
+            boolean spread = custom && scenario.value > 0;
+            if (!keys.containsAll(List.of(ModuleFields.MINE_TRIGGER_SOUND, "impactVisual"))
+                    || keys.contains(ModuleFields.MINE_BLAST_PATTERN) != custom
+                    || keys.contains("impactParticles") != custom
+                    || keys.contains("impactSpreadMode") != spread
+                    || keys.contains("impactCount") != spread
+                    || keys.contains("impactSpreadRadius") != (spread && scenario.value >= 2)
+                    || Collections.frequency(keys, "effects") != (scenario.kind == 0 ? 1 : 0)) {
+                throw new AssertionError("Sensor Mine exposed the wrong detonation controls for " + scenario);
+            }
+            aimPage = keys.indexOf(scenario.key) / slots;
+        }
+        if (MINE_DEPLOY_ONLY) {
+            var scenario = cases.get(index);
+            var keys = fields.stream().map(ModuleFields.Field::key).toList();
+            boolean ring = scenario.key.equals(ModuleFields.MINE_RING_FILL);
+            boolean inside = ring && scenario.value == 1;
+            int deployMode = ring ? 0 : scenario.value;
+            if (keys.contains(ModuleFields.MINE_RING_FILL) != ring || keys.contains(ModuleFields.MINE_DENSITY) != inside
+                    || keys.contains("mineSpacing") != (ring && !inside)
+                    || keys.contains(ModuleFields.MINE_DEPLOY_TIME) != (deployMode != 0)
+                    || keys.contains(ModuleFields.MINE_RELEASE_SOUND) != (deployMode != 0)
+                    || keys.contains(ModuleFields.MINE_DEPLOY_PARTICLES) != (deployMode == 2)
+                    || keys.contains(ModuleFields.MINE_ARC_TRAIL_PARTICLES) != (deployMode == 1)
+                    || !keys.containsAll(List.of(ModuleFields.MINE_KNOCKBACK, ModuleFields.MINE_VERTICAL_LAUNCH))) {
+                throw new AssertionError("Sensor Mine exposed the wrong fields for " + scenario);
+            }
+            var launch = fields.get(keys.indexOf(ModuleFields.MINE_VERTICAL_LAUNCH));
+            if (launch.min() != 0 || launch.max() != 32
+                    || NumericWheelSteps.module(VirtualModule.SENSOR_MINE, launch.key(), launch.scale(), launch.min()) != .25)
+                throw new AssertionError("Unexpected vertical launch range or wheel step");
+            aimPage = keys.indexOf(scenario.key) / slots;
+        }
+        if (MINE_LINE_ONLY) {
+            int row = fields.stream().map(ModuleFields.Field::key).toList().indexOf(ModuleFields.MINE_LINE_ANGLE);
+            boolean line = cases.get(index).value == 1;
+            if ((row >= 0) != line) throw new AssertionError("Line rotation has the wrong visibility for this shape");
+            if (line) {
+                var angle = fields.get(row);
+                if (angle.min() != -180 || angle.max() != 180
+                        || NumericWheelSteps.module(VirtualModule.SENSOR_MINE, angle.key(), angle.scale(), angle.min()) != 5)
+                    throw new AssertionError("Unexpected line rotation range or wheel step");
+                for (String prefix : List.of("dashboard.sablelife.", "dashboard.sablelife.property_help.")) {
+                    String key = prefix + angle.key();
+                    if (Component.translatable(key).getString().equals(key)) throw new AssertionError("Untranslated field: " + key);
+                }
+                aimPage = row / slots;
+            }
+        }
         if (TRACER_ONLY) {
             boolean tracer = cases.get(index).value == 1;
             var keys = fields.stream().map(ModuleFields.Field::key).toList();
@@ -165,6 +269,10 @@ public final class CoreModuleClientAudit {
         }
         for(int n=0;n<Math.max(1,(fields.size()+slots-1)/slots);n++){
             page.setInt(screen.panel,n);sync.invoke(screen.panel);pages++;
+            if (mineSearchRow >= 0 && n == mineSearchRow / slots) {
+                var box = ((List<EditBox>) get("fields")).get(mineSearchRow % slots);
+                if (!box.visible || !box.isActive()) throw new AssertionError("Mine target range is not editable");
+            }
             for(var child:screen.panel.children())if(child instanceof AbstractWidget widget&&widget.visible){
                 if(widget.getX()<0||widget.getY()<0||widget.getX()+widget.getWidth()>screen.width||widget.getY()+widget.getHeight()>screen.height)throw new AssertionError("Widget outside viewport: "+widget.getMessage().getString());
                 if(widget.getMessage().getString().contains("dashboard.sablelife.")||widget.getMessage().getString().contains("manual.sablelife."))throw new AssertionError("Unresolved button label: "+widget.getMessage().getString());
@@ -179,6 +287,16 @@ public final class CoreModuleClientAudit {
         @Override protected void init(){
             var value=cases.get(index);type=value.type;var modules=new HeartModules();var module=modules.add(value.type);if(Boolean.getBoolean("sablelife.propertyHelpOnly")&&type.equals("linear_movement"))module.edit("linearMode",1,"");
             if(!value.key.equals("default"))module.edit(value.key,value.value,"");
+            if (MINE_LINE_ONLY && value.value == 1) module.edit(ModuleFields.MINE_LINE_ANGLE, 90, "");
+            if (MINE_DEPLOY_ONLY && value.key.equals(ModuleFields.MINE_RING_FILL)) {
+                module.edit("mineSpread", 3, "");
+                module.edit(ModuleFields.MINE_DEPLOY_MODE, 0, "");
+            }
+            if (MINE_DEPLOY_ONLY) module.edit(ModuleFields.MINE_VERTICAL_LAUNCH, 3.25, "");
+            if (MINE_HIT_ONLY && value.key.equals(ModuleFields.MINE_BLAST_PATTERN)) {
+                module.edit("impactVisual", 1, "");
+                if (value.value >= 2) module.edit("impactSpreadMode", 1, "");
+            }
             if(value.kind==1){RedstoneCorePolicy.constrainMovement(module);if(type.equals("move_set"))module.edit("ignoreConditions",1,"");}
             if(value.kind==2)SurvivalLifeCorePolicy.constrain(module);
             if (PART_DAMAGE_ONLY && module.listensToPart())
@@ -189,6 +307,22 @@ public final class CoreModuleClientAudit {
             tag.putLong("SurvivalTokens",1234);var row=tag.getList("Modules",10).getCompound(0);row.putString("Status",type.equals("damage_accumulation") && module.watchedPart()!=null ? "valid" : "unmarked");row.putString("MovementPhase","idle");row.putString("TokenFormula","free");
             var inventory=new Inventory(null);var menu=new HeartDashboardMenu(1,inventory);var paper=new ItemStack(Items.PAPER);paper.set(DataComponents.CUSTOM_DATA,CustomData.of(tag));menu.getSlot(0).set(paper);
             panel=new HeartDashboardScreen(menu,inventory,title);panel.init(minecraft,width,height);
+            if (MINE_HIT_ONLY) {
+                try {
+                    var fields = (List<ModuleFields.Field>) own("parameters");
+                    int fieldIndex = fields.stream().map(ModuleFields.Field::key).toList().indexOf(value.key);
+                    if (fieldIndex >= 0) {
+                        var page = HeartDashboardScreen.class.getDeclaredField("parameterPage");
+                        page.setAccessible(true);
+                        page.setInt(panel, fieldIndex / (int) own("parameterSlots"));
+                        var sync = HeartDashboardScreen.class.getDeclaredMethod("sync");
+                        sync.setAccessible(true);
+                        sync.invoke(panel);
+                    }
+                } catch (Exception failure) {
+                    throw new IllegalStateException(failure);
+                }
+            }
         }
         @Override public void render(GuiGraphics graphics,int x,int y,float partial){
             if(Boolean.getBoolean("sablelife.propertyHelpPreview"))try{

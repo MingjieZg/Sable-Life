@@ -2,7 +2,7 @@
 
 This guide covers the experimental combat API on Minecraft **1.21.1 / NeoForge / Java 21**. The projectile, contact, and sphere methods date to Sable Life **0.1.313**. The melee phase methods are available in a **0.1.458-based test build**. Compile against a build that includes the methods you use and retest when upgrading.
 
-The implementation is [`dev.sablelife.api.BodyCombatApi`](../src/main/java/dev/sablelife/api/BodyCombatApi.java). Bodies are real Sable-owned blocks, not proxy living entities. The API applies damage through the Life Core's damage handling, including its configured damage modifiers. It does not create a replacement entity hitbox.
+The implementation is [`dev.sablelife.api.BodyCombatApi`](../src/main/java/dev/sablelife/api/BodyCombatApi.java). Bodies are real Sable-owned blocks, not proxy living entities. The API applies damage through the Heart Core's damage handling, including its configured damage modifiers. It does not create a replacement entity hitbox.
 
 ## Dependency and execution
 
@@ -23,11 +23,11 @@ Call these methods on the **logical server's tick thread**, using a source entit
 | Method | Intended use | Return value |
 | --- | --- | --- |
 | `projectile(Projectile source, BlockHitResult hit, float damage)` | A projectile's block-hit callback | Whether a body hit was accepted; not the damage amount |
-| `contact(Entity source, BlockHitResult hit, float damage)` | A continuous or repeated attack's validated contact | Actual Life Core health removed, or `0` |
+| `contact(Entity source, BlockHitResult hit, float damage)` | A continuous or repeated attack's validated contact | Actual Heart Core health removed, or `0` |
 | `sphere(Entity source, Vec3 center, Vec3 visibilityOrigin, double radius, DoubleUnaryOperator damageAtDistance)` | One radial attack window | Number of body damage applications accepted; not total damage |
 | `sphere(..., Set<UUID> excluded)` | The same radial attack with excluded creature IDs | Same count, excluding those creatures |
 | `beginMeleePhase(LivingEntity attacker)` | Start one authored melee damage stage | A `BodyCombatApi.MeleePhase` to close at the end of the stage |
-| `MeleePhase.hitBody(DamageSource source, BlockHitResult hit, float amount)` | One validated body block contact | Actual Life Core health removed as a `float`, or `0` |
+| `MeleePhase.hitBody(DamageSource source, BlockHitResult hit, float amount)` | One validated body block contact | Actual Heart Core health removed as a `float`, or `0` |
 | `MeleePhase.hitBodies(DamageSource source, AABB worldBounds, float amount)` | One world-space melee collision box | Number of body damage applications as an `int` |
 | `MeleePhase.hitEntity(Entity target, DamageSource source, Supplier<T> nativeAttack, T skippedResult)` | Wrap the attack's normal entity-hit callback | Callback result or the supplied `skippedResult` |
 
@@ -74,17 +74,17 @@ int acceptedBodies = BodyCombatApi.sphere(
 );
 ```
 
-The distance supplied to the function is the world-space distance to a selected visible body collision box, not simply the Life Core block's position. One invocation applies at most one hit per returned creature. A later invocation is a new attack window; the caller must control repetition and any cross-window hit limits.
+The distance supplied to the function is the world-space distance to a selected visible body collision box, not simply the Heart Core block's position. One invocation applies at most one hit per returned creature. A later invocation is a new attack window; the caller must control repetition and any cross-window hit limits.
 
-The optional exclusion set contains **Life Core creature UUIDs**, not projectile UUIDs, sublevel UUIDs or marked module IDs. It can exclude a creature already handled by a direct-hit path when that matches your attack's intended direct/area damage behavior.
+The optional exclusion set contains **Heart Core creature UUIDs**, not projectile UUIDs, sublevel UUIDs or marked module IDs. It can exclude a creature already handled by a direct-hit path when that matches your attack's intended direct/area damage behavior.
 
 Sphere queries require `0 < radius <= 256` and a center-to-visibility-origin distance no greater than 256 blocks. They use loaded bodies, loaded terrain paths and a shared collision-work budget, with at most 64 returned bodies. In very large or busy scenes, a budget-limited query may return fewer targets; do not interpret the count as an exhaustive list of every body in range.
 
 ### Native melee phase
 
-Create a phase for each distinct damage stage in the weapon's normal server-side attack. Reuse it across collision callbacks and ticks that belong to that stage. Close it when the stage ends or is interrupted. Start a fresh phase when the weapon's own timing calls for another hit. The addon supplies its native range, contact checks, damage and timing. The phase keeps at most 64 Life Core claims and is scoped to the attacker and their original server level.
+Create a phase for each distinct damage stage in the weapon's normal server-side attack. Reuse it across collision callbacks and ticks that belong to that stage. Close it when the stage ends or is interrupted. Start a fresh phase when the weapon's own timing calls for another hit. The addon supplies its native range, contact checks, damage and timing. The phase keeps at most 64 Heart Core claims and is scoped to the attacker and their original server level.
 
-Use the original `DamageSource` whose `getEntity()` is the attacker. The supplier passed to `hitEntity` must deliver its native hit using the **same `DamageSource` instance**. Ordinary entities run that supplier normally. For a qualified Entity Hitbox, the phase claims its Life Core before calling the supplier. An overlapping receiver or body block from that core shares the claim, even if a listener cancels the first receiver's damage. The API returns the supplied `skippedResult` for duplicate or rejected entity contacts.
+Use the original `DamageSource` whose `getEntity()` is the attacker. The supplier passed to `hitEntity` must deliver its native hit using the **same `DamageSource` instance**. Ordinary entities run that supplier normally. For a qualified Entity Hitbox, the phase claims its Heart Core before calling the supplier. An overlapping receiver or body block from that core shares the claim, even if a listener cancels the first receiver's damage. The API returns the supplied `skippedResult` for duplicate or rejected entity contacts.
 
 Run eligible native entity hits before offering structural contacts when the receiver should take precedence in Hybrid mode. Use `hitBody` for an existing block contact or `hitBodies` for the weapon's native world-space collision box. The box must have finite, nondegenerate dimensions of up to 256 blocks per side, with its center at most 256 blocks from the attacker's world-space eye position. The search uses loaded structure collision shapes, visibility from that eye position and a shared work budget. A busy scene may yield fewer contacts.
 

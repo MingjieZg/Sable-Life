@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class SurvivalTopUpMenu extends AbstractContainerMenu {
     public static final int INPUTS = 9, INVENTORY_Y = 141;
     public static final int BUCKET_INPUT = INPUTS + 36, BUCKET_OUTPUT = BUCKET_INPUT + 1;
+    private static final int ITEM_INPUT_Y = 106;
     public static final int CONFIRM = 0, BACK = 1, ENABLE_AUTO = 2, DISABLE_AUTO = 3;
     public static final int FILL_TANK = 4, DRAIN_TANK = 5;
     private static final int CONFIRM_WINDOW_TICKS = 100;
@@ -48,7 +49,7 @@ public final class SurvivalTopUpMenu extends AbstractContainerMenu {
         this.heart = heart;
         inputs = heart == null ? new SimpleContainer(INPUTS) : heart.survivalFuel();
         for (int i = 0; i < INPUTS; i++) {
-            addSlot(new Slot(inputs, i, 12 + i * 18, 106) {
+            addSlot(new Slot(inputs, i, 12 + i * 18, ITEM_INPUT_Y) {
                 @Override public boolean mayPlace(ItemStack stack) {
                     return heart == null ? catalogContains(stack) : SurvivalTokens.depositValue(stack) > 0;
                 }
@@ -68,7 +69,7 @@ public final class SurvivalTopUpMenu extends AbstractContainerMenu {
             }
             @Override public int getMaxStackSize() { return 1; }
         });
-        addSlot(new Slot(buckets, 1, 249, 112) {
+        addSlot(new Slot(buckets, 1, 249, ITEM_INPUT_Y) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
         });
         addSlot(new Slot(data, 0, -10000, -10000) {

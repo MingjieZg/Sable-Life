@@ -28,6 +28,7 @@ public final class ModuleQuake {
         final Map<Integer, Set<UUID>> hit = new HashMap<>();
         final Set<String> columns = new HashSet<>();
         final List<QuakeGroundBlock> visuals = new ArrayList<>();
+        double launchSpeed = -1;
         boolean sounding;
         ModuleTargets.AttackAim aim;
     }
@@ -88,6 +89,9 @@ public final class ModuleQuake {
         return QuakeGeometry.crossed(m.value("quakeMode") != 0, delta.dot(d), delta.x * d.z - delta.z * d.x,
                 Math.hypot(delta.x, delta.z), previous, current, m.value("quakeWidth"), m.value("quakeRange"));
     }
+    private static boolean reverse(VirtualModule module) {
+        return module.value("quakeMode") != 2 && module.value(ModuleFields.QUAKE_REVERSE) == 1;
+    }
     private static DustParticleOptions color(VirtualModule m) {
         return new DustParticleOptions(ModuleColors.vector(m,"quakeColor"),1.3F);
     }
@@ -141,6 +145,7 @@ public final class ModuleQuake {
         long travel = module.value("quakeMode") == 2 ? 0 : (long) Math.ceil(module.value("quakeRange") / module.value("quakeSpeed"));
         s.finish = s.start + travel + ((long) module.value("quakeWaves") - 1) * (long) module.value("quakeGap") + 15;
         s.hit.clear(); s.columns.clear(); s.sounding = false;
+        s.launchSpeed = -1;
         s.areas = centers.stream().map(point -> new Area(point,
                 targets(level, heart, module, point).stream().filter(e -> path(module, s.direction, e.position().subtract(point), 0, module.value("quakeRange")))
                 .limit(64).map(e -> targetFloor(level, heart, e)).filter(Objects::nonNull).toList())).toList();
@@ -176,6 +181,7 @@ public final class ModuleQuake {
     }
     private void waveAt(HeartBlockEntity heart, State s, int wave, double previous, double current) {
         var m = s.cast; var hits = s.hit.computeIfAbsent(wave, ignored -> new HashSet<>());
+        double push = reverse(m) ? -m.value("quakePush") : m.value("quakePush");
         for (var victim : ModuleTargets.damageQuery(level,heart.creatureId(),new AABB(s.origin,s.origin).inflate(m.value("quakeRange"),64,m.value("quakeRange")),e->eligible(e,m))) {
             if (hits.contains(victim.getUUID())) continue;
             var delta = victim.position().subtract(s.origin);
@@ -189,8 +195,9 @@ public final class ModuleQuake {
             hits.add(victim.getUUID());
             if (m.value("damage") > 0) ModuleDamage.hurt(victim, ModuleDamage.named(ModuleDamage.physical(level),heart), (float) m.value("damage"),heart,m);
             var outward = m.value("quakeMode") != 0 ? new Vec3(delta.x, 0, delta.z).normalize() : s.direction;
+            if (s.launchSpeed < 0) s.launchSpeed = QuakeGeometry.launchSpeed(m.value("quakeLaunch"));
             var velocity = victim.getDeltaMovement();
-            ModuleTargets.attackPush(victim,new Vec3(outward.x*m.value("quakePush"),Math.max(0,QuakeGeometry.launchSpeed(m.value("quakeLaunch"))-velocity.y),outward.z*m.value("quakePush")));
+            ModuleTargets.attackPush(victim, new Vec3(outward.x * push, Math.max(0, s.launchSpeed - velocity.y), outward.z * push));
             victim.hurtMarked = true;
         }
         if (m.value("quakeMode") == 2) {
@@ -258,14 +265,20 @@ public final class ModuleQuake {
                 s.sounding = true;
                 ModuleAudio.play(level,module.audioId(),m.soundTimeline("quakeSound"),s.origin);
             }
+            boolean area = m.value("quakeMode") == 2;
+            boolean reverse = reverse(m);
+            double range = m.value("quakeRange"), speed = m.value("quakeSpeed");
+            long travel = (long) Math.ceil(range / speed);
             for (int wave = 0; wave < (int) m.value("quakeWaves"); wave++) {
                 long age = now - s.start - wave * (long) m.value("quakeGap");
-                if (m.value("quakeMode") == 2) {
-                    if (age == 0) wave(heart, s, wave, 0, m.value("quakeRange"));
+                if (area) {
+                    if (age == 0) wave(heart, s, wave, 0, range);
                     continue;
                 }
-                if (age < 0 || age > Math.ceil(m.value("quakeRange") / m.value("quakeSpeed"))) continue;
-                wave(heart, s, wave, Math.max(0, (age - 1) * m.value("quakeSpeed")), Math.min(m.value("quakeRange"), age * m.value("quakeSpeed")));
+                if (age < 0 || age > travel) continue;
+                double previous = QuakeGeometry.frontDistance((age - 1) * speed, range, reverse);
+                double current = QuakeGeometry.frontDistance(age * speed, range, reverse);
+                wave(heart, s, wave, previous, current);
             }
         }
         for (var id : List.copyOf(states.keySet())) if (!active.contains(id)) stop(id, states.remove(id));

@@ -75,17 +75,27 @@ public final class CommandWandItem extends Item {
         return pickBlock(player, eye, eye.add(player.getLookAngle().scale(range)));
     }
 
+    /** Long-range block targeting stops at the first unloaded terrain column. */
+    public static BlockHitResult pickLoadedBlock(Player player, double range) {
+        var eye = SableBodyProbe.toWorld(player.level(), player.getEyePosition());
+        return pickLoadedBlock(player, eye, player.getLookAngle(), range);
+    }
+
+    static BlockHitResult pickLoadedBlock(Player player, Vec3 eye, Vec3 direction, double range) {
+        return pickBlock(player, eye, eye.add(direction.scale(loadedRayLength(player, eye, direction, range))));
+    }
+
     private static BlockHitResult pickBlock(Player player, Vec3 eye, Vec3 end) {
         return player.level().clip(new ClipContext(eye, end,
                 ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
     }
 
-    private static double loadedRayLength(Player player, Vec3 eye, Vec3 direction) {
+    private static double loadedRayLength(Player player, Vec3 eye, Vec3 direction, double range) {
         // Walk chunk columns so a long aim ray never asks the server to load terrain.
         double chunkSize = SectionPos.SECTION_SIZE;
         var start = new Vec3(eye.x / chunkSize, .5, eye.z / chunkSize);
         var step = new Vec3(direction.x / chunkSize, 0, direction.z / chunkSize);
-        var end = start.add(step.scale(PICK_RANGE));
+        var end = start.add(step.scale(range));
         var chunks = player.level().getChunkSource();
         if (chunks.getChunkNow(SectionPos.blockToSectionCoord(eye.x), SectionPos.blockToSectionCoord(eye.z)) == null) return 0;
         return BlockGetter.traverseBlocks(start.add(step.scale(.001)), end, chunks, (cache, column) -> {
@@ -93,7 +103,7 @@ public final class CommandWandItem extends Item {
             double enterX = chunkEntry(start.x, step.x, column.getX());
             double enterZ = chunkEntry(start.z, step.z, column.getZ());
             return Math.max(0, Math.max(enterX, enterZ) - .001);
-        }, cache -> (double) PICK_RANGE);
+        }, cache -> range);
     }
 
     private static double chunkEntry(double start, double step, int column) {
@@ -106,7 +116,7 @@ public final class CommandWandItem extends Item {
         var level = player.level();
         var eye = SableBodyProbe.toWorld(level, player.getEyePosition());
         var direction = player.getLookAngle();
-        var end = eye.add(direction.scale(loadedRayLength(player, eye, direction)));
+        var end = eye.add(direction.scale(loadedRayLength(player, eye, direction, PICK_RANGE)));
         var block = pickBlock(player, eye, end);
         if (block.getType() == HitResult.Type.BLOCK) end = SableBodyProbe.toWorld(level, block.getLocation());
         var entity = ProjectileUtil.getEntityHitResult(player, eye, end, new AABB(eye, end).inflate(1),

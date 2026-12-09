@@ -30,7 +30,7 @@ public final class SurvivalLifeCorePolicy {
     public static boolean targetModeAllowed(VirtualModule module,String key,double value){
         // Restrict target-position origins, not projectiles aimed from their marked muzzle.
         return switch(key){
-            case "releasePosition" -> !Set.of("sphere_blast","pull","freeze","pulse").contains(module.type())||value==0;
+            case "releasePosition" -> !Set.of("sphere_blast","pull","freeze","pulse", VirtualModule.SENSOR_MINE).contains(module.type())||value==0;
             case "quakeOrigin" -> !module.type().equals("quake")||value==0;
             case "strikeMode" -> !module.type().equals("ground_strike")||value!=2;
             default -> true;

@@ -11,6 +11,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -41,7 +42,11 @@ public final class CoreOverride {
     private record Key(ResourceLocation dimension, UUID core) {
         Key(ServerLevel level, HeartBlockEntity heart) { this(level.dimension().location(), heart.creatureId()); }
     }
-    private record Entry(@Nullable Lease lease, long readyAt) {}
+    private record Entry(@Nullable Lease lease, long readyAt, @Nullable CoreOverrideAudio audio) {
+        Entry(@Nullable Lease lease, long readyAt) {
+            this(lease, readyAt, lease == null ? null : new CoreOverrideAudio());
+        }
+    }
 
     private CoreOverride() {}
 
@@ -77,6 +82,11 @@ public final class CoreOverride {
      * and timers before changing combat relations. No owner, faction membership, or edit rights are transferred.
      */
     public static boolean tryActivate(HeartBlockEntity core, ServerPlayer player) {
+        return tryActivate(core, player, null);
+    }
+
+    /** The held tool supplies the server-validated strike point for the mechanical lock sound. */
+    public static boolean tryActivate(HeartBlockEntity core, ServerPlayer player, @Nullable Vec3 hit) {
         var level = attemptLevel(core, player);
         if (level == null) return false;
         long now = gameTime(level);
@@ -88,9 +98,14 @@ public final class CoreOverride {
         long ready = expires + (long) settings.cooldownSeconds() * TICKS_PER_SECOND;
         UUID playerId = player.getUUID();
         UUID faction = FactionRegistry.get(level.getServer()).overrideFaction(playerId);
-        data.entries.put(key, new Entry(new Lease(playerId, faction, expires), ready));
+        var lease = new Lease(playerId, faction, expires);
+        var entry = new Entry(lease, ready);
+        data.entries.put(key, entry);
         data.setDirty();
         CoreOverrideTargets.reset(core);
+        core.wireless().overrideSucceeded();
+        entry.audio().observe(level, lease, now);
+        CoreOverrideAudio.lock(level, core, hit);
         return true;
     }
 
@@ -100,7 +115,10 @@ public final class CoreOverride {
         var level = serverLevel(core);
         if (level == null) return;
         var data = storage(level.getServer());
-        if (!data.entries.isEmpty()) advance(level, core, data, new Key(level, core), gameTime(level));
+        if (data.entries.isEmpty()) return;
+        long now = gameTime(level);
+        var entry = advance(level, core, data, new Key(level, core), now);
+        if (entry != null && entry.lease() != null) entry.audio().observe(level, entry.lease(), now);
     }
 
     /** Ends an active lease when the core stops, retaining the configured cooldown. */
@@ -123,7 +141,7 @@ public final class CoreOverride {
         var entry = data.entries.get(key);
         if (entry == null) return;
         long now = gameTime(level);
-        if (entry.lease() != null) entry = finish(core, data, key, entry, entry.lease(), now);
+        if (entry.lease() != null) entry = finish(level, core, data, key, entry, entry.lease(), now, true);
         if (nextCreature == null || entry == null) return;
         data.entries.remove(key);
         if (now < entry.readyAt()) data.entries.put(new Key(key.dimension(), nextCreature), entry);
@@ -161,14 +179,15 @@ public final class CoreOverride {
         var lease = entry.lease();
         if (lease != null && (now >= lease.expiresAt() || !eligibleCoreState(core) || !core.operational()
                 || !validFaction(level, lease)))
-            return finish(core, data, key, entry, lease, now);
+            return finish(level, core, data, key, entry, lease, now, false);
         if (now < entry.readyAt()) return entry;
         data.entries.remove(key);
         data.setDirty();
         return null;
     }
 
-    private static @Nullable Entry finish(HeartBlockEntity core, Storage data, Key key, Entry entry, Lease lease, long now) {
+    private static @Nullable Entry finish(ServerLevel level, HeartBlockEntity core, Storage data, Key key, Entry entry,
+                                          Lease lease, long now, boolean stopped) {
         long ready = Math.min(now, lease.expiresAt()) + (entry.readyAt() - lease.expiresAt());
         Entry cooldown = null;
         if (now >= ready) data.entries.remove(key);
@@ -178,6 +197,7 @@ public final class CoreOverride {
         }
         data.setDirty();
         CoreOverrideTargets.reset(core);
+        entry.audio().finish(level, core, lease, now, stopped);
         return cooldown;
     }
 

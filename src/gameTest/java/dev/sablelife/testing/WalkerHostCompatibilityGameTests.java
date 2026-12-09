@@ -134,7 +134,7 @@ public final class WalkerHostCompatibilityGameTests {
         });
     }
 
-    private static BlockPos placeDemo(ServerLevel level, BlockPos origin, boolean kinetic) throws ReflectiveOperationException {
+    static BlockPos placeDemo(ServerLevel level, BlockPos origin, boolean kinetic) throws ReflectiveOperationException {
         if (kinetic) {
             var type = Class.forName("dev.letitwalk.demo.DemoWalkers$Type");
             return (BlockPos) Class.forName("dev.letitwalk.demo.DemoWalkers")

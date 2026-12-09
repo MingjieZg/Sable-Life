@@ -21,6 +21,9 @@ class NumericWheelStepsTest {
         for(int i=4;i<6;i++)assertEquals(1.1,SoundTimelineInputs.scroll(i,1,1,1));
     }
     @Test void WholeSignalsCountsPercentagesAndRangesUseWholeSteps(){
+        for (String key : new String[]{"redstoneRampStart", "redstoneRampEnd", "sensorPower", "accumPower", "logicPower", "hitPower"}) {
+            assertEquals(1, NumericWheelSteps.module("any", key, 1, 0), key);
+        }
         for(String key:new String[]{"redstonePower","dispatchWeight","phaseUpper","phaseLower","homingCount","damage","targetRange","facingRange","beamLength","dispatchNear"})assertEquals(1,NumericWheelSteps.module("any",key,1,0));
         assertEquals(1,NumericWheelSteps.core("xp"));assertEquals(1,NumericWheelSteps.core("defenseMaximum"));
     }

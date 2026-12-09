@@ -33,9 +33,9 @@ public final class SurvivalTopUpScreen extends AbstractContainerScreen<SurvivalT
     private static final int CATALOG_X=12, CATALOG_Y=24;
     private static final int RAIL_WIDTH=18;
     private static final int SLOT_FRAME=0xFF171821, SLOT_SURFACE=0xFF373542;
-    private static final int TANK_Y=45, TANK_HEIGHT=46;
+    private static final int TANK_Y=44, TANK_HEIGHT=43;
     private static final int TANK_MINOR_STEP=5000, TANK_MAJOR_STEP=10000;
-    private static final int DUMP_Y=96, DUMP_HEIGHT=10;
+    private static final int DUMP_Y=TANK_Y+TANK_HEIGHT+3, DUMP_HEIGHT=12;
     private static final ResourceLocation FILLED_BUCKET_GHOST=ResourceLocation.withDefaultNamespace("item/lava_bucket");
     private static final ResourceLocation EMPTY_BUCKET_GHOST=ResourceLocation.withDefaultNamespace("item/bucket");
     private int page;
@@ -133,7 +133,8 @@ public final class SurvivalTopUpScreen extends AbstractContainerScreen<SurvivalT
             else drawFluid(g,stack,x+1,top,RAIL_WIDTH-2,height);
         }
         for(int tick=TANK_MINOR_STEP;tick<SurvivalLiquidFuel.CAPACITY;tick+=TANK_MINOR_STEP){
-            int tickY=bottom-innerHeight*tick/SurvivalLiquidFuel.CAPACITY;
+            // Use the first and last drawable rows as endpoints so the scale is centered.
+            int tickY=bottom-1-(innerHeight-1)*tick/SurvivalLiquidFuel.CAPACITY;
             int length=tick%TANK_MAJOR_STEP==0?6:3;
             g.fill(right-length,tickY,right,tickY+1,0xA0A89CAF);
         }

@@ -11,7 +11,9 @@ import java.util.UUID;
 
 /** One tick of an emitter's movement, frozen in world coordinates. */
 public record WingtipTrailPacket(ResourceLocation dimension, UUID module, Vec3 start, Vec3 end,
-                               float width, int life, float opacity, float range) implements CustomPacketPayload {
+                               float width, int life, float opacity, float range, int rgb) implements CustomPacketPayload {
+    public static final int MAX_LIFE_TICKS = 160;
+    public static final int DEFAULT_RGB = 0xFFFFFF;
     public static final Type<WingtipTrailPacket> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(SableLife.MOD_ID, "wingtip_trail"));
     public static final StreamCodec<RegistryFriendlyByteBuf, WingtipTrailPacket> CODEC = StreamCodec.of((buf, packet) -> {
@@ -26,11 +28,22 @@ public record WingtipTrailPacket(ResourceLocation dimension, UUID module, Vec3 s
     }, buf -> new WingtipTrailPacket(buf.readResourceLocation(), buf.readUUID(), readPoint(buf), readPoint(buf),
             buf.readFloat(), buf.readVarInt(), buf.readFloat(), buf.readFloat()));
 
+    public WingtipTrailPacket(ResourceLocation dimension, UUID module, Vec3 start, Vec3 end,
+                              float width, int life, float opacity, float range) {
+        this(dimension, module, start, end, width, life, opacity, range, DEFAULT_RGB);
+    }
+
+    public WingtipTrailPacket withRgb(int rgb) {
+        return new WingtipTrailPacket(dimension, module, start, end, width, life, opacity, range, rgb);
+    }
+
     public boolean valid() {
         return dimension != null && module != null && validPoint(start) && validPoint(end) && validStep(start, end)
-                && width >= .01f && width <= 1 && life >= 1 && life <= 60
-                && opacity >= 0 && opacity <= 1 && range >= 1 && range <= 256;
+                && width >= .01f && width <= 1 && life >= 1 && life <= MAX_LIFE_TICKS
+                && opacity >= 0 && opacity <= 1 && range >= 1 && range <= 256 && validRgb(rgb);
     }
+
+    static boolean validRgb(int rgb) { return rgb >= 0 && rgb <= DEFAULT_RGB; }
 
     static boolean validStep(Vec3 start, Vec3 end) {
         double distanceSquared = start.distanceToSqr(end);
@@ -43,7 +56,7 @@ public record WingtipTrailPacket(ResourceLocation dimension, UUID module, Vec3 s
         return position.distanceToSqr(start.lerp(end, fraction));
     }
 
-    private static boolean validPoint(Vec3 point) {
+    static boolean validPoint(Vec3 point) {
         return point != null && Math.abs(point.x) <= 30_000_000 && Math.abs(point.y) <= 30_000_000
                 && Math.abs(point.z) <= 30_000_000;
     }

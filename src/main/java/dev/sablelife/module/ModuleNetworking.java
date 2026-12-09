@@ -153,6 +153,8 @@ public final class ModuleNetworking {
                 (packet, ctx) -> dev.sablelife.client.ProjectileTracerClient.receive(packet));
         registrar.playToClient(BlueprintProjection.TYPE,BlueprintProjection.CODEC,(p,ctx)->dev.sablelife.client.BlueprintPreviewClient.receive(p));
         registrar.playToClient(MarkOutline.TYPE,MarkOutline.CODEC,(p,ctx)->dev.sablelife.client.BlueprintPreviewClient.receive(p));
+        registrar.optional().playToClient(MineItemPreviewPacket.TYPE, MineItemPreviewPacket.CODEC,
+                (packet, context) -> dev.sablelife.client.MineItemPreviewClient.receive(packet));
         registrar.playToClient(BlueprintPreview.TYPE,BlueprintPreview.CODEC,(p,ctx)->dev.sablelife.client.BlueprintPreviewClient.receive(p));
         registrar.playToServer(Action.TYPE, Action.CODEC, (p, ctx) -> {
             if (p.operation.equals("cancel")) { MarkingSessions.cancel(ctx.player()); return; }
@@ -191,6 +193,10 @@ public final class ModuleNetworking {
         registrar.playToClient(TerrainDebrisPacket.TYPE,TerrainDebrisPacket.CODEC,(p,ctx)->dev.sablelife.client.TerrainDebrisClient.receive(p));
         registrar.playToClient(DistortionTrailPacket.TYPE,DistortionTrailPacket.CODEC,(p,ctx)->dev.sablelife.client.DistortionTrailClient.receive(p));
         registrar.optional().playToClient(WingtipTrailPacket.TYPE, WingtipTrailPacket.CODEC,
+                (packet, context) -> dev.sablelife.client.WingtipTrailClient.receive(packet));
+        registrar.optional().playToClient(WingtipTrailSyncPacket.TYPE, WingtipTrailSyncPacket.CODEC,
+                (packet, context) -> dev.sablelife.client.WingtipTrailClient.receive(packet));
+        registrar.optional().playToClient(WingtipTrailTintPacket.TYPE, WingtipTrailTintPacket.CODEC,
                 (packet, context) -> dev.sablelife.client.WingtipTrailClient.receive(packet));
         registrar.playToClient(VisualFilterPacket.TYPE,VisualFilterPacket.CODEC,(p,ctx)->dev.sablelife.client.ShockwaveClient.receive(p));
         registrar.playToClient(ShockwaveZoomPacket.TYPE,ShockwaveZoomPacket.CODEC,(p,ctx)->dev.sablelife.client.ShockwaveClient.receive(p));

@@ -32,9 +32,9 @@ public final class SurvivalTokens {
         double damage=m.value("damage");
         double blast=impactBlastCost(m);
         double cost=switch(m.type()){
-            case "gun" -> m.value("arrows")*(m.value("speed")*damage*(m.value("range")/64)+blast);
+            case "gun" -> gunVolleyCost(m, (int) m.value("arrows"));
             case "mortar" -> m.value("speed")*damage+blast;
-            case "homing" -> m.value("homingCount")*((1+m.value("speed"))*damage*(m.value("homingLife")/200)+blast);
+            case "homing" -> m.value("homingCount")*homingShotCost(m,blast);
             case "flame" -> flameArea(m)*seconds(m.value("range")/.8)*(m.value("flameSpeed")/.8)*(damage+m.value("burn"));
             case "laser" -> m.value("beamLength")*m.value("beamWidth")*seconds(m.value("beamHits")*10)*(10/m.value("hitInterval"))*damage;
             case "sphere_blast" -> m.value("blastRadius")*damage*(m.value("sphereChargeSpeed")/2);
@@ -150,6 +150,29 @@ public final class SurvivalTokens {
 
     public static long arrowCost(dev.sablelife.module.VirtualModule module,int count,int rate){
         return (long)Math.ceil(count*(module.value("speed")*module.value("damage")+impactBlastCost(module))*rate);
+    }
+
+    public static double gunVolleyCost(VirtualModule module, int shots) {
+        if (shots <= 0) return 0;
+        double perShot = module.value("speed") * module.value("damage") * (module.value("range") / 64)
+                + impactBlastCost(module);
+        return Math.max(1, shots * perShot);
+    }
+
+    public static long homingCost(VirtualModule module, int count, int rate) {
+        return count <= 0 ? 0 : roundedCost(count * homingShotCost(module, impactBlastCost(module)), 1, rate);
+    }
+
+    public static long mortarCost(VirtualModule module, int rate) {
+        return mortarCost(module, 1, rate);
+    }
+
+    public static long mortarCost(VirtualModule module, int shells, int rate) {
+        return castCost(module, shells, rate);
+    }
+
+    private static double homingShotCost(VirtualModule module, double blast) {
+        return (1 + module.value("speed")) * module.value("damage") * (module.value("homingLife") / 200) + blast;
     }
 
     private static double impactBlastCost(dev.sablelife.module.VirtualModule module){

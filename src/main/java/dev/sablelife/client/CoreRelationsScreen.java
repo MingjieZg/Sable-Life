@@ -5,7 +5,6 @@ import dev.sablelife.heart.BlueprintFaction;
 import dev.sablelife.heart.HeartSettingsMenu;
 import dev.sablelife.heart.CoreRelations;
 import dev.sablelife.module.ModuleNetworking;
-import dev.sablelife.module.HeartDashboardMenu;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.*;
@@ -14,16 +13,14 @@ import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /** Server-owned creature relations editor. */
 public final class CoreRelationsScreen extends Screen {
     private static final List<String> TABS=List.of("players","mobs","priority_targets","factions");
-    private static final List<String> REDSTONE_TABS=List.of("players","mobs","factions");
     private final Screen parent;
-    private final AbstractContainerMenu menu;
+    private final HeartSettingsMenu menu;
     private final boolean redstoneRelations;
     private Component pendingRedstoneFaction;
     private boolean factions,mobs,priority;
@@ -48,18 +45,8 @@ public final class CoreRelationsScreen extends Screen {
         redstoneRelations = snapshot.getBoolean("ControlCore");
         factions = redstoneRelations ? pendingRedstoneFaction(snapshot, membership()) != null : hasBlueprintFaction();
     }
-    public CoreRelationsScreen(Screen parent, HeartDashboardMenu menu) {
-        super(tr("priority_targets"));
-        this.parent = parent;
-        this.menu = menu;
-        redstoneRelations = false;
-        mobs = priority = true;
-    }
-    private boolean priorityOnlyMenu() { return menu instanceof HeartDashboardMenu; }
-    private CompoundTag snapshot() {
-        return menu instanceof HeartDashboardMenu dashboard ? dashboard.priorityTargetsSnapshot() : ((HeartSettingsMenu) menu).snapshot();
-    }
-    private int mobTop() { return y + (priorityOnlyMenu() ? 35 : 60); }
+    private CompoundTag snapshot() { return menu.snapshot(); }
+    private int mobTop() { return y + 60; }
     private static Component tr(String key,Object... args){return Component.translatable("relations.sablelife."+key,args);}
     private String statusForTab(String status){
         if(status.equals("priority_added"))return priority?status:"";
@@ -96,7 +83,7 @@ public final class CoreRelationsScreen extends Screen {
     }
     private String signature(){var snapshot=snapshot();return snapshot.getCompound("Relations").toString()+snapshot.getList("Factions",10)+snapshot.getString("RelationStatus")+snapshot.getBoolean("LiveControls");}
     private void openBlueprintFaction(UUID selected) {
-        if (menu instanceof HeartSettingsMenu settings) minecraft.setScreen(new BlueprintFactionScreen(this, settings, selected));
+        minecraft.setScreen(new BlueprintFactionScreen(this, menu, selected));
     }
     private void tab(int value){
         boolean nextPriority=value==2;
@@ -118,18 +105,11 @@ public final class CoreRelationsScreen extends Screen {
         int rowHeight=Math.max(12,Math.round(18*LifeUiStyle.scale())),stride=rowHeight+2,gridRows=Math.max(1,(h-noteHeight-119)/stride),columns=factions?1:5;
         capacity=gridRows*columns;var rows=rows();page=Math.clamp(page,0,Math.max(0,(rows.size()-1)/capacity));
         button(Component.translatable("dashboard.sablelife.back"),x+w-70,y+8,60,18,this::onClose);
-        if (priorityOnlyMenu()) {
-            initMobs(rowHeight);
-            signature = signature();
-            return;
-        }
-        var tabs = redstoneRelations ? REDSTONE_TABS : TABS;
-        int tabWidth=(w-20-(tabs.size()-1)*6)/tabs.size();
+        int tabWidth=(w-20-(TABS.size()-1)*6)/TABS.size();
         int selectedTab=factions?3:priority?2:mobs?1:0;
-        for(int i=0;i<tabs.size();i++){
-            String tab = tabs.get(i);
-            int index = TABS.indexOf(tab);
-            var b=button(tr(tab),x+10+i*(tabWidth+6),y+34,tabWidth,18,()->tab(index));
+        for(int i=0;i<TABS.size();i++){
+            int index = i;
+            var b=button(tr(TABS.get(i)),x+10+i*(tabWidth+6),y+34,tabWidth,18,()->tab(index));
             if(index==selectedTab)selectedButtons.add(b);
         }
         if(mobs){initMobs(rowHeight);signature=signature();return;}

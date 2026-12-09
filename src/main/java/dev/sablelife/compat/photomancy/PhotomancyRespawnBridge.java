@@ -6,6 +6,7 @@ import dev.rew1nd.sableschematicapi.api.blueprint.survival.*;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.SubLevelHelper;
 import dev.sablelife.SableLife;
+import dev.sablelife.compat.letitwalk.WalkerLegDamage;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.ownership.ArenaRespawns;
 import dev.sablelife.ownership.ArenaRespawnLimits;
@@ -26,8 +27,10 @@ public final class PhotomancyRespawnBridge {
  }
  public static CompoundTag capture(HeartBlockEntity heart,Vec3 center){
   var level=(ServerLevel)heart.getLevel();var root=Sable.HELPER.getContaining(level,heart.getBlockPos());if(root==null||root.isRemoved())throw new IllegalArgumentException("unassembled");
+  var bodies = new LinkedHashSet<>(SubLevelHelper.getConnectedChain(root));
+  bodies.addAll(WalkerLegDamage.blueprintAttachments(level, bodies));
   var ids=new LinkedHashSet<UUID>();long visits=0;
-  for(var body:SubLevelHelper.getConnectedChain(root)){
+  for(var body:bodies){
    var b=body.getPlot().getBoundingBox();if(body.isRemoved()||b==null)throw new IllegalArgumentException("invalid_structure");
    visits+=((long)b.maxX()-b.minX()+1)*((long)b.maxY()-b.minY()+1)*((long)b.maxZ()-b.minZ()+1);
    ArenaRespawnLimits.check("scan",visits,dev.sablelife.SableLifeServerConfig.arenaCaptureScanVoxels());

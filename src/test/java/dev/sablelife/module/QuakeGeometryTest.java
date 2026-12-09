@@ -14,9 +14,22 @@ class QuakeGeometryTest {
         assertTrue(QuakeGeometry.crossed(true, -3, 4, 5, 4, 6, 1, 10));
         assertFalse(QuakeGeometry.crossed(true, 1, 0, 1, 4, 6, 1, 10));
     }
+    @Test void ReverseFrontStartsAtTheFarEdgeAndSweepsWithoutExtendingTheFootprint() {
+        double range = 10;
+        assertEquals(10, QuakeGeometry.frontDistance(-1, range, true));
+        assertEquals(0, QuakeGeometry.frontDistance(11, range, true));
+        double previous = QuakeGeometry.frontDistance(1, range, true);
+        double current = QuakeGeometry.frontDistance(6, range, true);
+        assertTrue(QuakeGeometry.crossed(false, 6, .9, 6.1, previous, current, 2, range));
+        assertTrue(QuakeGeometry.crossed(true, -6, 0, 6, previous, current, 2, range));
+        assertFalse(QuakeGeometry.crossed(false, 6, 1.1, 6.1, previous, current, 2, range));
+        assertFalse(QuakeGeometry.crossed(true, 2, 0, 2, previous, current, 2, range));
+        assertFalse(QuakeGeometry.crossed(false, 10.5, 0, 10.5, previous, current, 2, range));
+    }
+
     @Test void LaunchHeightMatchesVanillaDiscreteGravityAcrossTheSettingRange() {
         assertEquals(0, QuakeGeometry.launchSpeed(0));
-        for (double height : new double[]{.1, 1, 3, 10, 20}) {
+        for (double height : new double[]{.1, 1, 3, 10, 20, 32}) {
             double speed = QuakeGeometry.launchSpeed(height), y = 0;
             while (speed > 0) { y += speed; speed = (speed - .08) * .98; }
             assertEquals(height, y, 1e-6);

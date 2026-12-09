@@ -16,6 +16,8 @@ import net.minecraft.world.phys.Vec3;
 /** Registers real Create transmitters; Sable's Create mixin projects plot coordinates for range checks. */
 public final class HeartWireless {
     public static final int CHANNELS = 65535;
+    private static final String OVERRIDE_OUTPUT = "core_override";
+    private static final int OVERRIDE_PULSE_TICKS = 20;
     private final HeartBlockEntity heart;
     private final java.util.List<WirelessChannel> channels = new java.util.ArrayList<>();
     private final java.util.Map<Integer, Transmitter> transmitters = new java.util.HashMap<>();
@@ -23,6 +25,7 @@ public final class HeartWireless {
     private boolean master = true;
     private boolean legacyChannels;
     private long elapsed, lastTick = Long.MIN_VALUE;
+    private long overrideOutputUntil = Long.MIN_VALUE;
     private java.util.List<Integer> configuredChannels;
     private java.util.List<Integer> faceChannels;
     private int faceRevision;
@@ -163,6 +166,9 @@ public final class HeartWireless {
         configuredChannels=null;latchChannels=null;
         boolean changed = false;
         for (var module : heart.modules().all()) changed |= module.wirelessChannelDeleted(index);
+        heart.modules().summonedWeapons.mineOutputChannelDeleted(index);
+        heart.modules().sensorMine().outputChannelDeleted(index);
+        heart.overrideChannelDeleted(index);
         if (changed) heart.modules().changed();
         heart.setChanged(); return true;
     }
@@ -192,11 +198,25 @@ public final class HeartWireless {
         var receiver = receivers.get(index);
         return receiver == null || !master || !heart.operational() ? 0 : receiver.power;
     }
+
+    void overrideSucceeded() {
+        int index = heart.overrideSettings().outputChannel() - 1;
+        if (!master || !heart.operational() || index < 0 || index >= size()) return;
+        var channel = channels.get(index);
+        if (!channel.configured() || !channel.programmed()) return;
+        overrideOutputUntil = heart.getLevel().getGameTime() + OVERRIDE_PULSE_TICKS;
+        programOutputs(OVERRIDE_OUTPUT, java.util.Map.of(index, 15));
+    }
+
     public void start() { stop(); elapsed = 0; lastTick = Long.MIN_VALUE; }
     public void tick(ServerLevel level) {
         if (!heart.operational() || heart.isRemoved()) { stop(); return; }
         if (lastTick == level.getGameTime()) return;
         lastTick = level.getGameTime();
+        if (overrideOutputUntil != Long.MIN_VALUE && lastTick >= overrideOutputUntil) {
+            overrideOutputUntil = Long.MIN_VALUE;
+            programOutputs(OVERRIDE_OUTPUT, java.util.Map.of());
+        }
         if (configuredChannels == null) configuredChannels = java.util.stream.IntStream.range(0, channels.size())
                 .filter(i -> channels.get(i).configured()).boxed().toList();
         refreshLatches(elapsed);
@@ -229,6 +249,7 @@ public final class HeartWireless {
     }
     public void configurationChanged() { configuredChannels=null;latchChannels=null; stop(); }
     public void stop() {
+        overrideOutputUntil = Long.MIN_VALUE;
         latches.clear();
         contributionSources.clear();programSources.clear();
         programOutputs = java.util.Map.of();

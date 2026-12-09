@@ -238,6 +238,7 @@ public final class QuakeGameTests {
         var far = pig(h, center.add(4, 0, 2), false);
         var outside = pig(h, center.add(-7, 0, 2), false);
         var m = quake(heart); m.edit("quakeMode", 2, ""); m.edit("quakeOrigin", 1, "");
+        m.edit(ModuleFields.QUAKE_REVERSE, 1, "");
         m.edit("quakeRange", 5, ""); m.edit("quakeSpeed", .1, "");
         h.runAfterDelay(5, () -> h.assertTrue(near.getHealth() == 10 && far.getHealth() == 10, "Area hit before warning finished"));
         h.runAfterDelay(10, () -> {
@@ -1029,6 +1030,60 @@ public final class QuakeGameTests {
             module.edit("enabled", 0, ""); heart.modules().tick(heart); h.succeed();
         });
     }
+    @GameTest(template = "combat", batch = "quake_reverse_line", timeoutTicks = 40)
+    public static void ReversedLineMovesFromFarEndToMark(GameTestHelper h) {
+        reverseQuake(h, 0, new Vec3(0, 0, -1), new Vec3(2, 0, -3));
+    }
+
+    @GameTest(template = "combat", batch = "quake_reverse_ring", timeoutTicks = 40)
+    public static void ReversedRingMovesFromPerimeterToCenter(GameTestHelper h) {
+        reverseQuake(h, 1, new Vec3(1, 0, 0), new Vec3(7.25, 0, 0));
+    }
+
+    private static void reverseQuake(GameTestHelper h, int mode, Vec3 direction, Vec3 outside) {
+        var heart = fixture(h);
+        var center = origin(heart);
+        var module = quake(heart);
+        var far = pig(h, center.add(direction.scale(5.75)), true);
+        var near = pig(h, center.add(direction.scale(1.25)), true);
+        var offPath = pig(h, center.add(outside), true);
+        h.assertTrue(module.value(ModuleFields.QUAKE_REVERSE) == 0 && module.value("quakeLaunch") == 3,
+                "The original wave direction or launch height default changed");
+        h.assertTrue(module.edit("quakeMode", mode, "") && module.edit(ModuleFields.QUAKE_REVERSE, 1, "")
+                        && module.edit("quakeWidth", 1, "") && module.edit("damage", 0, "")
+                        && module.edit("quakePush", .9, "") && module.edit("quakeLaunch", 32, ""),
+                "The module rejected a reversed front or independent 32-block vertical launch");
+        var saved = module.save();
+        var restored = VirtualModule.load(saved);
+        h.assertTrue(restored.value(ModuleFields.QUAKE_REVERSE) == 1 && restored.value("quakeLaunch") == 32,
+                "Reverse or launch height did not survive saving");
+        saved.getCompound("Settings").remove(ModuleFields.QUAKE_REVERSE);
+        h.assertTrue(VirtualModule.load(saved).value(ModuleFields.QUAKE_REVERSE) == 0,
+                "A saved quake without the field did not retain its forward wave");
+
+        h.runAfterDelay(6, () -> h.assertTrue(far.getDeltaMovement().y == 0 && near.getDeltaMovement().y == 0,
+                "The reversed wave launched a target during the warning"));
+        h.runAfterDelay(10, () -> {
+            h.assertTrue(far.getDeltaMovement().y > 2 && far.getDeltaMovement().dot(direction) < -.2
+                            && near.getDeltaMovement().y == 0,
+                    "Outer target did not launch upward/inward before the near target: " + far.getDeltaMovement()
+                            + " / " + near.getDeltaMovement());
+            var models = h.getLevel().getEntitiesOfClass(QuakeGroundBlock.class, new AABB(center, center).inflate(8));
+            h.assertTrue(models.stream().anyMatch(model -> ModuleArena.horizontalDistance(center, model.position().add(.5, 0, .5)) >= 5)
+                            && models.stream().noneMatch(model -> ModuleArena.horizontalDistance(center, model.position().add(.5, 0, .5)) < 3),
+                    "The reversed visual front did not originate at its outer edge");
+        });
+        h.runAfterDelay(16, () -> {
+            h.assertTrue(near.getDeltaMovement().y > 2 && near.getDeltaMovement().dot(direction) < -.2
+                            && offPath.getDeltaMovement().y == 0 && near.getHealth() == 10 && far.getHealth() == 10,
+                    "The returning front missed its near target or hit outside its path: " + near.getDeltaMovement()
+                            + " / " + offPath.getDeltaMovement());
+            module.edit("enabled", 0, "");
+            heart.modules().tick(heart);
+            h.succeed();
+        });
+    }
+
     @GameTest(template="combat", batch="quake_multi", timeoutTicks=80)
     public static void MultipleWavesHitOnceEachAndDeathClearsUnsavedModels(GameTestHelper h) {
         var heart = fixture(h); var module = quake(heart); var center = origin(heart);

@@ -30,6 +30,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -47,20 +48,26 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
 
-/** The held tool can request an override. The server owns the target and the entire charge. */
+/**
+ * Extensible item base for weapons that use Sable Life's held Override interaction.
+ * Register the item and its assets as usual. The server owns the target and the entire charge.
+ */
 @EventBusSubscriber(modid = SableLife.MOD_ID)
-public final class OverrideToolItem extends Item {
+public class OverrideToolItem extends Item {
+    public static final double PREVIEW_RANGE = 64;
     private static final int HUD_INTERVAL = 5;
     private static final int TICKS_PER_SECOND = 20;
+    // Vanilla note block pitches for C, D, E, G, A and the next C.
+    private static final int[] CHARGE_NOTES = {6, 8, 10, 13, 15, 18};
     private static final int MAX_NAME_LENGTH = 64;
-    private static final double MAX_RANGE = 16;
+    private static final double MAX_CHARGE_RANGE = 16;
     private static final double MOVEMENT_TOLERANCE_SQUARED = .75 * .75;
     private static final DustParticleOptions AMBER = new DustParticleOptions(new Vector3f(1, .67F, .19F), .8F);
     private static final Map<ServerPlayer, Charge> CHARGES = new WeakHashMap<>();
     private static final Map<ServerPlayer, Hud> LAST_HUD = new WeakHashMap<>();
 
     private record Aim(HeartBlockEntity core, UUID body, BlockPos block, Vec3 point) {}
-    private record Charge(Aim aim, Vec3 origin, long startedAt, int durationTicks, String name) {}
+    private record Charge(Aim aim, Item weapon, int slot, Vec3 origin, long startedAt, int durationTicks, String name) {}
 
     public enum Phase { HIDDEN, UNAVAILABLE, AVAILABLE, ACTIVE, COOLDOWN, CHARGING }
 
@@ -95,10 +102,13 @@ public final class OverrideToolItem extends Item {
 
     @Override public UseAnim getUseAnimation(ItemStack stack) { return UseAnim.BOW; }
 
-    @Override public int getUseDuration(ItemStack stack, LivingEntity entity) { return 72000; }
+    @Override public final int getUseDuration(ItemStack stack, LivingEntity entity) { return 72000; }
+
+    /** Return false to draw your own HUD using the client Override API. Called on the client. */
+    public boolean showsDefaultOverrideHud(ItemStack stack) { return true; }
 
     @Override
-    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+    public final InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         var stack = player.getItemInHand(hand);
         if (hand != InteractionHand.MAIN_HAND || !(player instanceof ServerPlayer serverPlayer)) {
             return InteractionResultHolder.pass(stack);
@@ -116,9 +126,10 @@ public final class OverrideToolItem extends Item {
     }
 
     private static boolean begin(ServerPlayer player) {
-        if (!canHoldTool(player) || player.isUsingItem() || CHARGES.containsKey(player)
+        if (!player.server.isSameThread() || !canHoldTool(player) || player.isUsingItem() || CHARGES.containsKey(player)
                 || !AuthoringRateLimit.allow(player, 4)) return false;
-        var aim = aim(player);
+        double range = chargeRange(player);
+        var aim = aim(player, CommandWandItem.pickBlock(player, range), range);
         if (aim == null) return false;
         var status = CoreOverride.status(aim.core(), player);
         if (status.state() != CoreOverride.State.AVAILABLE) {
@@ -132,8 +143,8 @@ public final class OverrideToolItem extends Item {
             int end = Character.isHighSurrogate(name.charAt(MAX_NAME_LENGTH - 1)) ? MAX_NAME_LENGTH - 1 : MAX_NAME_LENGTH;
             name = name.substring(0, end);
         }
-        var charge = new Charge(aim, worldPosition(player), player.serverLevel().getGameTime(),
-                settings.chargeSeconds() * TICKS_PER_SECOND, name);
+        var charge = new Charge(aim, player.getMainHandItem().getItem(), player.getInventory().selected,
+                worldPosition(player), player.serverLevel().getGameTime(), settings.chargeSeconds() * TICKS_PER_SECOND, name);
         CHARGES.put(player, charge);
         player.startUsingItem(InteractionHand.MAIN_HAND);
         updateHud(player, progress(charge, 0));
@@ -141,7 +152,7 @@ public final class OverrideToolItem extends Item {
     }
 
     @Override
-    public void onUseTick(Level level, LivingEntity holder, ItemStack stack, int remainingTicks) {
+    public final void onUseTick(Level level, LivingEntity holder, ItemStack stack, int remainingTicks) {
         if (!(holder instanceof ServerPlayer player)) return;
         var charge = CHARGES.get(player);
         if (charge == null) return;
@@ -168,7 +179,7 @@ public final class OverrideToolItem extends Item {
 
         if (finished) {
             CHARGES.remove(player);
-            if (CoreOverride.tryActivate(aim.core(), player)) {
+            if (CoreOverride.tryActivate(aim.core(), player, point)) {
                 server.playSound(null, point.x, point.y, point.z, SoundEvents.AMETHYST_BLOCK_CHIME,
                         SoundSource.PLAYERS, 1, 1.35F);
                 server.sendParticles(AMBER, point.x, point.y, point.z, 12, .14, .14, .14, 0);
@@ -179,17 +190,32 @@ public final class OverrideToolItem extends Item {
         }
 
         if (ticks > 0 && ticks % TICKS_PER_SECOND == 0) {
-            float completion = (float) ticks / charge.durationTicks();
-            server.playSound(null, point.x, point.y, point.z, SoundEvents.NOTE_BLOCK_BIT.value(),
-                    SoundSource.PLAYERS, .65F, .72F + completion * .85F);
+            server.playSound(null, point.x, point.y, point.z, SoundEvents.IRON_TRAPDOOR_CLOSE,
+                    SoundSource.PLAYERS, .5F, .75F);
+            float chargeProgress = (float) ticks / charge.durationTicks();
+            server.playSound(null, point.x, point.y, point.z, SoundEvents.NOTE_BLOCK_HARP.value(),
+                    SoundSource.PLAYERS, .12F + .32F * chargeProgress, chargeNotePitch(ticks, charge.durationTicks()));
             server.sendParticles(AMBER, point.x, point.y, point.z, 2, .06, .06, .06, 0);
         }
         if (ticks % HUD_INTERVAL == 0) updateHud(player, progress(charge, ticks));
     }
 
+    private static float chargeNotePitch(int ticks, int durationTicks) {
+        int beatIndex = ticks / TICKS_PER_SECOND - 1;
+        int lastBeat = (durationTicks - 1) / TICKS_PER_SECOND - 1;
+        int lastStep = Math.min(lastBeat, CHARGE_NOTES.length - 1);
+        int step = beatIndex * lastStep / Math.max(1, lastBeat);
+        return (float) Math.pow(2.0, (CHARGE_NOTES[step] - 12) / 12.0);
+    }
+
     @Override
-    public void releaseUsing(ItemStack stack, Level level, LivingEntity holder, int remainingTicks) {
-        if (holder instanceof ServerPlayer player && CHARGES.remove(player) != null) updateHud(player, Hud.HIDDEN);
+    public final void releaseUsing(ItemStack stack, Level level, LivingEntity holder, int remainingTicks) {
+        if (!(holder instanceof ServerPlayer player)) return;
+        var charge = CHARGES.get(player);
+        if (charge != null && stack.is(charge.weapon())) {
+            CHARGES.remove(player);
+            updateHud(player, Hud.HIDDEN);
+        }
     }
 
     @SubscribeEvent
@@ -203,8 +229,9 @@ public final class OverrideToolItem extends Item {
     @SubscribeEvent
     public static void tick(PlayerTickEvent.Post event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
-        if (CHARGES.containsKey(player)) {
-            if (!canHoldTool(player) || !player.isUsingItem() || player.getUsedItemHand() != InteractionHand.MAIN_HAND) cancel(player);
+        var charge = CHARGES.get(player);
+        if (charge != null) {
+            if (!canContinue(player, charge)) cancel(player);
             return;
         }
         if (!canHoldTool(player)) {
@@ -212,7 +239,7 @@ public final class OverrideToolItem extends Item {
             return;
         }
         if (player.tickCount % HUD_INTERVAL != 0 || !canSendHud(player)) return;
-        var aim = aim(player);
+        var aim = OverridePreviewAim.pick(player, hit -> aim(player, hit, PREVIEW_RANGE));
         updateHud(player, aim == null ? Hud.HIDDEN : preview(aim, CoreOverride.status(aim.core(), player)));
     }
 
@@ -224,9 +251,16 @@ public final class OverrideToolItem extends Item {
     }
 
     private static void cancel(ServerPlayer player) {
-        if (CHARGES.remove(player) == null) return;
-        if (player.getUseItem().getItem() instanceof OverrideToolItem) player.stopUsingItem();
+        var charge = CHARGES.remove(player);
+        if (charge == null) return;
+        if (player.getUseItem().is(charge.weapon())) player.stopUsingItem();
         updateHud(player, Hud.HIDDEN);
+    }
+
+    private static boolean canContinue(ServerPlayer player, Charge charge) {
+        return canHoldTool(player) && player.getMainHandItem().is(charge.weapon())
+                && player.getInventory().selected == charge.slot() && player.isUsingItem()
+                && player.getUsedItemHand() == InteractionHand.MAIN_HAND;
     }
 
     private static boolean canHoldTool(ServerPlayer player) {
@@ -262,20 +296,23 @@ public final class OverrideToolItem extends Item {
         };
         var settings = aim.core().overrideSettings();
         int seconds = phase == Phase.AVAILABLE ? settings.durationSeconds() : status.remainingSeconds();
-        return new Hud(phase, aim.body(), seconds, settings.chargeSeconds() * TICKS_PER_SECOND, 0, "");
+        var level = aim.core().getLevel();
+        var coreBody = level == null ? null : Sable.HELPER.getContaining(level, aim.core().getBlockPos());
+        var previewBody = coreBody == null ? aim.body() : coreBody.getUniqueId();
+        return new Hud(phase, previewBody, seconds, settings.chargeSeconds() * TICKS_PER_SECOND, 0, "");
     }
 
-    private static double range(ServerPlayer player) { return Math.min(MAX_RANGE, player.blockInteractionRange()); }
+    private static double chargeRange(Player player) { return Math.min(MAX_CHARGE_RANGE, player.blockInteractionRange()); }
 
     private static Vec3 worldPosition(ServerPlayer player) {
         return SableBodyProbe.toWorld(player.level(), player.position());
     }
 
-    private static Aim aim(ServerPlayer player) {
-        var hit = CommandWandItem.pickBlock(player, range(player));
+    private static Aim aim(ServerPlayer player, BlockHitResult hit, double range) {
         if (hit.getType() != HitResult.Type.BLOCK) return null;
         var level = player.serverLevel();
         var block = hit.getBlockPos();
+        if (!level.hasChunkAt(block)) return null;
         var body = Sable.HELPER.getContaining(level, block);
         if (body == null || body.isRemoved()) return null;
         var ownership = BodyOwnership.get(level);
@@ -284,14 +321,14 @@ public final class OverrideToolItem extends Item {
         var core = ownership.loadedHeart(level, owner);
         if (core == null || !core.supportsOverride() || !SableBodyProbe.connected(level, core.getBlockPos(), body.getUniqueId())) return null;
         var worldHit = body.logicalPose().transformPosition(hit.getLocation());
-        if (!withinReach(player, worldHit)) return null;
+        if (!withinAimRange(player, worldHit, range)) return null;
         return new Aim(core, body.getUniqueId(), block.immutable(), hit.getLocation());
     }
 
     private static Vec3 retainedPoint(ServerPlayer player, Charge charge, SubLevel body) {
         var aim = charge.aim();
         var level = player.serverLevel();
-        if (!canHoldTool(player) || aim.core().getLevel() != level || aim.core().isRemoved()
+        if (!canContinue(player, charge) || aim.core().getLevel() != level || aim.core().isRemoved()
                 || !aim.core().overrideSettings().enabled() || !aim.core().operational()
                 || worldPosition(player).distanceToSqr(charge.origin()) > MOVEMENT_TOLERANCE_SQUARED
                 || body == null || body.isRemoved() || !aim.body().equals(body.getUniqueId())
@@ -302,8 +339,11 @@ public final class OverrideToolItem extends Item {
         return withinReach(player, point) ? point : null;
     }
 
-    private static boolean withinReach(ServerPlayer player, Vec3 point) {
-        double range = range(player);
+    public static boolean withinReach(Player player, Vec3 point) {
+        return withinAimRange(player, point, chargeRange(player));
+    }
+
+    private static boolean withinAimRange(Player player, Vec3 point, double range) {
         return SableBodyProbe.toWorld(player.level(), player.getEyePosition()).distanceToSqr(point) <= range * range + 1E-5;
     }
 

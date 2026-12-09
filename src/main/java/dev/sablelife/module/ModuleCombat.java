@@ -6,6 +6,7 @@ import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.heart.SurvivalLifeCorePolicy;
 import dev.sablelife.heart.SurvivalTokens;
 import dev.sablelife.SableLifeServerConfig;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -24,6 +25,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
 import org.joml.Quaterniond;
+import org.jetbrains.annotations.Nullable;
 import java.util.*;
 
 /** Per-core server runtime. Motion history never survives an inactive interval or reload. */
@@ -60,7 +62,7 @@ public final class ModuleCombat {
                 case "particles" -> particles(world, heart, module, state);
                 case "melee" -> melee(world, heart, module, state);
                 case "flame" -> flame(world, heart, module, state);
-                case "mortar" -> { if (ready(world, heart, module, state)) shots(world, heart, module, List.of()); }
+                case "mortar" -> { if (ready(world, heart, module, state)) mortars(world, heart, module, ShotTrajectory.firingVelocities(world, heart, module)); }
                 case "gun", "arrow" -> { if(world.getGameTime()>=state.due){var directions=ProjectileAim.directions(heart,module,nozzle(heart,module));if(!directions.isEmpty()&&ready(world,heart,module,state)){if(module.type().equals("gun"))shots(world,heart,module,directions);else arrows(world,heart,module,directions);}} }
                 case "pulse" -> {
                     var centers=TargetCastOrigin.targeted(module)?TargetCastOrigin.castPoints(heart,module,ModuleTargets.attackAim(heart,module)):List.of(origin(heart,module,false));
@@ -80,6 +82,33 @@ public final class ModuleCombat {
         if(module.type().equals("pulse")){var center=module.emitter().position();var targets=pulseTargets(world,heart,module,center);state.pulseTarget=targets.stream().anyMatch(e->dev.sablelife.heart.CoreRelations.targetAllowed(world,heart.creatureId(),e));if((module.value("pulseStart")==0||state.pulseTarget)&&ready(world,heart,module,state)&&dev.sablelife.heart.SurvivalTokens.chargeCast(heart,module,1))pulse(world,heart,module,center,targets);}
         else if(module.type().equals("flame"))flame(world,heart,module,state);
         else if(ready(world,heart,module,state)){var directions=List.of(module.emitter().direction());if(module.type().equals("arrow"))arrows(world,heart,module,directions);else if(module.type().equals("gun"))shots(world,heart,module,directions);}
+    }
+
+    @Nullable ModuleShot tickMortarEmitter(HeartBlockEntity heart, VirtualModule module, UUID selectedTarget, boolean tracking) {
+        if (!(heart.getLevel() instanceof ServerLevel world) || module.emitter() == null
+                || !world.hasChunkAt(BlockPos.containing(nozzle(heart, module)))) return null;
+        boolean targetPosition = tracking && module.value("aimMode") == 1;
+        if (targetPosition && selectedTarget == null) return null;
+        var state = states.computeIfAbsent(module.id(), ignored -> new State());
+        if (!ready(world, heart, module, state)) return null;
+        var velocity = targetPosition ? ShotTrajectory.summonedVelocity(world, heart, module, selectedTarget)
+                : ShotTrajectory.velocity(heart, module);
+        if (velocity == null) return null;
+        long cost = heart.isSurvivalCore() ? SurvivalTokens.mortarCost(module, SableLifeServerConfig.castTokenRate(module.type())) : 0;
+        if (!heart.spendAttackTokens(cost)) return null;
+        var origin = nozzle(heart, module);
+        ModuleShot shell;
+        boolean spawned = false;
+        try {
+            shell = new ModuleShot(world, origin, velocity, module, heart);
+            spawned = world.addFreshEntity(shell);
+        } finally {
+            if (!spawned) heart.refundAttackTokens(cost);
+        }
+        if (!spawned) return null;
+        fireSound(world, module, origin);
+        mortarWarning(world, module, origin, velocity);
+        return shell;
     }
     private boolean ready(ServerLevel world, HeartBlockEntity heart, VirtualModule module, State state) {
         if (world.getGameTime() < state.due) return false;
@@ -373,29 +402,72 @@ public final class ModuleCombat {
     private void fireSound(ServerLevel world, VirtualModule module, Vec3 origin) {
         ModuleAudio.play(world,module,"fireSound",origin);
     }
-    private void shots(ServerLevel world, HeartBlockEntity heart, VirtualModule module, List<Vec3> directions) {
+
+    private void mortars(ServerLevel world, HeartBlockEntity heart, VirtualModule module, List<Vec3> velocities) {
+        if (velocities.isEmpty()) return;
         var origin = nozzle(heart, module);
-        if (module.type().equals("mortar")) {
-            var velocities = ShotTrajectory.firingVelocities(world, heart, module);
-            if (velocities.isEmpty()||!dev.sablelife.heart.SurvivalTokens.chargeCast(heart,module,velocities.size())) return;
-            fireSound(world, module, origin);
+        int rate = heart.isSurvivalCore() ? SableLifeServerConfig.castTokenRate(module.type()) : 0;
+        long cost = SurvivalTokens.mortarCost(module, velocities.size(), rate);
+        if (!heart.spendAttackTokens(cost)) return;
+        int spawned = 0;
+        try {
             for (var velocity : velocities) {
-                world.addFreshEntity(new ModuleShot(world, origin, velocity, module, heart));
-                ShotTrajectory.ring(world, null, ShotTrajectory.trace(world, origin, velocity).landing(), module.value("blastRadius"), dev.sablelife.module.ModuleColors.packed(module,"mortarWarningColor"));
+                if (!world.addFreshEntity(new ModuleShot(world, origin, velocity, module, heart))) continue;
+                if (++spawned == 1) fireSound(world, module, origin);
+                mortarWarning(world, module, origin, velocity);
             }
-            return;
+        } finally {
+            if (rate != 0 && spawned != velocities.size())
+                heart.refundAttackTokens(cost - SurvivalTokens.mortarCost(module, spawned, rate));
         }
-        if(directions.isEmpty()||!dev.sablelife.heart.SurvivalTokens.chargeCast(heart,module,directions.size()))return;
-        fireSound(world, module, origin);
-        for(var direction:directions) {
-        var side = direction.cross(Math.abs(direction.y) > .9 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0)).normalize();
-        var up = side.cross(direction).normalize(); int count = (int) module.value("arrows");
-        double phase = world.random.nextDouble() * Math.PI * 2;
-        for (int i = 0; i < count; i++) {
-            double radius = i == 0 ? 0 : Math.sqrt((double) i / (count - 1)) * module.value("endRadius"), angle = phase + Math.PI * 2 * i / Math.max(1, count - 1);
-            var velocity = direction.scale(8).add(side.scale(radius * Math.cos(angle))).add(up.scale(radius * Math.sin(angle))).normalize().scale(module.value("speed"));
-            world.addFreshEntity(new ModuleShot(world, origin, velocity, module, heart));
-        }
+    }
+
+    private static void mortarWarning(ServerLevel world, VirtualModule module, Vec3 origin, Vec3 velocity) {
+        if (module.emitter() != null && world.players().isEmpty()) return;
+        ShotTrajectory.ring(world, null, ShotTrajectory.trace(world, origin, velocity).landing(),
+                module.value("blastRadius"), ModuleColors.packed(module, "mortarWarningColor"));
+    }
+
+    private void shots(ServerLevel world, HeartBlockEntity heart, VirtualModule module, List<Vec3> directions) {
+        if (directions.isEmpty()) return;
+        var origin = nozzle(heart, module);
+        int count = (int) module.value("arrows");
+        int rate = heart.isSurvivalCore() ? SableLifeServerConfig.castTokenRate(module.type()) : 0;
+        double volleyCost = rate == 0 ? 0 : SurvivalTokens.gunVolleyCost(module, count);
+        long cost = (long) Math.ceil(volleyCost * directions.size() * rate);
+        if (!heart.spendAttackTokens(cost)) return;
+        int fullVolleys = 0;
+        double partialCost = 0;
+        boolean sounded = false;
+        try {
+            for (var direction : directions) {
+                var side = direction.cross(Math.abs(direction.y) > .9 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0)).normalize();
+                var up = side.cross(direction).normalize();
+                double phase = world.random.nextDouble() * Math.PI * 2;
+                int spawned = 0;
+                try {
+                    for (int i = 0; i < count; i++) {
+                        double radius = i == 0 ? 0 : Math.sqrt((double) i / (count - 1)) * module.value("endRadius");
+                        double angle = phase + Math.PI * 2 * i / Math.max(1, count - 1);
+                        var velocity = direction.scale(8).add(side.scale(radius * Math.cos(angle)))
+                                .add(up.scale(radius * Math.sin(angle))).normalize().scale(module.value("speed"));
+                        if (!world.addFreshEntity(new ModuleShot(world, origin, velocity, module, heart))) continue;
+                        spawned++;
+                        if (!sounded) {
+                            sounded = true;
+                            fireSound(world, module, origin);
+                        }
+                    }
+                } finally {
+                    if (spawned == count) fullVolleys++;
+                    else if (rate != 0) partialCost += SurvivalTokens.gunVolleyCost(module, spawned);
+                }
+            }
+        } finally {
+            if (rate != 0 && fullVolleys != directions.size()) {
+                long actualCost = (long) Math.ceil((fullVolleys * volleyCost + partialCost) * rate);
+                heart.refundAttackTokens(cost - actualCost);
+            }
         }
     }
     private List<LivingEntity> pulseTargets(ServerLevel world, HeartBlockEntity heart, VirtualModule module,Vec3 center) {

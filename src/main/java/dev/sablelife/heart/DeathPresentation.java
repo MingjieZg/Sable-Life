@@ -4,6 +4,7 @@ import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.module.ModuleNetworking;
 import dev.sablelife.module.ModuleParticles;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -11,6 +12,9 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 /** A cosmetic burst on the lethal hit, before the delayed physical breakup. */
 public final class DeathPresentation {
+    public static final String OFFSET_Y = "deathOffsetY";
+    public static final int MAX_ABS_OFFSET_Y = 64;
+
     private final boolean removal;
     public DeathPresentation() { this(false); }
     public DeathPresentation(boolean removal) { this.removal=removal; defaults(); }
@@ -59,6 +63,11 @@ public final class DeathPresentation {
             return true;
         }
         if (!Double.isFinite(value)) return false;
+        if (key.equals(OFFSET_Y)) {
+            if (removal || !text.isEmpty() || Math.abs(value) > MAX_ABS_OFFSET_Y) return false;
+            settings.putDouble(OFFSET_Y, value);
+            return true;
+        }
         double min = key.equals("deathScale") ? .1 : key.equals("deathPitch") ? .5 : key.equals("deathRadius") ? 1 : 0;
         double max = switch (key) { case "deathCount", "deathRadius", "deathEffectRadius" -> 256; case "deathSpread" -> 32;
             case "deathPattern" -> 5; case "deathDuration" -> 60; case "deathPitch" -> 2; case "deathScale", "deathVolume" -> 4; default -> -1; };
@@ -83,6 +92,7 @@ public final class DeathPresentation {
         }
         // Before the two-stage editor, empty settings still played a hard-coded firework burst.
         if(!removal&&data.getInt("PresentationVersion")<2&&particles.particles().isEmpty()&&text("deathSound").isEmpty()) defaults();
+        if (!removal && data.contains(OFFSET_Y, Tag.TAG_ANY_NUMERIC)) edit(OFFSET_Y, data.getDouble(OFFSET_Y), "");
         soundTimelines=data.getCompound("SoundTimelines").copy();soundTimelines.remove("deathTailSound");
     }
     public void play(HeartBlockEntity heart) {
@@ -96,13 +106,13 @@ public final class DeathPresentation {
         }
     }
     public record Geometry(net.minecraft.world.phys.Vec3 center,double radius) {}
-    /** World-space envelope of connected parts; no block scan or remote chunk loading. */
+    /** Center of the instant burst and radius of connected parts, in world space. */
     public Geometry geometry(HeartBlockEntity heart) {
         var bounds=dev.sablelife.ownership.LoadedCoreIndex.bounds(heart);
         double configured=value("deathEffectRadius");
         double radius=configured>0?configured:Math.min(256,Math.sqrt(bounds.getXsize()*bounds.getXsize()
                 +bounds.getYsize()*bounds.getYsize()+bounds.getZsize()*bounds.getZsize())*.5);
-        return new Geometry(bounds.getCenter(),radius);
+        return new Geometry(bounds.getCenter().add(0, value(OFFSET_Y), 0), radius);
     }
     public void emit(ServerLevel level, net.minecraft.world.phys.Vec3 point) {emit(level,point,0);}
     private void emit(ServerLevel level, net.minecraft.world.phys.Vec3 point,double effectRadius) {

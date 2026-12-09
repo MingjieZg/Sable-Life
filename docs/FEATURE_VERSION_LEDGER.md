@@ -17,6 +17,8 @@
 
 ## 已登记的功能点
 
+0.1.470 的本地术语维护统一无线频道输出模式与当前操作说明，手册修订 280；仅调整名称、帮助和配置说明，不新增功能编号。 / Local terminology maintenance for 0.1.470 aligns Wireless Channel output modes and current instructions in manual revision 280. Names, help and configuration descriptions do not add a feature entry.
+
 推进与运动阻尼登记为第 117、118 项，推进世界方向为第 119 项，观察工具的生存合成为第 120 项。0.1.452 包含第 128、129 项。0.1.456 合入第 130–133 项。0.1.457 登记蜂巢护盾为第 134 项。0.1.458 登记无线红石断电渐降为第 135 项。生存生命核心的液体燃料、目标对准的侦测内半径、优先目标和方形场地边界分别登记为第 136–139 项，待发布。 / Version 0.1.452 adds entries 128 and 129. Version 0.1.456 includes entries 130–133. Honeycomb Shield is entry 134 in 0.1.457. Wireless Redstone release ramp is entry 135 in 0.1.458. Survival Heart Core liquid fuel, the Target Alignment detection inner radius, Priority Targets, and the square arena boundary are unreleased as entries 136–139.
 
 1. 核心玩家名字白名单，支持离线名字、忽略大小写及 All 目标。
@@ -70,6 +72,7 @@
 49. 蓝图实际模型投影预览。
 50. 服务器可配置的蓝图投影规模上限。
 51. 自然生成管理工具及逐模板规则。
+    - 0.1.470 测试版补充。野外蓝图生成工具第三人称使用与指挥棒等长的薄立体模型，保留原有第一人称握姿与物品栏图标。 / The 0.1.470 test build gives the Wild Encounter Tool a thin third-person model matching the Command Wand's held length. It keeps its first-person pose and inventory icon.
 52. 自然生成可选择是否激活核心，支持无核心普通结构。
 53. 群系双面板选择、搜索及主世界群系集合（海洋类除外，海洋可单独添加）。
 54. 自然生成的地表定位及离地间距。
@@ -146,6 +149,7 @@
 95. 模块列表支持多选和批量分组。右键分组标题可在原列表勾选要加入的模块、取消勾选要移出的成员，确认后一次保存。
 96. 直线移动新增标记世界位置模式，按核心位置对齐终点，可由信号或招式触发。属性栏只显示当前移动和目标方式适用的设置。
 97. 指挥棒可绑定一个核心，临时指定生物或世界坐标，供自动朝向、目标对准及直线移动使用。继续沿用模块自身的触发方式。最远可瞄准 128 格内已追踪的生物或已加载的地形，准星指向的已追踪生物可在原版实体渲染距离外显示光灵描边，地形绿框会被方块遮挡。左键可点中其他已激活生命体的结构方块。手动指令跳过模块索敌距离，目标对准的索敌上限提高到 256 格，与自动朝向和直线移动一致。操作手册说明临时目标和模块执行顺序。工作台配方沿右上至左下依次放入红石粉、紫水晶碎片和木棍。
+    - 0.1.470 测试版补充。指挥棒第三人称使用保留原贴图的薄立体模型，与篡夺工具等长。第一人称沿用原来视角。 / Follow-up in the 0.1.470 test build. The Command Wand keeps its original pixel art and first-person pose. Its third-person model has the same held length as the Override Tool.
 98. 迫击炮的目标位置模式支持独立的视线遮挡开关，发射和预览使用同一筛选，旧模块默认关闭。
 99. 统一内置攻击模块的索敌视线选项。箭矢、枪武器、斩击、激光、落地雷、地震波、球形爆破、范围冻结、冲击波、抓取／束缚和召唤武装新增开关。新建模块默认开启，已有设置和旧存档的索敌行为保留。开启时，激光目标移入遮挡后，已发射的光束沿最后的方向持续到本轮结束。
 100. 招式新增「沿用选招目标」，直接安排的瞄准型攻击优先使用选招目标，多目标仍可补足其余名额。新招式默认开启，旧招式缺少设置时沿用关闭。手册修订 211。
@@ -169,6 +173,7 @@
 118. 独立运动阻尼模块：世界或标记面六方向独立强度和速度阈值，重心制动，信号或定时生效。 / Motion Damping: six directional braking settings with world/local frames and timed or signal activation.
 119. 推进可选择标记面或固定世界方向，世界模式提供北、南、东、西、上、下及角度偏移。旧设置默认沿用标记面，普通预览和观察工具保持一致。 / Propulsion supports marked-face or fixed world directions, with six world axes and angle offsets; existing settings retain marked-face behavior.
 120. 观察工具可用1个望远镜和1个红石粉无序合成，获得望远镜后解锁配方书，并补充中英文手册获取与绑定步骤。 / The Inspection Tool is craftable with one spyglass and one redstone dust, shapeless, with recipe-book unlocking and bilingual crafting/binding instructions.
+     - 0.1.470 测试版补充。观察工具的「模块预览」支持按名称即时搜索，保留已勾选的模块。手册修订 298。 / The 0.1.470 test build adds live name search to the Inspection Tool's Module previews. Active selections remain checked when the list is filtered. Manual revision 298.
 
 每个核心的默认模块上限提高至 256，服务器配置范围为 16–1024。大型核心按需同步模块详情，数据复制器压缩较大的配置。手册修订 230。
 
@@ -245,13 +250,14 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 
 137. 待发布。目标对准可按距标记方块的侦测内半径排除过近的目标，适用于自行索敌、关联的目标感应和自定义动作抽选提供的目标。默认 0，预览显示两个生效的半径，指挥棒明确指定的目标或目的地仍可跳过距离限制。手册修订 265。 / Target Alignment gains a detection inner radius measured from the marked block. It applies to its own search, a linked Target Sensor, and Move Set targets. It defaults to zero, preview shows the active radii, and explicit Command Wand targets and destinations still bypass the distance limits. Unreleased, manual revision 265.
 
-138. 待发布。核心可按生物类型或整个模组设置优先目标，红石核心可在主面板打开独立的编辑器。通过白名单和阵营规则等筛选后，自动索敌优先选取符合条件的名单目标，已有的有效锁定会保留。目标感应和目标对准可选择仅锁定名单内的目标。 / The core’s Priority Targets list accepts individual mob types or all mobs from a mod. Redstone Cores open a dedicated editor from the dashboard. Eligible listed mobs come first during automatic acquisition after whitelist and faction checks. Existing valid locks stay in place. Target Sensor and Target Alignment can filter to the list. Unreleased.
+138. 待发布。核心可按生物类型或整个模组设置优先目标，红石核心可在「核心设置」的「目标白名单与阵营」中编辑。通过白名单和阵营规则等筛选后，自动索敌优先选取符合条件的名单目标，已有的有效锁定会保留。目标感应和目标对准可选择仅锁定名单内的目标。 / The core’s Priority Targets list accepts individual mob types or all mobs from a mod. For Redstone Cores, open this list from Core settings > Target Whitelist & Factions. Eligible listed mobs come first during automatic acquisition after whitelist and faction checks. Existing valid locks stay in place. Target Sensor and Target Alignment can filter to the list. Unreleased.
 
 139. 待发布。场地边界可设为方形，以标记点为中心并沿世界 X、Z 轴对齐。越界判定、阶段继承、召唤和预览按选定形状运行。原有场地沿用圆形，玩家警告范围独立设置。 / Arena boundary can use a square aligned with the world's X and Z axes around the marked center. Boundary checks, inherited stages, summons, and preview use the selected shape. Existing arenas retain Circle and the player warning range remains separate. Unreleased.
 
 140. 待发布。管理员可短时采样核心的服务端耗时和模块执行频率，按排行找出热点，并查询真实世界中的峰值位置、现位或卸载前的最后记录。 / Operators can briefly profile core tick times and module activity, rank cores, and look up peak, current, and last recorded world positions. Unreleased.
 
 141. 待发布。「扭曲拖尾」新增「翼尖尾迹」。每个标记翼尖可在移动时留下白色细线，尾迹留在生成位置并逐渐淡去。可调节部件局部 X、Y、Z 偏移、线宽、不透明度和寿命，已有模块沿用折射带。手册修订 268。 / Distortion trail gains a Wingtip trail style. Each moving marked wingtip can leave a thin white line that stays in place and fades. Local X, Y, and Z offsets, line width, opacity, and lifetime are adjustable. Existing modules keep Refraction ribbon. Unreleased, manual revision 268.
+     - 0.1.470 本地后续。「翼尖尾迹」新增预设和自定义 RGB 颜色，默认白色。每段尾迹沿用生成时的颜色直至淡出。手册修订 296。 / Local 0.1.470 follow-up. Wingtip trail supports preset and custom RGB colors, with white as the default. Each segment keeps the color it was emitted with as it fades. Manual revision 296.
 
 142. 待发布。「目标对准」可用独立于正面的世界标记持续对准指定地点。沿用六方向信号，指挥棒指令结束后恢复该地点，蓝图复制时重映射地点。手册修订 269。 / Target Alignment can aim at a specified world location with a mark separate from its front mark. It uses the six directional signals, returns to the saved location after Command Wand orders, and remaps it on blueprint placement. Unreleased, manual revision 269.
 
@@ -266,6 +272,11 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 147. 待发布。红石核心可编辑本核心的玩家及生物白名单，绑定有权使用的现有阵营或清除归属，并可处理本核心待绑定的蓝图阵营。阵营筛选用于同阵营和直接盟友的 Sable Life 结构。手册修订 272。 / Redstone Cores can edit their own player and mob target whitelists and assign or clear a permitted existing faction, including a pending blueprint affiliation. Faction filtering covers same-faction and directly allied Sable Life structures. Unreleased, manual revision 272.
 
 148. 0.1.469 分支测试版。创造生命核心可开启「允许篡夺」，并分别设置蓄力、控制时长和冷却。手持篡夺工具指向机身即可预览时长，按住使用键蓄力，受到攻击时打断。篡夺期间按临时阵营筛选目标，指挥棒可指定攻击目标。 / Creative Heart Cores can enable Override with charge, control and cooldown settings. Aim at the body with the Override Tool to preview the duration and hold Use to charge. Incoming attack damage interrupts the charge. While overridden, targeting uses the temporary allegiance and the Command Wand can designate an attack target. Branch test build 0.1.469.
+     - 0.1.470 本地后续。「允许篡夺」和三个时长可直接在核心设置第 7 页编辑。关闭篡夺时输入框停用，并保留已有时长。手册修订 297。 / Local 0.1.470 follow-up. Allow Override and the three timers can be edited on page 7 of Core settings. Turning Override off disables the inputs and keeps the saved timings. Manual revision 297.
+     - 0.1.470 本地后续。篡夺工具可在已加载且无遮挡的视线内，从最远 64 格处查看已激活组装生命体的篡夺状态。开始及维持蓄力仍要求进入交互距离。手册修订 299。 / Local 0.1.470 follow-up. The Override Tool shows an active, assembled creature’s Override status from up to 64 blocks away in loaded terrain with clear line of sight. Starting and holding a charge requires interaction range. Manual revision 299.
+     - 0.1.470 本地后续。成功篡夺可向指定无线频道输出一次强度 15、持续 1 秒的脉冲，频道默认 0 关闭。新增成功机械锁扣声和紫水晶铃声、接管者专属的 3 秒预警与低沉的解除音。手册修订 301。 / Local 0.1.470 follow-up. Successful Override can send one strength-15 pulse lasting 1 second to a configured wireless channel, off at 0 by default. Adds a mechanical lock and amethyst confirmation, a private 3-second warning for the operator, and a low disengagement cue. Manual revision 301.
+     - 0.1.470 本地后续。篡夺 HUD 在机体边缘和狭窄缝隙旁最多有 0.8 格预览容差，仍需无遮挡视线。蓄力仍须在交互距离内直接瞄准有效的机体方块。 / Local 0.1.470 follow-up. The Override HUD tolerates up to 0.8 blocks near edges and narrow gaps with clear line of sight. Charging still requires a direct hit on a valid body block within interaction reach.
+     - 0.1.470 本地后续。Java 附属可继承 `OverrideToolItem` 从而沿用本体的蓄力与接管，并通过 `CoreOverrideClientApi` 获取 HUD 状态以绘制自定义 HUD。 / Local 0.1.470 follow-up. Java addons can extend `OverrideToolItem` to inherit charging and takeover, and read HUD state through `CoreOverrideClientApi` to draw their own HUD.
 
 149. 0.1.469 分支测试版。激光新增默认关闭的「可被盾牌格挡」。迎着光束举起的盾牌会截停该束激光、光效和地形切割，盾牌耐久按原版规则在配置的伤害间隔结算。手册修订 273。 / Laser adds Shield can block, Off by default. A raised shield facing the incoming beam stops that beam, its visuals and its terrain cutting. Shield wear follows vanilla rules at the configured damage interval. Branch test build 0.1.469, manual revision 273.
 
@@ -274,5 +285,22 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 151. 0.1.470 分支测试版。部位伤害修正新增「弱点」范围，默认覆盖标记方块的任一面。可以缩到单面或面内圆形，也可以用两个对角标记框选最多 32×32 格的扩展矩形。命中弱点时按匹配的弱点规则优先结算。 / Part Damage Modifier adds a Weak point scope that defaults to any side of the marked block. It also supports a single face, a circle on that face, and an extended rectangle of up to 32×32 blocks selected by two corner marks. Matching weak point rules take precedence on a precise surface hit. Branch test build 0.1.470, manual revision 278.
 
 152. 0.1.470 分支测试版。感应地雷可在加载的地面成批部署，支持定点、直线、矩形、圆环、间距和自定义外观。布防后按阵营和目标名单感应，可触发无线脉冲和可选的持续范围伤害。同一模块的重叠区域共享持续伤害间隔。 / Sensor Mine deploys batches on loaded ground with point, line, rectangle and ring layouts, spacing and a custom appearance. Armed mines use faction and target filters and can trigger a wireless pulse and a linked Surface Field. Overlapping fields from the same module share the sustained damage interval. Branch test build 0.1.470, manual revision 279.
+     - 0.1.470 本地后续。直线模式可绕部署中心旋转，预览同步。手册修订 281。 / Local 0.1.470 follow-up. Line mode rotates around the deployment center and the preview follows the angle. Manual revision 281.
+     - 0.1.470 本地后续。可选弧线抛射或特效后生成。触发时确定落点，抛射穿过自身机体并支持自选尾迹。环形可设置圈内布置的数量，爆炸可配置击退。手册修订 282。 / Local 0.1.470 follow-up. Optional arc or particle-first deployment fixes its sites on activation. The arc passes through the deploying build with a customizable trail. Ring interior count and blast knockback are adjustable. Manual revision 282.
+     - 0.1.470 本地后续。「垂直击飞」独立于爆炸击退，爆炸伤害为 0 时也可向上弹起目标。手册修订 283。 / Local 0.1.470 follow-up. Vertical launch works independently of Blast knockback and can launch targets upward at zero blast damage. Manual revision 283.
+     - 0.1.470 本地后续。「垂直击飞」的上限提高到 32 格，已有设置保留。手册修订 300。 / Local 0.1.470 follow-up. Vertical launch now supports up to 32 blocks. Existing values are preserved. Manual revision 300.
+     - 0.1.470 本地后续。触雷音效可单独设置，爆炸粒子可自选扩散样式，附加效果可在零爆炸伤害时对符合条件的目标生效。手册修订 284。 / Local 0.1.470 follow-up. Separately configurable trigger sound, custom blast particle patterns, and attached effects for eligible targets, including at zero blast damage. Manual revision 284.
+     - 0.1.470 本地后续。「目标脚下」可在触发时以符合条件的目标为中心，在下方已加载的地面布雷。旧配置和生存生命核心使用标记点。手册修订 285。 / Local 0.1.470 follow-up. At target's feet deploys mines on loaded ground around an eligible target's position at trigger time. Existing configurations and Survival Heart Cores use Marked point. Manual revision 285.
+     - 0.1.470 本地后续。感应地雷预览用红圈显示准星附近最多三枚地雷的爆炸半径。手册修订 286。 / Local 0.1.470 follow-up. Sensor Mine previews show red blast radius rings for up to three mines near the crosshair. Manual revision 286.
+     - 0.1.470 本地后续。红圈对应的落点也会显示地雷的物品外观。新建地雷的默认压力板约宽 0.3 格，已有地雷沿用设定的大小。手册修订 287。 / Local 0.1.470 follow-up. Blast ring previews also show the configured mine item. The default pressure plate on new mines is about 0.3 blocks across. Existing mines keep their saved size. Manual revision 287.
+     - 0.1.470 本地后续。新地雷默认弧线抛射，侦测半径为 0.75 格。弧线抛射和特效后生成的「释放音效」每批播放一次，新地雷默认为发射器空射声。手册修订 291。 / Local 0.1.470 follow-up. New mines default to Arc toss and a 0.75-block detection radius. Release sound plays once per batch for Arc toss and Effect then deploy. New mines use a dispenser's empty click. Manual revision 291.
+
+153. 0.1.470 本地后续。召唤武装新增迫击炮、球形爆破、感应地雷和悬浮追踪弹四种攻击模板。武装到期时取消自己的待发爆破和追踪弹，已部署地雷沿用独立计时与每核心 64 枚的共享上限。手册修订 288。 / Local 0.1.470 follow-up. Summoned Weapon gains Mortar, Sphere Blast, Sensor Mine and Hovering Homing Salvo templates. A weapon's expiry cancels its pending sphere blast and homing shots. Mines keep their timers and share the core's 64-mine limit. Manual revision 288.
+
+154. 0.1.470 本地后续。召唤追踪弹与其他投射物共享 `maximumProjectilesPerCreature`（默认每核心 2048 枚）和 `maximumProjectilesPerWorld`（默认每维度 8192 枚）。齐射会等到两项额度都足以容纳整轮。手册修订 289。 / Local 0.1.470 follow-up. Summoned homing projectiles share `maximumProjectilesPerCreature` (2048 per core by default) and `maximumProjectilesPerWorld` (8192 per dimension by default) with other projectiles. A salvo waits for enough room under both limits. Manual revision 289.
+
+155. 0.1.470 本地后续。核心设置的「死亡瞬间」可沿世界 Y 轴从相连机体中心偏移粒子与音效，范围 −64 至 64 格，默认 0。预览应用偏移，「恢复默认」将其归零。手册修订 297。 / Local 0.1.470 follow-up. Core settings can move the Death instant particles and sound vertically from the center of the connected body by −64 to 64 blocks. Defaults to 0. Preview uses the offset, and Restore resets it. Manual revision 297.
+
+156. 0.1.470 本地后续。地震波新增「反向推进」，圆环从外缘向中心收拢，直线从远端向释放点推进。区域模式同时生效。地震波击飞高度上限提高到 32 格。新建使用通用「目标类型」的内置攻击模块默认选择「全部」，抓取与范围冻结默认选择「玩家和生物」。已有设置保留。手册修订 300。 / Local 0.1.470 follow-up. Earthquake wave adds Reverse wave for rings that close inward and lines that travel back from their far ends. Area takes effect all at once. Launch height now supports up to 32 blocks. Newly added built-in attack modules with the shared Target type setting default to All. Grab and Movement Freeze default to Players and mobs. Existing settings are preserved. Manual revision 300.
 
 待发布，修正第 111 项的 Let it Walk! 兼容。脱落肢体清理保留关节仍连接的 Walker 腿段，并重新检查等待清理的腿段。 / Unreleased fix to entry 111. Detached Limb Cleanup checks Walker joints before removing queued segments and keeps segments that are still attached.

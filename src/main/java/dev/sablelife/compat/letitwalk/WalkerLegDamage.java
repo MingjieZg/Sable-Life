@@ -177,6 +177,52 @@ public final class WalkerLegDamage {
         }
     }
 
+    /** Discover intact leg plots of the Walker cores explicitly selected for recording. */
+    public static Set<SubLevel> blueprintAttachments(ServerLevel level, Collection<SubLevel> hulls) {
+        var api = access();
+        if (api == null) return Set.of();
+        var attachments = new LinkedHashSet<SubLevel>();
+        boolean unloaded = false;
+        try {
+            var container = SubLevelContainer.getContainer(level);
+            var tracked = (Map<?, ?>) api.tracked.get(null);
+            if (container == null || tracked.isEmpty()) return Set.of();
+            var legs = new LinkedHashMap<UUID, Leg>();
+            var ambiguous = new HashSet<UUID>();
+            for (var hull : hulls) {
+                var id = hull.getUniqueId();
+                if (tracked.get(id) instanceof BlockPos pos) indexWalker(level, container, api, id, pos, legs, ambiguous);
+            }
+            for (var leg : legs.values()) {
+                var segment = blueprintSegment(level, container, api, leg);
+                if (segment.unloaded()) unloaded = true;
+                else if (segment.body() != null) attachments.add(segment.body());
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            disable(failure);
+            return Set.of();
+        }
+        if (unloaded) throw new IllegalArgumentException("unloaded");
+        return attachments;
+    }
+
+    private record BlueprintSegment(@Nullable SubLevel body, boolean unloaded) {}
+
+    private static BlueprintSegment blueprintSegment(ServerLevel level,
+            dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer container, Access api, Leg leg)
+            throws ReflectiveOperationException {
+        SubLevel segment = null;
+        for (var joint : leg.joints) {
+            if (!liveHinge(level, container, api, joint)) return new BlueprintSegment(null, false);
+            segment = container.getSubLevel(joint.child);
+            if (segment == null || segment.isRemoved()) {
+                var holding = container.getHoldingChunkMap();
+                return new BlueprintSegment(null, holding != null && holding.getHoldingSubLevel(joint.child) != null);
+            }
+        }
+        return new BlueprintSegment(segment, false);
+    }
+
     /** Death-only snapshot; never extends marking, activation or ordinary block ownership. */
     static Set<SubLevel> deathAttachments(HeartBlockEntity heart) {
         var api = access();
@@ -283,18 +329,22 @@ public final class WalkerLegDamage {
         var container = SubLevelContainer.getContainer(level);
         if (container == null) return null;
         if (checkJoints) for (var joint : candidate.joints) {
-            var parent = container.getSubLevel(joint.parent);
             var child = container.getSubLevel(joint.child);
-            if (parent == null || child == null || parent.isRemoved() || child.isRemoved()
-                    || Sable.HELPER.getContaining(level, joint.anchor) != parent) return null;
-            var hinge = loadedBlockEntity(level, joint.anchor);
-            if (!api.hinge.isInstance(hinge) || !joint.child.equals(api.hingeChild.invoke(hinge))) return null;
+            if (child == null || child.isRemoved() || !liveHinge(level, container, api, joint)) return null;
         }
         var hearts = SableBodyProbe.findConnectedHearts(level, candidate.walker);
         if (hearts.size() != 1) return null;
         var heart = hearts.getFirst();
         return !heart.isControlCore() && (!requireAlive || heart.health().state() == HeartState.ALIVE)
                 && heart.creatureId().equals(BodyOwnership.get(level).owner(heart.getBlockPos())) ? heart : null;
+    }
+
+    private static boolean liveHinge(ServerLevel level, SubLevelContainer container, Access api, Joint joint)
+            throws ReflectiveOperationException {
+        var parent = container.getSubLevel(joint.parent);
+        if (parent == null || parent.isRemoved() || Sable.HELPER.getContaining(level, joint.anchor) != parent) return false;
+        var hinge = loadedBlockEntity(level, joint.anchor);
+        return api.hinge.isInstance(hinge) && joint.child.equals(api.hingeChild.invoke(hinge));
     }
 
     private static @Nullable BlockEntity loadedBlockEntity(ServerLevel level, BlockPos pos) {

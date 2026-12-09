@@ -27,6 +27,15 @@ public final class ShotTrajectory {
         return firingVelocities(world, heart, module, false);
     }
 
+    /** Aim one summoned shell at the weapon's selected target. The weapon has already checked sight. */
+    public static Vec3 summonedVelocity(ServerLevel world, HeartBlockEntity heart, VirtualModule module, UUID targetId) {
+        var target = ModuleTargets.resolve(world, targetId, heart.creatureId());
+        if (target == null || !ModuleTargets.matches(target, module)) return null;
+        var delta = ModuleTargets.attackFeet(world, heart, module, target, null).subtract(ModuleCombat.nozzle(heart, module));
+        double range = module.value("targetRange");
+        return delta.lengthSqr() <= range * range ? ballisticVelocity(delta.add(0, .05, 0), module.value("speed")) : null;
+    }
+
     private static List<Vec3> firingVelocities(ServerLevel world, HeartBlockEntity heart, VirtualModule module, boolean remember) {
         if (module.value("aimMode") == 0) return List.of(velocity(heart, module));
         var start = ModuleCombat.nozzle(heart, module);

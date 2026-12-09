@@ -234,6 +234,7 @@ public final class SableLife {
         NeoForge.EVENT_BUS.addListener(dev.sablelife.attack.ModuleBlast::stopped);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST,dev.sablelife.attack.ProjectileBudget::joined);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.attack.ProjectileBudget::left);
+        NeoForge.EVENT_BUS.addListener(dev.sablelife.attack.ProjectileBudget::finishTracking);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.attack.ProjectileBudget::stopped);
     }
 }

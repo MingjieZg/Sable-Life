@@ -1,11 +1,13 @@
 package dev.sablelife.command;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 
 public final class HeartCommandHelp {
     public static int show(CommandSourceStack source) {
-        source.sendSuccess(() -> Component.translatable("command.sablelife.help.title"), false);
+        source.sendSuccess(() -> Component.translatable("command.sablelife.help.title")
+                .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), false);
         line(source, "/sablelife help", "help");
         line(source, "/sablelife inspect <x> <y> <z>", "inspect");
         line(source, "/sablelife damage <x> <y> <z> <amount>", "damage");
@@ -24,8 +26,19 @@ public final class HeartCommandHelp {
         return 1;
     }
     private static void line(CommandSourceStack source, String syntax, String key) {
-        source.sendSuccess(() -> Component.literal(syntax + " — ")
-                .append(Component.translatable("command.sablelife.help." + key)), false);
+        line(source, syntax, Component.translatable("command.sablelife.help." + key));
+    }
+
+    static void line(CommandSourceStack source, String syntax, Component description) {
+        source.sendSuccess(() -> {
+            // Everything from the first argument onward is the parameter legend.
+            String[] parts = syntax.split(" (?=<|\\[)", 2);
+            var message = Component.empty().append(Component.literal(parts[0]).withStyle(ChatFormatting.AQUA));
+            if (parts.length == 2) {
+                message.append(Component.literal(" " + parts[1]).withStyle(ChatFormatting.YELLOW));
+            }
+            return message.append(Component.literal(" — ").withStyle(ChatFormatting.GRAY)).append(description);
+        }, false);
     }
     private HeartCommandHelp() {}
 }

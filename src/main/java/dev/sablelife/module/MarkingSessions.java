@@ -17,6 +17,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import java.util.*;
 
 public final class MarkingSessions {
@@ -26,7 +27,8 @@ public final class MarkingSessions {
                            boolean navigationPoint) {}
     private record ChannelFace(int channel, dev.sablelife.heart.WirelessChannel identity, List<ModuleAnchor> faces) {}
     private static final Map<UUID, Session> sessions = new HashMap<>();
-    private record Preview(HeartBlockEntity heart, UUID module, long expires, int outputFace, int revision) {}
+    private record Preview(HeartBlockEntity heart, UUID module, long expires, int outputFace, int revision,
+                           MineSpread.ItemPreview mineItems) {}
     private static final Map<UUID, Preview> previews = new HashMap<>();
     private record ChannelPreview(HeartBlockEntity heart, ChannelFace channel, int index, long expires) {}
     private static final Map<UUID,ChannelPreview> channelPreviews = new HashMap<>();
@@ -96,8 +98,10 @@ public final class MarkingSessions {
         beginPreview(player, heart, module, -1);
     }
     private static void beginPreview(ServerPlayer player, HeartBlockEntity heart, VirtualModule module, int outputFace) {
+        var mineItems = module.type().equals(VirtualModule.SENSOR_MINE) && player.connection != null
+                && NetworkRegistry.hasChannel(player.connection, MineItemPreviewPacket.TYPE.id()) ? new MineSpread.ItemPreview() : null;
         previews.put(player.getUUID(), new Preview(heart, module.id(), player.level().getGameTime() + 100,
-                outputFace, heart.modules().revision()));
+                outputFace, heart.modules().revision(), mineItems));
     }
     public static boolean showOutputFace(ServerPlayer player, HeartBlockEntity heart, VirtualModule module, int index) {
         if (!heart.canAccessEditor(player) || !ModuleAvailability.enabled(heart, module)
@@ -520,8 +524,11 @@ public final class MarkingSessions {
     private static void previewModule(ServerPlayer player, HeartBlockEntity heart, VirtualModule module) {
         if (module.type().equals("sensor_mine")) {
             var marks = module.anchors();
-            if (!module.invalidated() && !module.detached() && !marks.isEmpty() && marks.getFirst().status(heart).equals("valid"))
-                MineSpread.preview(player, heart, module);
+            if (!module.invalidated() && !module.detached() && !marks.isEmpty() && marks.getFirst().status(heart).equals("valid")) {
+                var preview = previews.get(player.getUUID());
+                var mineItems = preview != null && preview.heart == heart && preview.module.equals(module.id()) ? preview.mineItems : null;
+                MineSpread.preview(player, heart, module, mineItems);
+            }
             return;
         }
         if (ArmorWeakPoint.selected(module)) {

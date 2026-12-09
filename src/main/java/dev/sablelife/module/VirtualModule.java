@@ -38,7 +38,7 @@ public final class VirtualModule {
     public void summonAttack(UUID value){if(value==null)settings.remove("SummonAttackId");else settings.putUUID("SummonAttackId",value);}
     private final java.util.Map<String,VirtualModule> movementParticles = new java.util.HashMap<>();
     public VirtualModule movementParticles(String stage) { return movementParticles.get(stage); }
-    public static String particleStage(String key){if(key.equals("fieldBlastParticles"))return "Blast";if(key.startsWith("summon")&&key.endsWith("Particles"))return key.substring(6,key.length()-9);if(key.equals("impactParticles"))return "Impact";if(key.startsWith("pulse")&&key.endsWith("Particles"))return key.substring(5,key.length()-9);if(key.startsWith("move")&&key.endsWith("Particles"))return key.substring(4,key.length()-9);if(key.startsWith("sphere")&&key.endsWith("Particles"))return key.substring(6,key.length()-9);return null;}
+    public static String particleStage(String key){if(key.equals(ModuleFields.MINE_DEPLOY_PARTICLES))return "MineDeploy";if(key.equals(ModuleFields.MINE_ARC_TRAIL_PARTICLES))return "MineTrail";if(key.equals("fieldBlastParticles"))return "Blast";if(key.startsWith("summon")&&key.endsWith("Particles"))return key.substring(6,key.length()-9);if(key.equals("impactParticles"))return "Impact";if(key.startsWith("pulse")&&key.endsWith("Particles"))return key.substring(5,key.length()-9);if(key.startsWith("move")&&key.endsWith("Particles"))return key.substring(4,key.length()-9);if(key.startsWith("sphere")&&key.endsWith("Particles"))return key.substring(6,key.length()-9);return null;}
     private SignalRules signalRules;
     public SignalRules signalRules(){if(signalRules==null)signalRules=new SignalRules(type);return signalRules;}
     private final HealthPhaseRules healthPhaseRules=new HealthPhaseRules();
@@ -265,7 +265,27 @@ public final class VirtualModule {
     private CompoundTag unknown;
     public VirtualModule(String type) {
         this(UUID.randomUUID(), type);
+        // The loading constructor keeps historical defaults for saved modules missing these fields.
+        switch (type) {
+            case "quake", "ground_strike", "homing", "laser", "mortar", "pull" ->
+                    settings.putDouble("target", ModuleTargets.CHOICES.indexOf("all"));
+            case "grab" -> settings.putDouble("grabTarget", 2);
+            case "freeze" -> settings.putDouble("freezeTarget", 2);
+            default -> {}
+        }
         if (type.equals("part_break")) settings.putString(ModulePartBreak.SOUND, "minecraft:entity.zombie.break_wooden_door");
+        if (type.equals(SENSOR_MINE)) {
+            // Apply new authoring defaults here so missing fields in saved mines keep their legacy behavior.
+            settings.putDouble("mineDetectRadius", .75);
+            settings.putDouble(ModuleFields.MINE_DEPLOY_MODE, 1);
+            settings.putString(ModuleFields.MINE_RELEASE_SOUND, "minecraft:block.dispenser.fail");
+            var triggerSound = ModuleFields.MINE_TRIGGER_SOUND;
+            settings.putString(triggerSound, "minecraft:block.stone_pressure_plate.click_on");
+            var triggerMix = soundTimeline(triggerSound);
+            triggerMix.edit("add", null, 0, "minecraft:entity.generic.explode");
+            soundTimeline(triggerSound, triggerMix);
+            settings.putDouble("displaySize", .70);
+        }
     }
     private VirtualModule(UUID id, String type) {
         if(type.equals("health_phase"))healthPhaseRules.add();
@@ -278,6 +298,13 @@ public final class VirtualModule {
             else settings.putDouble(f.key(), f.initial());
         });
         if(type.equals("mortar")||type.equals("ground_strike")){var child=new VirtualModule("particles");child.editParticle("add","minecraft:explosion");movementParticles.put("Impact",child);}
+        if (type.equals(SENSOR_MINE)) {
+            movementParticles.put("MineDeploy", new VirtualModule("particles"));
+            movementParticles.put("MineTrail", new VirtualModule("particles"));
+            var impact = new VirtualModule("particles");
+            impact.editParticle("add", "minecraft:poof");
+            movementParticles.put("Impact", impact);
+        }
         if(type.equals("summoned_weapon")){
             projectileItem.putString("id","minecraft:dispenser");projectileItem.putInt("count",1);
             for(String stage:List.of("Spawn","End")){var child=new VirtualModule("particles");if(stage.equals("Spawn"))child.editParticle("add","sablelife:random_starburst");movementParticles.put(stage,child);}
@@ -586,7 +613,8 @@ public final class VirtualModule {
                     if(color!=null&&(key.endsWith("Red")||key.endsWith("Green")||key.endsWith("Blue")))settings.putDouble(color+"RgbSet",1);
                     double next = Math.clamp(value, field.min(), field.max());
                     if(color!=null)next=Math.round(next);
-                    if (field.scale() == 20 || field.choice() || key.startsWith("interactionSize") || ModuleFields.sensorDistanceField(key)
+                    if (field.scale() == 20 || field.choice() || key.startsWith("interactionSize") || ModuleFields.sensorDistanceField(key) || key.equals(ModuleFields.MINE_DENSITY)
+                            || type.equals(SENSOR_MINE) && key.equals("impactCount")
                             || (type.equals("signal_turn")||type.equals("navigation"))&&key.endsWith("Channel") || List.of("slashCount","slashRed","slashGreen","slashBlue","arrows", "burn", "rolls", "radius", "innerRadius", "direction", "effectLevel", "density", "strikeRays", "strikeRandomCount", "beamHits", "sensorChannel", "sensorPower", "accumChannel", "accumPower", "phaseChannel", "phasePower", "resetChannel", "redstoneChannel", "redstonePower", "quakeWaves", "homingCount", "summonCount", "meleeHitLimit","hitThreshold","hitSource","hitChannel","hitPower").contains(key)) next = Math.round(next);
                     if (key.equals("innerRadius")) next = Math.min(next, value("radius") - 1);
                     settings.putDouble(key, next);
@@ -748,6 +776,10 @@ public final class VirtualModule {
                 double choice = saved.getDouble(field.key());
                 if (choice == 0 || choice == 1) module.settings.putDouble(field.key(), choice);
             } else module.edit(field.key(), saved.getDouble(field.key()), ModuleFields.arenaText(field.key()) ? saved.getString(field.key()) : "");
+        }
+        if (module.type.equals("distortion_trail") && !saved.contains(ModuleFields.WINGTIP_TRAIL_LIFE, Tag.TAG_ANY_NUMERIC)) {
+            // Older modules shared one lifetime between the two trail styles.
+            module.edit(ModuleFields.WINGTIP_TRAIL_LIFE, module.value("trailLife"), "");
         }
         if (module.type.equals("armor")) {
             if (!saved.contains(ArmorWeakPoint.SCOPE) && saved.contains("armorWholeBody", Tag.TAG_ANY_NUMERIC))

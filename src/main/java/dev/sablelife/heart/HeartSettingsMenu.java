@@ -18,7 +18,8 @@ import net.minecraft.world.item.component.CustomData;
 /** Invisible snapshot slot, with all core mutations validated by the server. */
 public final class HeartSettingsMenu extends AbstractContainerMenu {
     public static final int HIT_EFFECT_PAGE = 7;
-    private static final Set<String> CONTROL_RELATIONS = Set.of("excludeName", "removeName", "excludeMob", "removeMob", "join", "leave");
+    private static final Set<String> CONTROL_RELATIONS = Set.of("excludeName", "removeName", "excludeMob", "removeMob",
+            "prioritizeMob", "removePriorityMob", "join", "leave");
     private final HeartBlockEntity heart;
     private final Player viewer;
     private final int initialPage;
@@ -91,6 +92,7 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
             tag.putInt(CoreOverrideSettings.CHARGE, settings.chargeSeconds());
             tag.putInt(CoreOverrideSettings.DURATION, settings.durationSeconds());
             tag.putInt(CoreOverrideSettings.COOLDOWN, settings.cooldownSeconds());
+            tag.putInt(CoreOverrideSettings.OUTPUT_CHANNEL, settings.outputChannel());
         }
         if(heart.isSurvivalCore()){
             tag.putInt("ActivationTokenRate",dev.sablelife.SableLifeServerConfig.activationTokenRate());
@@ -117,7 +119,8 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         tag.putDouble("hitParticleSpread", hit.spread());
         for (var key : java.util.List.of("deathParticle", "deathSound", "deathSoundLast")) tag.putString(key, heart.deathPresentation().text(key));
         tag.putInt("DeathParticleCount",heart.deathPresentation().particleSelection().particles().size());
-        for (var key : java.util.List.of("deathCount", "deathSpread", "deathDuration", "deathScale", "deathVolume", "deathPitch", "deathRadius", "deathEffectRadius", "deathPattern")) tag.putDouble(key, heart.deathPresentation().value(key));
+        for (var key : java.util.List.of("deathCount", "deathSpread", "deathDuration", "deathScale", "deathVolume", "deathPitch", "deathRadius", "deathEffectRadius", "deathPattern", DeathPresentation.OFFSET_Y))
+            tag.putDouble(key, heart.deathPresentation().value(key));
         tag.putInt("VanishParticleCount",heart.removalPresentation().particleSelection().particles().size());
         for(var suffix:java.util.List.of("Sound","SoundLast"))tag.putString("vanish"+suffix,heart.removalPresentation().text("death"+suffix));
         for(var suffix:java.util.List.of("Count","Spread","Volume","Pitch","Radius","Pattern"))tag.putDouble("vanish"+suffix,heart.removalPresentation().value("death"+suffix));

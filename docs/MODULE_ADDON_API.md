@@ -53,6 +53,48 @@ The default scenario saves an assembled structure and restarts the same world wi
 
 ## Heart Core Override
 
+### Custom items with the built-in interaction
+
+Compile against a 0.1.470 development build containing this API, and use that build on the server and clients. Register an item derived from `dev.sablelife.item.OverrideToolItem` in your addon's own namespace. The item shares the built-in tool's aiming, hold-to-charge interaction, interruption rules, feedback, temporary control and cooldown. The same core settings apply, including the success output channel.
+
+Set your own item properties, model, texture and attributes. You can also override `getUseAnimation` and unrelated item methods. Sable Life owns `use`, `getUseDuration`, `onUseTick` and `releaseUsing` so the interaction follows the same server checks for every subclass.
+
+The built-in HUD displays automatically. Override `showsDefaultOverrideHud(ItemStack stack)` to hide it for particular stacks or for your whole item.
+
+```java
+import dev.sablelife.item.OverrideToolItem;
+import net.minecraft.world.item.ItemStack;
+
+public final class AddonOverrideTool extends OverrideToolItem {
+    public AddonOverrideTool(Properties properties) {
+        super(properties);
+    }
+
+    @Override
+    public boolean showsDefaultOverrideHud(ItemStack stack) {
+        return false;
+    }
+}
+```
+
+### Draw your own HUD
+
+In a client-only render handler, use `dev.sablelife.api.client.CoreOverrideClientApi.view()` on the render thread. Check that the local player's main hand holds your item before drawing your HUD. The call returns a read-only `View` for the locally held Override tool, or `null` when the built-in visibility and aim checks have no status to display. The data remains available when your item hides the built-in HUD.
+
+| View accessor | Meaning |
+| --- | --- |
+| `phase()` | Current `OverrideToolItem.Phase` to display. |
+| `body()` | UUID of the Sable body used for the preview or charge. During charging this can be an attached part. |
+| `seconds()` | Configured control duration for `AVAILABLE`, remaining time for `ACTIVE` or `COOLDOWN`, and 0 for other phases. |
+| `chargeTicks()` | Required charge time in game ticks. |
+| `elapsedTicks()` | Elapsed charge progress during `CHARGING`, with the same client interpolation as the built-in HUD. Other phases return 0. |
+| `withinChargeReach()` | Range hint for presentation. Charging itself requires the server to validate a direct hit and reach. |
+| `name()` | Target name during `CHARGING`, when available. Empty in other phases. |
+
+The client API uses the same loaded-body and line-of-sight checks as the built-in HUD. The base item handles input and networking. Keep references to `CoreOverrideClientApi` in code loaded only on clients.
+
+### Custom server-side delivery
+
 Use `dev.sablelife.api.CoreOverrideApi.status(core, player)` on the server thread to read the state, required charge time and remaining control or cooldown. The player and target core must be in the same loaded level.
 
 After your tool has validated its hit, reach and completed charge on the server, call `CoreOverrideApi.tryActivate(core, player)`. It returns whether a new override started. Sable Life checks the core type, its per-core setting, eligibility, any active override and the shared cooldown. The state can change between the read and the action, so use the activation result for success feedback. A successful call enters the same override state as the built-in tool.

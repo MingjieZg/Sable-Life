@@ -33,6 +33,27 @@ class WingtipTrailStateTest {
     }
 
     @Test
+    void twoMovingWingtipsRetainEightSecondsOfSegments() {
+        var state = new WingtipTrailState();
+        var left = segment(UUID.randomUUID(), -3, 160);
+        var right = segment(UUID.randomUUID(), 3, 160);
+        for (long tick = 0; tick < 160; tick++) {
+            state.tick(tick);
+            state.accept(left, tick);
+            state.accept(right, tick);
+        }
+
+        assertEquals(320, state.size());
+        for (var trail : state.trails()) assertEquals(0, trail.getFirst().born());
+
+        state.tick(160);
+        assertEquals(318, state.size());
+        for (var trail : state.trails()) assertEquals(1, trail.getFirst().born());
+        state.tick(319);
+        assertEquals(0, state.size());
+    }
+
+    @Test
     void boundsBurstHistoryAndClearsOnWorldChange() {
         var state = new WingtipTrailState();
         var emitter = segment(UUID.randomUUID(), 0, 60);

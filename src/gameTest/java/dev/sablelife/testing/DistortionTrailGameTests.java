@@ -66,6 +66,9 @@ public final class DistortionTrailGameTests {
     @GameTest(template = "combat", batch = "trail_wingtip_settings")
     public static void WingtipSettingsRetainOriginalRefractionConfiguration(GameTestHelper h) {
         var original = new VirtualModule("distortion_trail");
+        h.assertTrue(original.value("trailLife") == 10 && original.value(ModuleFields.WINGTIP_TRAIL_LIFE) == 40,
+                "Fresh Refraction and Wingtip lifetime defaults differ from their UI settings");
+        original.edit("trailLife", 60, "");
         original.edit("trailLength", 12, "");
         original.edit("trailWidth", 6, "");
         original.edit("trailHeight", 4, "");
@@ -74,10 +77,14 @@ public final class DistortionTrailGameTests {
         original.edit("trailSpacing", .2, "");
         var archive = original.save();
         var settings = archive.getCompound("Settings");
+        settings.remove(ModuleFields.WINGTIP_TRAIL_LIFE);
         var axes = List.of("trailOffsetX", "trailOffsetY", "trailOffsetZ");
         for (var key : axes) settings.remove(key);
         for (var key : List.of("trailStyle", "trailLineWidth", "trailOpacity")) settings.remove(key);
         var loaded = VirtualModule.load(archive);
+        h.assertTrue(loaded.value(ModuleFields.WINGTIP_TRAIL_LIFE) == 60
+                        && ModulePreset.create(archive).value(ModuleFields.WINGTIP_TRAIL_LIFE) == 60,
+                "Old saves and presets did not keep the previously shared lifetime");
         h.assertTrue(!ModuleDistortionTrail.wingtip(loaded)
                         && ModuleDistortionTrail.half(loaded).equals(new Vec3(3, 2, 6))
                         && ModuleDistortionTrail.visible(loaded, "trailDistortion")
@@ -104,10 +111,19 @@ public final class DistortionTrailGameTests {
         loaded.edit("trailOffsetZ", .75, "");
         loaded.edit("trailLineWidth", .28, "");
         loaded.edit("trailOpacity", .72, "");
+        h.assertTrue(loaded.edit(ModuleFields.WINGTIP_TRAIL_LIFE, 1, "")
+                        && loaded.value(ModuleFields.WINGTIP_TRAIL_LIFE) == 1
+                        && !loaded.edit(ModuleFields.WINGTIP_TRAIL_LIFE, Double.NaN, "")
+                        && loaded.edit(ModuleFields.WINGTIP_TRAIL_LIFE, 161, "")
+                        && loaded.value(ModuleFields.WINGTIP_TRAIL_LIFE) == 160,
+                "Wingtip lifetime did not enforce 1–160 ticks");
         loaded.edit("trailLife", 18, "");
         var restored = VirtualModule.load(loaded.save());
         h.assertTrue(ModuleDistortionTrail.wingtip(restored) && restored.value("trailLineWidth") == .28
                         && restored.value("trailOpacity") == .72 && restored.value("trailLife") == 18
+                        && restored.value(ModuleFields.WINGTIP_TRAIL_LIFE) == 160
+                        && ModuleDistortionTrail.visible(restored, ModuleFields.WINGTIP_TRAIL_LIFE)
+                        && !ModuleDistortionTrail.visible(restored, "trailLife")
                         && ModuleDistortionTrail.visible(restored, "trailLineWidth")
                         && ModuleDistortionTrail.visible(restored, "trailOpacity")
                         && axes.stream().allMatch(key -> ModuleDistortionTrail.visible(restored, key))
@@ -121,6 +137,9 @@ public final class DistortionTrailGameTests {
         h.assertTrue(ModuleDistortionTrail.half(restored).equals(new Vec3(3, 2, 6))
                         && restored.value("trailDistortion") == .8 && restored.value("trailSpacing") == .2
                         && restored.value("trailOffset") == 2
+                        && restored.value("trailLife") == 18
+                        && ModuleDistortionTrail.visible(restored, "trailLife")
+                        && !ModuleDistortionTrail.visible(restored, ModuleFields.WINGTIP_TRAIL_LIFE)
                         && ModuleDistortionTrail.visible(restored, "trailOffset")
                         && axes.stream().noneMatch(key -> ModuleDistortionTrail.visible(restored, key)),
                 "Switching back to Refraction lost the authored geometry");
@@ -137,7 +156,7 @@ public final class DistortionTrailGameTests {
         var module = UUID.randomUUID();
         var start = new Vec3(29_999_999, 42, -3);
         var end = start.add(0, 0, 64);
-        var boundary = new WingtipTrailPacket(dimension, module, start, end, .01f, 60, 1, 256);
+        var boundary = new WingtipTrailPacket(dimension, module, start, end, .01f, 160, 1, 256);
         h.assertTrue(roundTrip(h, boundary).equals(boundary) && boundary.valid()
                         && boundary.distanceToSqr(start.add(0, 3, 32)) == 9
                         && boundary.distanceToSqr(end.add(0, 0, 4)) == 16,
@@ -152,7 +171,7 @@ public final class DistortionTrailGameTests {
                 new WingtipTrailPacket(dimension, module, start, end, .009f, 20, .5f, 64),
                 new WingtipTrailPacket(dimension, module, start, end, 1.01f, 20, .5f, 64),
                 new WingtipTrailPacket(dimension, module, start, end, .1f, 0, .5f, 64),
-                new WingtipTrailPacket(dimension, module, start, end, .1f, 61, .5f, 64),
+                new WingtipTrailPacket(dimension, module, start, end, .1f, 161, .5f, 64),
                 new WingtipTrailPacket(dimension, module, start, end, .1f, 20, Float.NaN, 64),
                 new WingtipTrailPacket(dimension, module, start, end, .1f, 20, 1.01f, 64),
                 new WingtipTrailPacket(dimension, module, start, end, .1f, 20, .5f, 0),
@@ -189,6 +208,9 @@ public final class DistortionTrailGameTests {
         var corePos = core.getBlockPos();
         var left = wingtip(core, corePos.west(3), Direction.WEST, -.2);
         var right = wingtip(core, corePos.east(3), Direction.EAST, .2);
+        String color = ModuleFields.WINGTIP_TRAIL_COLOR;
+        h.assertTrue(left.edit(color, 3, "") && right.edit(color + "Rgb", 1, "18,52,86"),
+                "Wingtip did not accept its preset and custom colors");
         var pipeline = SubLevelPhysicsSystem.get(level).getPipeline();
         var rotation = new Quaterniond().rotateYXZ(.65, -.4, .25);
         pipeline.teleport(body, new Vector3d(body.logicalPose().position()), rotation);
@@ -199,9 +221,11 @@ public final class DistortionTrailGameTests {
                 "Wingtip preview did not rotate the local XYZ offset with the marked part");
         var ids = Set.of(left.id(), right.id());
         var origin = ModuleArena.corePosition(core);
-        var modern = new WingtipObserver(h, origin, true, ids);
-        var legacy = new WingtipObserver(h, origin, false, ids);
-        var far = new WingtipObserver(h, origin.add(500, 0, 0), true, ids);
+        var modern = new WingtipObserver(h, origin, true, true, true, ids);
+        var olderSync = new WingtipObserver(h, origin, true, true, false, ids);
+        var olderWingtip = new WingtipObserver(h, origin, true, false, false, ids);
+        var legacy = new WingtipObserver(h, origin, false, false, false, ids);
+        var far = new WingtipObserver(h, origin.add(500, 0, 0), true, true, true, ids);
         core.tryActivate(modern.player);
         h.assertTrue(core.operational() && HeartModules.triggered(left, core) && HeartModules.triggered(right, core),
                 "The native wingtip fixture could not activate its two marks");
@@ -216,9 +240,14 @@ public final class DistortionTrailGameTests {
             var rightSegments = modern.forModule(right.id());
             h.assertTrue(!leftSegments.isEmpty() && !rightSegments.isEmpty()
                             && modern.segments.stream().map(ObservedSegment::packet).allMatch(packet ->
-                                packet.valid() && packet.width() == .2f && packet.life() == 16
+                                packet.valid() && packet.width() == .2f && packet.life() == 160
                                         && packet.opacity() == .7f && packet.range() == 48),
                     "Native movement did not emit valid configured segments at both tips");
+            h.assertTrue(leftSegments.stream().allMatch(segment -> segment.tinted() && segment.packet().rgb() == 0xB333FF)
+                            && rightSegments.stream().allMatch(segment -> segment.tinted() && segment.packet().rgb() == 0x123456),
+                    "Nearby tint-capable clients did not receive each tip's own preset or custom RGB");
+            assertWhiteFallback(h, olderWingtip, ids, 60);
+            assertWhiteFallback(h, olderSync, ids, 160);
             assertTipSeparation(h, leftSegments, rightSegments, 7.5 * 7.5);
             counts[0] = leftSegments.size();
             counts[1] = rightSegments.size();
@@ -252,16 +281,33 @@ public final class DistortionTrailGameTests {
             h.assertTrue(ModuleDistortionTrail.pose(core, right).center().distanceToSqr(belowThresholdStart[0]) > .01
                             && modern.forModule(right.id()).size() == counts[1],
                     "Moving below the configured speed still emitted Wingtip segments");
+            right.edit(color + "Rgb", 0, "");
             right.edit("trailThreshold", 0, "");
         });
         h.runAfterDelay(39, () -> {
-            h.assertTrue(modern.forModule(right.id()).size() > counts[1], "Wingtip did not resume after reaching the configured speed");
+            var resumed = modern.forModule(right.id());
+            h.assertTrue(resumed.size() > counts[1], "Wingtip did not resume after reaching the configured speed");
+            h.assertTrue(resumed.subList(0, counts[1]).stream()
+                            .allMatch(segment -> segment.tinted() && segment.packet().rgb() == 0x123456)
+                            && resumed.subList(counts[1], resumed.size()).stream()
+                            .allMatch(segment -> !segment.tinted() && segment.packet().rgb() == WingtipTrailPacket.DEFAULT_RGB),
+                    "Returning to white did not preserve older tinted segments and reuse the existing channel");
+            h.assertTrue(modern.segments.size() == modern.segments.stream()
+                            .map(segment -> Map.entry(segment.tick(), segment.packet().module())).distinct().count(),
+                    "Modern client received more than one segment for the same tip and tick");
             h.assertTrue(legacy.segments.isEmpty() && far.segments.isEmpty()
                             && modern.refractions == 0 && legacy.refractions == 0 && far.refractions == 0,
                     "Wingtip emission leaked outside viewing range or used the old refraction payload");
             core.resetForCreative(modern.player);
             h.succeed();
         });
+    }
+
+    private static void assertWhiteFallback(GameTestHelper h, WingtipObserver viewer, Set<UUID> ids, int lifetime) {
+        h.assertTrue(ids.stream().allMatch(id -> !viewer.forModule(id).isEmpty())
+                        && viewer.segments.stream().allMatch(segment -> !segment.tinted()
+                            && segment.packet().rgb() == WingtipTrailPacket.DEFAULT_RGB && segment.packet().life() == lifetime),
+                "A pre-tint Wingtip client did not receive both tips as white at its supported lifetime " + lifetime);
     }
 
     private static void assertTipSeparation(GameTestHelper h, List<ObservedSegment> left, List<ObservedSegment> right,
@@ -295,12 +341,12 @@ public final class DistortionTrailGameTests {
         module.edit("trailOffsetZ", .6, "");
         module.edit("trailLineWidth", .2, "");
         module.edit("trailOpacity", .7, "");
-        module.edit("trailLife", 16, "");
+        module.edit(ModuleFields.WINGTIP_TRAIL_LIFE, 160, "");
         module.edit("trailRange", 48, "");
         return module;
     }
 
-    private record ObservedSegment(long tick, WingtipTrailPacket packet) {}
+    private record ObservedSegment(long tick, WingtipTrailPacket packet, boolean tinted) {}
 
     private static final class WingtipObserver implements GameTestListener, AutoCloseable {
         final List<ObservedSegment> segments = new ArrayList<>();
@@ -309,7 +355,7 @@ public final class DistortionTrailGameTests {
         int refractions;
         boolean closed;
 
-        private WingtipObserver(GameTestHelper h, Vec3 at, boolean modern, Set<UUID> ids) {
+        private WingtipObserver(GameTestHelper h, Vec3 at, boolean staticTrail, boolean synced, boolean tinted, Set<UUID> ids) {
             var level = h.getLevel();
             player = TestActors.creative(level);
             player.setPos(at);
@@ -317,23 +363,38 @@ public final class DistortionTrailGameTests {
             channel = new EmbeddedChannel(transport);
             var refraction = DistortionTrailPacket.TYPE.id();
             var wingtip = WingtipTrailPacket.TYPE.id();
+            var tintChannel = WingtipTrailTintPacket.TYPE.id();
             var channels = new HashMap<>(Map.of(refraction, new NetworkChannel(refraction, "50")));
-            if (modern) channels.put(wingtip, new NetworkChannel(wingtip, "50"));
+            if (staticTrail) channels.put(wingtip, new NetworkChannel(wingtip, "50"));
+            if (synced) {
+                var sync = WingtipTrailSyncPacket.TYPE.id();
+                channels.put(sync, new NetworkChannel(sync, "53"));
+            }
+            if (tinted) channels.put(tintChannel, new NetworkChannel(tintChannel, "53"));
             ChannelAttributes.setPayloadSetup(transport, new NetworkPayloadSetup(Map.of(ConnectionProtocol.PLAY, channels)));
             player.connection = new ServerGamePacketListenerImpl(level.getServer(), transport, player,
                     CommonListenerCookie.createInitial(player.getGameProfile(), false)) {
                 @Override public void send(Packet<?> packet) {
                     if (!(packet instanceof ClientboundCustomPayloadPacket custom)) return;
-                    if (custom.payload() instanceof WingtipTrailPacket tip && ids.contains(tip.module())) {
-                        segments.add(new ObservedSegment(level.getGameTime(), tip));
+                    if (custom.payload() instanceof WingtipTrailTintPacket tint) {
+                        tint.trail().ifLeft(tip -> observe(tip, true)).ifRight(sync -> observe(sync.segment(), true));
+                    } else if (custom.payload() instanceof WingtipTrailSyncPacket sync) {
+                        observe(sync.segment(), false);
+                    } else if (custom.payload() instanceof WingtipTrailPacket tip) {
+                        observe(tip, false);
                     } else if (custom.payload() instanceof DistortionTrailPacket volume && ids.contains(volume.module())) {
                         refractions++;
                     }
                 }
+
+                private void observe(WingtipTrailPacket tip, boolean tintedPacket) {
+                    if (ids.contains(tip.module())) segments.add(new ObservedSegment(level.getGameTime(), tip, tintedPacket));
+                }
             };
             level.players().add(player);
             h.testInfo.addListener(this);
-            h.assertTrue(NetworkRegistry.hasChannel(player.connection, wingtip) == modern,
+            h.assertTrue(NetworkRegistry.hasChannel(player.connection, wingtip) == staticTrail
+                            && NetworkRegistry.hasChannel(player.connection, tintChannel) == tinted,
                     "Fixture did not negotiate the intended optional wingtip payload");
         }
 
