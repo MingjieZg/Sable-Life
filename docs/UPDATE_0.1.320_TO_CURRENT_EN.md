@@ -13,7 +13,7 @@
 ### Core settings and Refuel layout (local maintenance)
 
 - Allow Override and the charge, duration and cooldown inputs are available below Detached limb cleanup on page 7 of Creative Heart Core settings. Turning Allow Override off disables those inputs and keeps the saved times. Manual revision 297.
-- Creative Heart Core settings add Override output channel on page 7. A successful takeover sends one strength-15, one-second pulse to the chosen enabled wireless channel (1–65535) in a Module output mode. The default, 0, disables the output. A mechanical lock and amethyst chime confirm the takeover. The operator hears a private warning once with 3 seconds left, and a low sound marks the end. Entry 148, manual revision 301.
+- Creative Heart Core settings add Override output channel on page 7. A successful takeover sends one strength-15, one-second pulse to the chosen enabled wireless channel (1–65535) in either Sequence mode. The default, 0, disables the output. A mechanical lock and amethyst chime confirm the takeover. The operator hears a private warning once with 3 seconds left, and a low sound marks the end. Entry 148, manual revision 301.
 - The Override Tool plays a low metallic click and a harp note together once per second while charging. The harp climbs the scale in distinct steps and grows louder as the charge progresses.
 - The Override HUD stays visible as your aim grazes the creature’s edge or crosses a narrow gap within a margin of up to 0.8 blocks. Preview still requires a clear line of sight. Charging requires aiming directly at a valid body block within interaction reach.
 - The Override Tool sits lower and appears smaller in first person, leaving more of the view clear.
@@ -32,7 +32,7 @@
 
 ### Terminology and instructions (local maintenance, unreleased)
 
-- All five Wireless Channel modes use the “Channel:” prefix. “Channel: Module output / internal” and “Channel: Module output / external TX” both take output from signal-producing modules, including Pulse Sequence. The Getting Started guide gives the former internal-mode name at its first mention for readers following older tutorials.
+- All five Wireless Channel modes use the “Channel:” prefix. The two module-output modes use their original labels, “Channel: sequence / internal” and “Channel: sequence / external TX”. Both take output from signal-producing modules, including Pulse Sequence. Manual revision 302.
 - Current instructions consistently use Target Alignment and Heart Core. The channel rename help identifies the Enter key correctly. Target Sensor summaries, forward/backward alignment outputs and Linear Movement collision descriptions match their current behavior. Manual revision 280.
 - Item and fluid refueling settings are described separately: an empty item material list only disables item refueling. The README source version is now 0.1.470. Configuration keys, module IDs, channel modes and save fields are unchanged; no feature entry is added.
 
