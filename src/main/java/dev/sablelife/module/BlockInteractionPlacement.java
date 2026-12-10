@@ -3,6 +3,7 @@ package dev.sablelife.module;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.sablelife.SableLife;
+import dev.sablelife.SableLifeServerConfig;
 import dev.sablelife.ownership.BodyProtection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -18,6 +19,7 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -39,7 +41,7 @@ public final class BlockInteractionPlacement {
 
     private BlockInteractionPlacement() {}
 
-    record Target(ServerLevel level, @Nullable SubLevel body, BlockPos clicked, BlockPos destination) {
+    record Target(ServerLevel level, @Nullable SubLevel body, BlockPos clicked, BlockPos destination, Direction face) {
         private boolean contains(BlockPos pos) {
             return level.isInWorldBounds(pos) && level.hasChunkAt(pos)
                     && Sable.HELPER.getContaining(level, pos) == body
@@ -52,6 +54,13 @@ public final class BlockInteractionPlacement {
 
         private boolean permits(FakePlayer actor, BlockPos pos) {
             return contains(pos) && level.mayInteract(actor, worldPosition(pos));
+        }
+
+        BlockHitResult hit() {
+            // Without a World support block, use the exact destination as the clicked cell.
+            var hitBlock = body == null && level.getBlockState(clicked).isAir() ? destination : clicked;
+            var location = clicked.getCenter().add(Vec3.atLowerCornerOf(face.getNormal()).scale(.5));
+            return new BlockHitResult(location, face, hitBlock, false);
         }
     }
 
@@ -69,14 +78,27 @@ public final class BlockInteractionPlacement {
     }
 
     static @Nullable Target target(ServerLevel level, ModuleBlockInteraction.Area area) {
+        if (!SableLifeServerConfig.allowBlockInteractionPlacement()) return null;
         var clicked = BlockPos.containing(area.point());
-        var target = new Target(level, area.body(), clicked, clicked.relative(area.face()));
+        var target = new Target(level, area.body(), clicked, clicked.relative(area.face()), area.face());
         return target.contains(clicked) && target.contains(target.destination())
-                && !level.getBlockState(clicked).isAir() ? target : null;
+                && (target.body() == null || !level.getBlockState(clicked).isAir()) ? target : null;
+    }
+
+    static boolean canPreviewDestination(Target target, ItemStack stack) {
+        try {
+            var context = new BlockPlaceContext(target.level(), null, InteractionHand.MAIN_HAND,
+                    stack.copyWithCount(1), target.hit());
+            return hasDestinationSpace(target, context);
+        } catch (LinkageError | RuntimeException incompatible) {
+            // Some modded placement checks require a player. Preview never executes a simulated use.
+            return false;
+        }
     }
 
     static boolean permits(Target target, FakePlayer actor) {
-        return ACTIVE.get() == null && !captureBusy(target.level())
+        return SableLifeServerConfig.allowBlockInteractionPlacement()
+                && ACTIVE.get() == null && !captureBusy(target.level())
                 && target.permits(actor, target.clicked()) && target.permits(actor, target.destination());
     }
 
@@ -104,10 +126,11 @@ public final class BlockInteractionPlacement {
                 case DOWN -> -90;
                 default -> 0;
             });
-            var event = new PlayerInteractEvent.RightClickBlock(actor, InteractionHand.MAIN_HAND, target.clicked(), hit);
+            var event = new PlayerInteractEvent.RightClickBlock(actor, InteractionHand.MAIN_HAND, hit.getBlockPos(), hit);
             NeoForge.EVENT_BUS.post(event);
             if (event.isCanceled() || event.getUseItem() == TriState.FALSE || actor.getMainHandItem() != stack
                     || !ItemStack.matches(originalStack, stack) || captureBusy(level)
+                    || !SableLifeServerConfig.allowBlockInteractionPlacement()
                     || !target.permits(actor, target.clicked()) || !target.permits(actor, target.destination())) return;
 
             var context = new UseOnContext(actor, InteractionHand.MAIN_HAND, hit);
@@ -135,7 +158,7 @@ public final class BlockInteractionPlacement {
     private static boolean staysOnTarget(Target target, BlockItem item, UseOnContext use) {
         var context = new BlockPlaceContext(use);
         var destination = target.destination();
-        if (!destination.equals(context.getClickedPos()) || !target.level().getBlockState(destination).canBeReplaced(context)) return false;
+        if (!hasDestinationSpace(target, context)) return false;
         if (item instanceof ScaffoldingBlockItem) {
             // An existing scaffold makes vanilla search a column or line for another destination.
             if (target.level().getBlockState(destination).is(item.getBlock())) return false;
@@ -145,6 +168,11 @@ public final class BlockInteractionPlacement {
         }
         var placement = item.updatePlacementContext(context);
         return placement != null && destination.equals(placement.getClickedPos());
+    }
+
+    private static boolean hasDestinationSpace(Target target, BlockPlaceContext context) {
+        return target.destination().equals(context.getClickedPos())
+                && target.level().getBlockState(target.destination()).canBeReplaced(context);
     }
 
     /** Native placement listeners may still cancel the action after the ordinary ownership callback. */

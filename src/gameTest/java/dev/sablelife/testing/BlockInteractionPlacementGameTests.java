@@ -4,7 +4,9 @@ import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.sablelife.SableLife;
+import dev.sablelife.SableLifeServerConfig;
 import dev.sablelife.heart.HeartBlockEntity;
+import dev.sablelife.module.BlockInteractionItemMenu;
 import dev.sablelife.module.InteractionStock;
 import dev.sablelife.module.ModuleAnchor;
 import dev.sablelife.module.ModuleFields;
@@ -24,12 +26,14 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.CommonHooks;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.TriState;
@@ -54,6 +58,52 @@ public final class BlockInteractionPlacementGameTests {
         test.succeed();
     }
 
+    @GameTest(template = "combat", batch = "block_interaction_item_place_ordinary_stock")
+    public static void OrdinaryHeartSpendsSuppliedStockAndNeverFallsBackWhenEmpty(GameTestHelper test) {
+        verifyOrdinaryStock(test, fixture(test, SableLife.HEART.get(), false));
+        verifyOrdinaryStock(test, fixture(test, SableLife.HEART.get(), true));
+        test.succeed();
+    }
+
+    private static void verifyOrdinaryStock(GameTestHelper test, Fixture fixture) {
+        var level = test.getLevel();
+        var inventory = fixture.core().interactionStock();
+        var moduleId = fixture.module().id();
+        fixture.module().edit(USE_ITEM, 1, "");
+        supply(fixture, true, new ItemStack(Items.GOLD_BLOCK));
+        pulse(fixture);
+        test.assertTrue(level.getBlockState(fixture.place()).is(Blocks.GOLD_BLOCK) && stock(fixture, true).getCount() == 1,
+                "A legacy saved sample did not continue placing blocks before the first actual supply");
+        clearFixtureDestination(test, fixture);
+        supply(fixture, false, new ItemStack(Items.GLASS, 2));
+        test.assertTrue(fixture.module().interactionUsesStock(), "Valid stock did not take over from the saved sample");
+        inventory.set(moduleId, 26, new ItemStack(Items.OAK_PLANKS));
+        pulse(fixture);
+        test.assertTrue(level.getBlockState(fixture.place()).is(Blocks.GLASS) && stock(fixture, false).getCount() == 1
+                        && inventory.get(moduleId, 26).is(Items.OAK_PLANKS)
+                        && stock(fixture, true).is(Items.GOLD_BLOCK),
+                "Ordinary Heart did not consume exactly one item from the first occupied stock cell");
+        pulse(fixture);
+        test.assertTrue(level.getBlockState(fixture.place()).is(Blocks.GLASS) && stock(fixture, false).getCount() == 1,
+                "An occupied destination spent ordinary Heart stock");
+        clearFixtureDestination(test, fixture);
+        pulse(fixture);
+        test.assertTrue(level.getBlockState(fixture.place()).is(Blocks.GLASS) && stock(fixture, false).isEmpty(),
+                "Ordinary Heart did not spend the first cell's last item after a successful placement");
+        pulse(fixture);
+        test.assertTrue(level.getBlockState(fixture.place()).is(Blocks.GLASS) && stock(fixture, false).isEmpty()
+                        && inventory.get(moduleId, 26).is(Items.OAK_PLANKS),
+                "Failed placement with a later stock cell moved or consumed an item");
+        clearFixtureDestination(test, fixture);
+        pulse(fixture);
+        test.assertTrue(level.getBlockState(fixture.place()).is(Blocks.OAK_PLANKS) && inventory.get(moduleId, 26).isEmpty(),
+                "An empty first cell prevented the module from moving to the last occupied cell");
+        clearFixtureDestination(test, fixture);
+        pulse(fixture);
+        test.assertTrue(level.isEmptyBlock(fixture.place()) && stock(fixture, true).is(Items.GOLD_BLOCK),
+                "Empty selected stock silently fell back to the saved reusable sample");
+    }
+
     @GameTest(template = "combat", batch = "block_interaction_item_place_survival")
     public static void SurvivalModuleSpendsOneRealBlockInWorldAndOnLife(GameTestHelper test) {
         verifyPlacement(test, fixture(test, SableLife.SURVIVAL_LIFE_CORE.get(), false), false);
@@ -66,6 +116,121 @@ public final class BlockInteractionPlacementGameTests {
         verifyPlacement(test, fixture(test, SableLife.REDSTONE_CORE.get(), false), false);
         verifyPlacement(test, fixture(test, SableLife.REDSTONE_CORE.get(), true), false);
         test.succeed();
+    }
+
+    @GameTest(template = "combat", batch = "block_interaction_item_placement_policy")
+    public static void GlobalPlacementSwitchDisablesAndRestoresAllCoresAndLegacySamples(GameTestHelper test) {
+        var policy = placementPolicy();
+        boolean previous = policy.get();
+        try {
+            test.assertTrue(policy.getDefault(), "The global block placement setting must default to enabled");
+            int x = 2;
+            for (var core : List.of(SableLife.HEART.get(), SableLife.SURVIVAL_LIFE_CORE.get(), SableLife.REDSTONE_CORE.get())) {
+                verifyPlacementPolicy(test, fixture(test, core, false, x), false, policy);
+                verifyPlacementPolicy(test, fixture(test, core, true, x), false, policy);
+                x += 12;
+            }
+            verifyPlacementPolicy(test, fixture(test, SableLife.HEART.get(), false, x), true, policy);
+            verifyPlacementPolicy(test, fixture(test, SableLife.HEART.get(), true, x), true, policy);
+            test.succeed();
+        } finally {
+            policy.set(previous);
+        }
+    }
+
+    private static void verifyPlacementPolicy(GameTestHelper test, Fixture fixture, boolean sample,
+                                              ModConfigSpec.BooleanValue policy) {
+        var level = test.getLevel();
+        var context = fixture.core().getBlockState().getBlock() + (fixture.structure() ? " structure" : " world")
+                + (sample ? " sample" : " stock");
+        test.assertTrue(fixture.module().edit(USE_ITEM, 1, ""), "Could not enable held item mode for " + context);
+        policy.set(true);
+        supply(fixture, sample, new ItemStack(Items.GLASS, 2));
+        int initialCount = sample ? 1 : 2;
+        policy.set(false);
+        pulse(fixture);
+        test.assertTrue(!SableLifeServerConfig.allowBlockInteractionPlacement()
+                        && level.isEmptyBlock(fixture.place()) && stock(fixture, sample).is(Items.GLASS)
+                        && stock(fixture, sample).getCount() == initialCount,
+                "Placement while disabled changed a block or its stored material for " + context);
+        policy.set(true);
+        pulse(fixture);
+        test.assertTrue(SableLifeServerConfig.allowBlockInteractionPlacement()
+                        && level.getBlockState(fixture.place()).is(Blocks.GLASS)
+                        && stock(fixture, sample).getCount() == 1,
+                "Restoring the policy did not restore placement with the same material for " + context);
+    }
+
+    @GameTest(template = "combat", batch = "block_interaction_item_place_world_air")
+    public static void WorldAirPlacementUsesOnlyTheMarkedFaceDestinationAndNativeRules(GameTestHelper test) {
+        var fixture = fixture(test, SableLife.HEART.get(), false);
+        var level = test.getLevel();
+        var reference = fixture.support();
+        var destination = reference.relative(fixture.face());
+        test.assertTrue(level.removeBlock(reference, false) && level.isEmptyBlock(reference)
+                        && level.isEmptyBlock(destination) && level.isEmptyBlock(destination.below()),
+                "The placement fixture did not start with an empty reference and destination");
+        test.assertTrue(fixture.module().edit(USE_ITEM, 1, "") && fixture.module().edit("interactionSizeX", 3, "")
+                        && fixture.module().edit("interactionSizeY", 3, "") && fixture.module().edit("interactionSizeZ", 3, ""),
+                "Could not enable held item placement with a larger interaction box");
+        var policy = placementPolicy();
+        boolean previous = policy.get();
+        try {
+            policy.set(true);
+            supply(fixture, false, new ItemStack(Items.GLASS, 2));
+            policy.set(false);
+            pulse(fixture);
+            test.assertTrue(level.isEmptyBlock(destination) && stock(fixture, false).getCount() == 2,
+                    "Placement into air bypassed the server policy or spent stock");
+            policy.set(true);
+
+            var clicks = new AtomicInteger();
+            Consumer<PlayerInteractEvent.RightClickBlock> denyClick = event -> {
+                if (event.getEntity() instanceof FakePlayer && event.getPos().equals(destination)) {
+                    clicks.incrementAndGet();
+                    event.setUseItem(TriState.FALSE);
+                }
+            };
+            withDenial(PlayerInteractEvent.RightClickBlock.class, EventPriority.HIGHEST, denyClick, () -> pulse(fixture));
+            test.assertTrue(clicks.get() == 1 && level.isEmptyBlock(destination) && stock(fixture, false).getCount() == 2,
+                    "Air placement did not deliver or honor a use-item veto at the actual destination");
+
+            var placements = new AtomicInteger();
+            Consumer<BlockEvent.EntityPlaceEvent> denyPlacement = event -> {
+                if (event.getEntity() instanceof FakePlayer && event.getPos().equals(destination)) {
+                    placements.incrementAndGet();
+                    event.setCanceled(true);
+                }
+            };
+            withDenial(BlockEvent.EntityPlaceEvent.class, EventPriority.LOWEST, denyPlacement, () -> pulse(fixture));
+            test.assertTrue(placements.get() == 1 && level.isEmptyBlock(reference) && level.isEmptyBlock(destination)
+                            && stock(fixture, false).getCount() == 2,
+                    "A protected air placement bypassed native cancellation or spent stock");
+
+            pulse(fixture);
+            test.assertTrue(level.getBlockState(destination).is(Blocks.GLASS) && stock(fixture, false).getCount() == 1,
+                    "Floating placement missed the marked-face destination or spent the wrong number of items");
+            for (var pos : BlockPos.betweenClosed(reference.offset(-1, -1, -1), reference.offset(1, 1, 1))) {
+                test.assertTrue(pos.equals(destination) || level.isEmptyBlock(pos),
+                        "Floating placement changed a different cell in the interaction box at " + pos);
+            }
+
+            supply(fixture, false, new ItemStack(Items.GOLD_BLOCK, 2));
+            pulse(fixture);
+            test.assertTrue(level.isEmptyBlock(reference) && level.getBlockState(destination).is(Blocks.GLASS)
+                            && stock(fixture, false).getCount() == 2,
+                    "An occupied floating destination was overwritten, redirected, or charged stock");
+
+            clearFixtureDestination(test, fixture);
+            supply(fixture, false, new ItemStack(Items.TORCH, 2));
+            pulse(fixture);
+            test.assertTrue(level.isEmptyBlock(reference) && level.isEmptyBlock(destination)
+                            && stock(fixture, false).getCount() == 2,
+                    "An unsupported floating torch bypassed native placement rules or spent stock");
+            test.succeed();
+        } finally {
+            policy.set(previous);
+        }
     }
 
     @GameTest(template = "combat", batch = "block_interaction_item_place_permissions")
@@ -249,14 +414,53 @@ public final class BlockInteractionPlacementGameTests {
         sign.setText(sign.getFrontText().setMessage(0, line), true);
         sign.setText(sign.getBackText().setMessage(0, line), false);
 
-        fixture.module().edit(USE_ITEM, 1, "");
-        supply(fixture, false, new ItemStack(Items.RED_DYE, 2));
-        pulse(fixture);
-        test.assertTrue((sign.getFrontText().getColor() == DyeColor.RED || sign.getBackText().getColor() == DyeColor.RED)
-                        && stock(fixture, false).getCount() == 1, "Test tag did not admit the sign's actual dye action and native cost");
-        pulse(fixture);
-        test.assertTrue(stock(fixture, false).getCount() == 1, "The already-red sign spent another dye");
-        test.succeed();
+        var policy = placementPolicy();
+        boolean previous = policy.get();
+        try {
+            test.assertTrue(fixture.module().edit(USE_ITEM, 1, ""), "Could not enable held item mode for the sign");
+            policy.set(true);
+            var stock = fixture.core().interactionStock();
+            var id = fixture.module().id();
+            stock.set(id, 0, new ItemStack(Items.GLASS, 3));
+            stock.set(id, 26, new ItemStack(Items.RED_DYE, 2));
+            var editor = TestActors.creative(level);
+            editor.setPos(fixture.module().anchors().getFirst().world(fixture.core(), false));
+            var menu = new BlockInteractionItemMenu(1, editor.getInventory(), fixture.core(), fixture.module());
+            var display = menu.getSlot(BlockInteractionItemMenu.DISPLAY_SLOT);
+            test.assertTrue(display.getItem().is(Items.GLASS) && display.getItem().getCount() == 3,
+                    "Enabled placement did not show the first stock stack");
+
+            policy.set(false);
+            menu.broadcastChanges();
+            test.assertTrue(display.getItem().is(Items.RED_DYE) && display.getItem().getCount() == 2,
+                    "Disabled placement did not show the later eligible dye stack");
+            pulse(fixture);
+            test.assertTrue((sign.getFrontText().getColor() == DyeColor.RED || sign.getBackText().getColor() == DyeColor.RED)
+                            && stock.get(id, 0).getCount() == 3 && stock.get(id, 26).getCount() == 1,
+                    "Dyeing did not skip the stored block or consume exactly one dye from the actual cell");
+            pulse(fixture);
+            test.assertTrue(stock.get(id, 26).getCount() == 1, "The already-red sign spent another dye");
+
+            level.setBlockAndUpdate(pos, Blocks.OAK_TRAPDOOR.defaultBlockState());
+            fixture.module().edit(USE_ITEM, 0, "");
+            pulse(fixture);
+            test.assertTrue(level.getBlockState(pos).getValue(TrapDoorBlock.OPEN) && stock.get(id, 0).getCount() == 3,
+                    "Disabled placement suppressed empty-hand interaction or altered its stored blocks");
+
+            policy.set(true);
+            fixture.module().edit(USE_ITEM, 1, "");
+            menu.broadcastChanges();
+            test.assertTrue(display.getItem().is(Items.GLASS) && display.getItem().getCount() == 3,
+                    "Re-enabling placement did not restore the earlier stock as the current item");
+            test.succeed();
+        } finally {
+            policy.set(previous);
+        }
+    }
+
+    private static ModConfigSpec.BooleanValue placementPolicy() {
+        return (ModConfigSpec.BooleanValue) SableLifeServerConfig.SPEC.getValues()
+                .get(List.of("modules", "allowBlockInteractionPlacement"));
     }
 
     private static <T extends net.neoforged.bus.api.Event> void withDenial(Class<T> type, EventPriority priority,
@@ -348,8 +552,12 @@ public final class BlockInteractionPlacementGameTests {
                            Direction face, boolean structure) {}
 
     private static Fixture fixture(GameTestHelper test, Block coreBlock, boolean structure) {
+        return fixture(test, coreBlock, structure, 2);
+    }
+
+    private static Fixture fixture(GameTestHelper test, Block coreBlock, boolean structure, int x) {
         var level = test.getLevel();
-        var origin = test.absolutePos(new BlockPos(2, structure ? 16 : 10, 5));
+        var origin = test.absolutePos(new BlockPos(x, structure ? 16 : 10, 5));
         level.setBlockAndUpdate(origin, coreBlock.defaultBlockState());
         level.setBlockAndUpdate(origin.east(), Blocks.IRON_BLOCK.defaultBlockState());
         var bounds = new BoundingBox3i(origin.getX(), origin.getY(), origin.getZ(), origin.getX() + 1, origin.getY(), origin.getZ());

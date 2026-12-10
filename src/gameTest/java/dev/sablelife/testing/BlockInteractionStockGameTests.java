@@ -12,6 +12,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -28,6 +30,10 @@ import java.util.List;
 @PrefixGameTestTemplate(false)
 public final class BlockInteractionStockGameTests {
     private static final String USE_ITEM = "interactionUseItem";
+    private static final int STOCK_SLOT = 0;
+    private static final int DISPLAY_SLOT = BlockInteractionItemMenu.DISPLAY_SLOT;
+    private static final int LAST_STOCK_SLOT = 63;
+    private static final int LAST_STOCK_CELL = 26;
 
     @GameTest(template = "combat", batch = "block_interaction_item_stock_persistence")
     public static void RealStockIsSavedPerModuleAndExcludedFromConfigurationCopy(GameTestHelper h) {
@@ -77,26 +83,48 @@ public final class BlockInteractionStockGameTests {
     }
 
     @GameTest(template = "combat", batch = "block_interaction_item_sample_persistence")
-    public static void CreativeItemSampleIsASettingAndOlderModuleStaysEmptyHanded(GameTestHelper h) {
+    public static void LegacySampleRemainsReadOnlyAndSurvivesConfigurationCopy(GameTestHelper h) {
         var source = placeCore(h, SableLife.HEART.get(), 2);
         var module = source.modules().add("block_interaction");
         var old = module.save();
         old.getCompound("Settings").remove(USE_ITEM);
         var legacy = VirtualModule.load(old);
-        h.assertTrue(legacy.value(USE_ITEM) == 0 && legacy.interactionSample().isEmpty(), "Legacy module or its empty sample was migrated incorrectly");
+        h.assertTrue(legacy.value(USE_ITEM) == 0 && legacy.interactionSample().isEmpty() && !legacy.interactionUsesStock(),
+                "Legacy module or its empty sample was migrated incorrectly");
 
-        h.assertTrue(module.edit(USE_ITEM, 1, ""), "Could not select held mode");
+        var oldSample = new CompoundTag();
+        oldSample.putString("Type", "block_interaction");
+        oldSample.putInt("Version", 1);
+        oldSample.putBoolean("Enabled", true);
+        oldSample.putString("InteractionBlockSample", "minecraft:glass");
+        var oldSettings = new CompoundTag();
+        oldSettings.putDouble(USE_ITEM, 1);
+        oldSample.put("Settings", oldSettings);
+        var legacyHeld = VirtualModule.load(oldSample);
+        h.assertTrue(legacyHeld.value(USE_ITEM) == 1 && legacyHeld.interactionSample().is(Items.GLASS)
+                        && !legacyHeld.interactionUsesStock(),
+                "Old held-item configuration did not continue to use its saved sample");
+
+        h.assertTrue(module.edit(USE_ITEM, 1, "") && module.interactionSample(new ItemStack(Items.RED_DYE, 12)),
+                "Could not restore a reusable saved item");
         var author = TestActors.creative(h.getLevel());
         author.setPos(source.getBlockPos().getCenter());
         var menu = new BlockInteractionItemMenu(1, author.getInventory(), source, module);
-        h.assertTrue(menu.editable() && !menu.stockSlot(), "Creative Heart Core did not open an editable sample slot");
-        menu.setCarried(new ItemStack(Items.RED_DYE, 12));
-        menu.clicked(0, 0, ClickType.PICKUP, author);
-        h.assertTrue(menu.getCarried().getCount() == 12, "Selecting a sample consumed the player's actual items");
+        h.assertTrue(menu.editable() && !module.interactionUsesStock()
+                        && menu.getSlot(DISPLAY_SLOT).getItem().is(Items.RED_DYE)
+                        && menu.getSlot(DISPLAY_SLOT).getItem().getCount() == 1,
+                "Ordinary Heart Core did not display the legacy sample before receiving stock");
+        menu.setCarried(new ItemStack(Items.GLASS, 5));
+        menu.clicked(DISPLAY_SLOT, 0, ClickType.PICKUP, author);
+        h.assertTrue(menu.getCarried().is(Items.GLASS) && menu.getCarried().getCount() == 5
+                        && module.interactionSample().is(Items.RED_DYE) && source.interactionStock().get(module.id()).isEmpty(),
+                "Clicking the preview with a carried item changed the reusable setting or supplied real stock");
         menu.setCarried(ItemStack.EMPTY);
-        menu.clicked(0, 0, ClickType.PICKUP, author);
-        h.assertTrue(menu.getCarried().isEmpty() && module.interactionSample().is(Items.RED_DYE),
-                "Clicking an empty cursor onto the sample extracted real items or erased the template");
+        menu.clicked(DISPLAY_SLOT, 0, ClickType.PICKUP, author);
+        menu.clicked(DISPLAY_SLOT, 2, ClickType.CLONE, author);
+        h.assertTrue(menu.getCarried().isEmpty() && menu.quickMoveStack(author, DISPLAY_SLOT).isEmpty()
+                        && module.interactionSample().is(Items.RED_DYE),
+                "Picking up, cloning, or shift-clicking the sample extracted real items or erased the template");
         var restored = VirtualModule.load(module.save());
         h.assertTrue(restored.value(USE_ITEM) == 1 && restored.interactionSample().is(Items.RED_DYE)
                         && restored.interactionSample().getCount() == 1, "Creative sample was not stored as a one-item template");
@@ -107,11 +135,138 @@ public final class BlockInteractionStockGameTests {
         var pasted = copy.modules().all().getFirst();
         h.assertTrue(pasted.value(USE_ITEM) == 1 && pasted.interactionSample().is(Items.RED_DYE)
                         && copy.interactionStock().get(pasted.id()).isEmpty(), "Creative configuration copy lost its sample or minted real stock");
-        author.setPos(source.getBlockPos().getCenter());
+        h.succeed();
+    }
+
+    @GameTest(template = "combat", batch = "block_interaction_ordinary_stock_menu")
+    public static void OrdinaryHeartAutomaticallyKeepsStockAsItsSourceAfterSupply(GameTestHelper h) {
+        var level = h.getLevel();
+        var core = placeCore(h, SableLife.HEART.get(), 2);
+        var module = core.modules().add("block_interaction");
+        h.assertTrue(module.edit(USE_ITEM, 1, "") && module.interactionSample(new ItemStack(Items.RED_DYE)),
+                "Could not create a legacy reusable sample");
+        var author = TestActors.creative(level);
+        var location = core.getBlockPos().getCenter();
+        author.setPos(location);
+        var menu = new BlockInteractionItemMenu(1, author.getInventory(), core, module);
+        h.assertTrue(menu.editable() && menu.stillValid(author) && !module.interactionUsesStock(),
+                "The legacy reusable sample was disabled without a successful deposit");
+        menu.setCarried(new ItemStack(Items.IRON_SWORD));
+        menu.clicked(STOCK_SLOT, 0, ClickType.PICKUP, author);
+        h.assertTrue(menu.getCarried().is(Items.IRON_SWORD)
+                        && core.interactionStock().get(module.id()).isEmpty() && !module.interactionUsesStock(),
+                "An unsupported item was deposited or stopped the module from using its legacy sample");
         menu.setCarried(new ItemStack(Items.GLASS, 5));
-        menu.clicked(0, 0, ClickType.PICKUP, author);
-        h.assertTrue(menu.getCarried().getCount() == 5 && module.interactionSample().is(Items.GLASS)
-                        && module.interactionSample().getCount() == 1, "Selecting a creative block sample spent items or did not replace the dye sample");
+        menu.clicked(STOCK_SLOT, 0, ClickType.PICKUP, author);
+        h.assertTrue(menu.getCarried().isEmpty() && core.interactionStock().get(module.id()).getCount() == 5
+                        && module.interactionSample().is(Items.RED_DYE) && module.interactionUsesStock(),
+                "The first successful deposit did not automatically take over from the legacy setting");
+        menu.setCarried(new ItemStack(Items.BLUE_DYE, 2));
+        menu.clicked(LAST_STOCK_SLOT, 0, ClickType.PICKUP, author);
+        h.assertTrue(menu.getCarried().isEmpty() && core.interactionStock().get(module.id()).is(Items.GLASS)
+                        && core.interactionStock().get(module.id(), LAST_STOCK_CELL).is(Items.BLUE_DYE)
+                        && core.interactionStock().get(module.id(), LAST_STOCK_CELL).getCount() == 2,
+                "The last stock cell did not hold its distinct real item");
+
+        var foreign = TestActors.creative(level);
+        foreign.setPos(location);
+        menu.clicked(LAST_STOCK_SLOT, 0, ClickType.PICKUP, foreign);
+        h.assertTrue(menu.getCarried().isEmpty() && core.interactionStock().get(module.id(), LAST_STOCK_CELL).getCount() == 2,
+                "Another player used the author's stock through their menu");
+        author.setPos(location.add(128, 0, 0));
+        menu.clicked(LAST_STOCK_SLOT, 0, ClickType.PICKUP, author);
+        h.assertTrue(menu.getCarried().isEmpty() && core.interactionStock().get(module.id(), LAST_STOCK_CELL).getCount() == 2,
+                "An out-of-range author extracted real stock");
+        author.setPos(location);
+        author.setGameMode(GameType.SPECTATOR);
+        menu.clicked(LAST_STOCK_SLOT, 0, ClickType.PICKUP, author);
+        h.assertTrue(menu.getCarried().isEmpty() && core.interactionStock().get(module.id(), LAST_STOCK_CELL).getCount() == 2,
+                "A spectator used a previously opened stock menu");
+        author.setGameMode(GameType.CREATIVE);
+        menu.clicked(STOCK_SLOT, 0, ClickType.PICKUP, author);
+        h.assertTrue(menu.getCarried().is(Items.GLASS) && menu.getCarried().getCount() == 5
+                        && core.interactionStock().get(module.id()).isEmpty()
+                        && core.interactionStock().get(module.id(), LAST_STOCK_CELL).getCount() == 2
+                        && menu.getSlot(DISPLAY_SLOT).getItem().is(Items.BLUE_DYE)
+                        && menu.getSlot(DISPLAY_SLOT).getItem().getCount() == 2,
+                "Picking up real stock lost or duplicated items or left a stale preview");
+        menu.clicked(STOCK_SLOT, 0, ClickType.PICKUP, author);
+        h.assertTrue(menu.getCarried().isEmpty() && menu.getSlot(DISPLAY_SLOT).getItem().is(Items.GLASS)
+                        && menu.getSlot(DISPLAY_SLOT).getItem().getCount() == 5,
+                "The preview did not show the full first stack in stock order");
+        menu.setCarried(new ItemStack(Items.DIAMOND_BLOCK));
+        menu.clicked(DISPLAY_SLOT, 0, ClickType.PICKUP, author);
+        h.assertTrue(menu.getCarried().is(Items.DIAMOND_BLOCK) && module.interactionSample().is(Items.RED_DYE)
+                        && menu.getSlot(DISPLAY_SLOT).getItem().is(Items.GLASS) && menu.quickMoveStack(author, DISPLAY_SLOT).isEmpty(),
+                "The stock preview was editable or extractable");
+        menu.setCarried(ItemStack.EMPTY);
+        h.assertTrue(!menu.clickMenuButton(author, 1) && !menu.clickMenuButton(author, 2) && !menu.clickMenuButton(author, 3)
+                        && module.interactionUsesStock() && module.interactionSample().is(Items.RED_DYE),
+                "Legacy clear-sample or source-selection requests still altered the used item");
+
+        var saved = core.saveWithoutMetadata(level.registryAccess());
+        var stockRows = saved.getList("InteractionStock", Tag.TAG_COMPOUND);
+        h.assertTrue(stockRows.size() == 2
+                        && stockRows.stream().map(row -> (CompoundTag) row)
+                                .anyMatch(row -> row.getUUID("Module").equals(module.id()) && !row.contains("Slot"))
+                        && stockRows.stream().map(row -> (CompoundTag) row)
+                                .anyMatch(row -> row.getUUID("Module").equals(module.id()) && row.getInt("Slot") == LAST_STOCK_CELL),
+                "Stock serialization did not preserve the legacy first row and mark the additional cell");
+        var legacySave = saved.copy();
+        var legacyModule = legacySave.getCompound("VirtualModules").getList("Modules", Tag.TAG_COMPOUND).getCompound(0);
+        h.assertTrue(legacyModule.contains("InteractionUsesStock"), "Supplying stock did not save its source selection");
+        legacyModule.remove("InteractionUsesStock");
+        var loaded = new HeartBlockEntity(core.getBlockPos(), core.getBlockState());
+        loaded.loadWithComponents(legacySave, level.registryAccess());
+        var loadedModule = loaded.modules().find(module.id());
+        h.assertTrue(loadedModule.interactionUsesStock() && loadedModule.interactionSample().is(Items.RED_DYE)
+                        && loaded.interactionStock().get(module.id()).is(Items.GLASS)
+                        && loaded.interactionStock().get(module.id()).getCount() == 5
+                        && loaded.interactionStock().get(module.id(), LAST_STOCK_CELL).is(Items.BLUE_DYE)
+                        && loaded.interactionStock().get(module.id(), LAST_STOCK_CELL).getCount() == 2,
+                "Valid stock did not take over from the sample while loading an earlier save without a selected source");
+        var resaved = loaded.saveWithoutMetadata(level.registryAccess());
+        h.assertTrue(resaved.getCompound("VirtualModules").getList("Modules", Tag.TAG_COMPOUND)
+                        .getCompound(0).getBoolean("InteractionUsesStock"),
+                "Migrated supply selection was not saved for an ordinary Heart");
+        resaved.remove("InteractionStock");
+        loaded.loadWithComponents(resaved, level.registryAccess());
+        h.assertTrue(loaded.modules().find(module.id()).interactionUsesStock()
+                        && loaded.modules().find(module.id()).interactionSample().is(Items.RED_DYE)
+                        && loaded.interactionStock().get(module.id()).isEmpty()
+                        && loaded.interactionStock().get(module.id(), LAST_STOCK_CELL).isEmpty(),
+                "Reloading a stock-mode core with no stock silently selected its sample");
+
+        var destination = placeCore(h, SableLife.HEART.get(), 5);
+        var replaced = destination.modules().add("block_interaction");
+        replaced.edit(USE_ITEM, 1, "");
+        destination.interactionStock().set(replaced.id(), new ItemStack(Items.GREEN_DYE, 3));
+        h.assertTrue(replaced.interactionUsesStock(), "A direct valid supply did not activate stock for an ordinary Heart");
+        author.setPos(destination.getBlockPos().getCenter());
+        var destinationMenu = new BlockInteractionItemMenu(2, author.getInventory(), destination, replaced);
+        destinationMenu.setCarried(new ItemStack(Items.YELLOW_DYE, 4));
+        destinationMenu.clicked(LAST_STOCK_SLOT, 0, ClickType.PICKUP, author);
+        h.assertTrue(destinationMenu.getCarried().isEmpty(), "Could not stock the destination's last cell before replacing it");
+        h.assertTrue(destination.pasteConfiguration(author, core.copyConfiguration()), "Could not copy ordinary configuration");
+        var pasted = destination.modules().all().getFirst();
+        h.assertTrue(pasted.interactionUsesStock() && pasted.interactionSample().is(Items.RED_DYE)
+                        && destination.interactionStock().get(pasted.id()).isEmpty()
+                        && destination.interactionStock().get(pasted.id(), LAST_STOCK_CELL).isEmpty()
+                        && author.getInventory().countItem(Items.GREEN_DYE) == 3
+                        && author.getInventory().countItem(Items.YELLOW_DYE) == 4
+                        && core.interactionStock().get(module.id()).getCount() == 5
+                        && core.interactionStock().get(module.id(), LAST_STOCK_CELL).getCount() == 2,
+                "Configuration paste lost the source or sample, copied real stock, or discarded destination stock");
+
+        author.setPos(location);
+        h.assertTrue(!menu.quickMoveStack(author, STOCK_SLOT).isEmpty()
+                        && menu.getSlot(DISPLAY_SLOT).getItem().is(Items.BLUE_DYE)
+                        && menu.getSlot(DISPLAY_SLOT).getItem().getCount() == 2,
+                "After withdrawing the first stack the preview did not show the next used item");
+        h.assertTrue(!menu.quickMoveStack(author, LAST_STOCK_SLOT).isEmpty() && menu.getSlot(DISPLAY_SLOT).getItem().isEmpty()
+                        && author.getInventory().countItem(Items.GLASS) == 5 && author.getInventory().countItem(Items.BLUE_DYE) == 2
+                        && module.interactionSample().is(Items.RED_DYE) && module.interactionUsesStock(),
+                "The empty grid preview showed the reusable sample or withdrawing the grid changed its contents");
         h.succeed();
     }
 
@@ -159,7 +314,7 @@ public final class BlockInteractionStockGameTests {
             editor.setGameMode(GameType.SURVIVAL);
             editor.setPos(core.getBlockPos().getCenter());
             var menu = new BlockInteractionItemMenu(1, editor.getInventory(), core, module);
-            h.assertTrue(menu.stockSlot() && menu.editable() && menu.stillValid(editor), "Legitimate editor could not use the real dye slot");
+            h.assertTrue(menu.editable() && menu.stillValid(editor), "Legitimate editor could not use the real dye slot");
 
             menu.setCarried(new ItemStack(Items.IRON_SWORD));
             menu.clicked(0, 0, ClickType.PICKUP, editor);
@@ -167,7 +322,9 @@ public final class BlockInteractionStockGameTests {
                     "Real stock slot accepted or destroyed an unsupported weapon");
             menu.setCarried(new ItemStack(Items.RED_DYE, 7));
             menu.clicked(0, 0, ClickType.PICKUP, editor);
-            h.assertTrue(menu.getCarried().isEmpty() && core.interactionStock().get(module.id()).getCount() == 7,
+            h.assertTrue(menu.getCarried().isEmpty() && core.interactionStock().get(module.id()).getCount() == 7
+                            && menu.getSlot(DISPLAY_SLOT).getItem().is(Items.RED_DYE)
+                            && menu.getSlot(DISPLAY_SLOT).getItem().getCount() == 7,
                     "Ordinary inventory click did not move the real dye into the core");
 
             var foreign = TestActors.creative(h.getLevel());

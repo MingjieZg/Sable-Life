@@ -64,17 +64,19 @@ final class ModuleBlockInteraction {
         final long move;
         final boolean oneShot;
         final boolean moveSet;
+        final boolean usesStock;
         final int volume;
         final ItemStack heldItem;
         final double[] settings = new double[REQUEST_FIELDS.size()];
 
-        Request(VirtualModule module, long move, ItemStack heldItem) {
+        Request(HeartBlockEntity core, VirtualModule module, long move, ItemStack heldItem) {
             this.module = module;
             anchor = module.anchors().getFirst();
             this.move = move;
             this.heldItem = heldItem.copyWithCount(1);
             oneShot = module.value("interactionMode") == 0 || ModuleHurt.once(module);
             moveSet = module.value("trigger") == 4;
+            usesStock = InteractionStock.usesInventory(core, module);
             volume = InteractionStock.supportedBlockItem(heldItem) ? 1
                     : (int) module.value("interactionSizeX") * (int) module.value("interactionSizeY")
                     * (int) module.value("interactionSizeZ");
@@ -82,7 +84,8 @@ final class ModuleBlockInteraction {
         }
 
         boolean valid(HeartBlockEntity core, VirtualModule current, long activation, boolean powered, ItemStack held) {
-            if (current != module || activation != move || module.anchors().isEmpty()
+            if (current != module || activation != move || usesStock != InteractionStock.usesInventory(core, module)
+                    || module.anchors().isEmpty()
                     || !anchor.equals(module.anchors().getFirst())) return false;
             if (!powered && (!oneShot || moveSet || !HeartModules.status(module, core).equals("valid"))) return false;
             for (int i = 0; i < settings.length; i++) if (settings[i] != module.value(REQUEST_FIELDS.get(i))) return false;
@@ -141,7 +144,7 @@ final class ModuleBlockInteraction {
             if (!InteractionStock.supportedBlockItem(held) && targetFilter(module, held) == null) continue;
             if (!core.modules().hurtTriggers.start(module)) continue;
 
-            request = new Request(module, move, held);
+            request = new Request(core, module, move, held);
             pending.put(id, request);
             if (request.oneShot) {
                 active.put(id, new Activation(now, move));
@@ -217,7 +220,7 @@ final class ModuleBlockInteraction {
         var marked = placementMode ? BlockPos.containing(area.point()) : null;
         var placement = placementMode ? BlockInteractionPlacement.target(player.serverLevel(), area) : null;
         var filter = placementMode ? null : targetFilter(module, held);
-        var selected = placement != null ? placement.destination()
+        var selected = placement != null && BlockInteractionPlacement.canPreviewDestination(placement, held) ? placement.destination()
                 : filter == null ? null : target(player.serverLevel(), area, filter);
         var min=Vec3.atLowerCornerOf(marked == null ? area.min() : marked).subtract(.002,.002,.002);
         var max=Vec3.atLowerCornerOf(marked == null ? area.max() : marked).add(1.002,1.002,1.002);
@@ -227,7 +230,11 @@ final class ModuleBlockInteraction {
             var corner=Vec3.atLowerCornerOf(selected);
             MarkOutline.send(player,MarkOutline.Kind.DETAIL,0xFFFFFF,
                     MarkOutline.box(corner.subtract(.003,.003,.003),corner.add(1.003,1.003,1.003),area::world));
-        }
+        } else MarkOutline.send(player, MarkOutline.Kind.DETAIL, 0xFFFFFF, List.of());
+    }
+
+    static boolean hasPlacementItem(HeartBlockEntity core, VirtualModule module) {
+        return InteractionStock.supportedBlockItem(heldItem(core, module));
     }
 
     private static boolean usesHeldItem(VirtualModule module) {
@@ -240,7 +247,7 @@ final class ModuleBlockInteraction {
 
     private static ItemStack heldItem(HeartBlockEntity core, VirtualModule module) {
         if (!usesHeldItem(module)) return ItemStack.EMPTY;
-        return InteractionStock.usesInventory(core) ? core.interactionStock().get(module.id()) : module.interactionSample();
+        return core.interactionStock().itemForUse(module);
     }
 
     private static Predicate<BlockState> targetFilter(VirtualModule module, ItemStack held) {
@@ -364,7 +371,7 @@ final class ModuleBlockInteraction {
         actor.setPos(area.world(area.point()));
         actor.setYRot(face.getAxis().isHorizontal()?face.getOpposite().toYRot():0);
         var hit=pos.getCenter().add(Vec3.atLowerCornerOf(face.getNormal()).scale(.5));
-        var result=new BlockHitResult(hit,face,pos,false);
+        var result=placement == null ? new BlockHitResult(hit,face,pos,false) : placement.hit();
         if (usesHeldItem(module)) {
             var plannedPlacement = placement;
             Runnable use = () -> useHeld(level, core, module, held, actor, result, plannedPlacement);
@@ -396,7 +403,7 @@ final class ModuleBlockInteraction {
     private static void useHeld(ServerLevel level, HeartBlockEntity core, VirtualModule module, ItemStack expected,
                                 FakePlayer actor, BlockHitResult hit, @Nullable BlockInteractionPlacement.Target placement) {
         var stock = core.interactionStock();
-        boolean consumesStock = InteractionStock.usesInventory(core);
+        boolean consumesStock = InteractionStock.usesInventory(core, module);
         var reservation = consumesStock ? stock.reserveOne(module.id(), expected) : null;
         if (consumesStock && reservation == null) return;
         var input = reservation == null ? expected.copyWithCount(1) : reservation.item();

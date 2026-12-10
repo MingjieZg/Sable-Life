@@ -117,9 +117,14 @@
 
 ### Block Interaction held item
 
-- Enable Use item to equip a single slot for dye or block items. Dyes recolor supported Create: Lightworks lamps and the Laser Pointer bundled with Create Aeronautics. Block items place once per trigger using the marked face. Use item defaults to Off for empty-hand right-clicks on vanilla wooden doors, trapdoors, fence gates, buttons, and levers.
-- Creative Heart Cores use a reusable sample. Survival Heart Cores and Redstone Cores use their module's stock, spending one item per successful placement. Dye consumption follows the lamp's rules. Switching Use item off keeps the slot contents.
-- Datapacks can add blocks with native dye right-click interactions to the `sablelife:block_interaction_dye_targets` block tag. Blueprints and copied configurations can carry a Creative Heart Core's sample. Real stock saves with the original core. Entry 150, manual revision 275.
+- The Use item control in the module panel now labels the supported items as “Block and Dye only.” The Russian manual covers stock, World placement and the server switch.
+
+- Enable Use item and open the item slots to use dyes or block items. Dyes recolor supported Create: Lightworks lamps and the Laser Pointer bundled with Create Aeronautics. Block items place once per trigger using the marked face. Use item defaults to Off for empty-hand right-clicks on vanilla wooden doors, trapdoors, fence gates, buttons, and levers.
+- All three core types have a 9 × 3 stock grid. Load or withdraw items in the grid. The read-only Use item slot above it shows the item the module will use. The module uses the first occupied slot from left to right, top to bottom, and moves on when it empties. Each successful placement spends one item. Dye consumption follows the target's rules.
+- A Heart Core can keep using a sample saved in an older version until you load real stock. Adding stock switches the module to stock and saves the change. Once switched, an empty inventory skips the action. New modules use stock. Turning Use item off keeps the inventory contents. Entry 165, manual revision 306.
+- Datapacks can add blocks with native dye right-click interactions to the `sablelife:block_interaction_dye_targets` block tag. Blueprints and copied configurations carry module settings and saved samples. Real stock saves with the original core. Held item support was introduced in entry 150, manual revision 275.
+- In World mode, Block Interaction can place blocks in midair at Preview’s white cell. The placement cell is next to the reference block position on the marked side. Enlarging the interaction box does not add placement cells. Structure mode still needs a support block in the marked rigid body. Both modes follow native block placement rules and server permissions.
+- The `allowBlockInteractionPlacement` switch under `[modules]` in `sablelife-server.toml` defaults to `true`. Setting it to `false` disables placement in World and Structure modes on all three core types. Dye and empty-hand interactions stay available. Stored blocks can still be withdrawn and are skipped when the module selects dye. Entry 166, manual revision 307.
 
 ## 0.1.469 branch test build
 

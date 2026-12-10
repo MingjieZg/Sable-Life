@@ -132,7 +132,7 @@ public final class ModuleNetworking {
     }
     public static void register(RegisterPayloadHandlersEvent event) {
         // Core mob-rule actions use a larger text limit than earlier builds.
-        var registrar = event.registrar("53");
+        var registrar = event.registrar("54");
         if (dev.sablelife.compat.sablecollision.EntityPassThroughMixinPlugin.supported()) {
             registrar.optional().playToClient(EntityPassThroughPacket.TYPE, EntityPassThroughPacket.CODEC,
                     (packet, context) -> EntityPassThroughState.receive(context.player(), packet));

@@ -84,7 +84,7 @@ public final class MarkingSessions {
         if(module.type().equals("visual_shockwave"))ModuleShockwave.preview(player,heart,module);
         beginPreview(player, heart, module);
         if (TargetNavigation.worldPoint(module) || ArmorWeakPoint.selected(module) || module.type().equals("sensor_mine")
-                || List.of("visual_shockwave", "part_break", "damage_accumulation").contains(module.type()))
+                || List.of("visual_shockwave", "part_break", "damage_accumulation", "block_interaction").contains(module.type()))
             previewModule(player, heart, module);
         if(module.type().equals("blueprint_spawn"))dev.sablelife.ownership.BlueprintSpawns.preview(player,heart,module,true);
         player.closeContainer();
@@ -379,7 +379,10 @@ public final class MarkingSessions {
                     || SableBodyProbe.toWorld(player.level(), player.getEyePosition()).distanceToSqr(SableBodyProbe.toWorld(player.level(), p.heart.getBlockPos().getCenter())) > 4096) {
                 previews.remove(id); continue;
             }
-            if (player.level().getGameTime() % 5 == 0) {
+            long now = player.level().getGameTime();
+            boolean placementPreview = now % 2 == 0 && module.type().equals("block_interaction")
+                    && ModuleBlockInteraction.hasPlacementItem(p.heart, module);
+            if (now % 5 == 0 || placementPreview) {
                 if (p.outputFace >= 0) previewOutputFace(player, p.heart, module, p.outputFace);
                 else previewModule(player, p.heart, module);
             }

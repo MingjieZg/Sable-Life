@@ -16,22 +16,24 @@ import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
-/** One shared item slot, or a non-extractable sample for an ordinary Heart Core. */
+/** Physical stock and a non-extractable preview of the item the module will use. */
 public final class BlockInteractionItemMenu extends AbstractContainerMenu {
     public static final String OPEN = "interaction_item";
-    private static final int HELD_SLOT = 0;
+    public static final int STOCK_SLOT = 0;
     private static final int INVENTORY_START = 1;
     private static final int INVENTORY_END = INVENTORY_START + 36;
+    public static final int DISPLAY_SLOT = INVENTORY_END;
+    private static final int STOCK_END = DISPLAY_SLOT + InteractionStock.SIZE;
     private static final int INVENTORY_MODE = 0;
     private static final int EDITABLE = 1;
-    private static final int BACK = 0;
-    private static final int CLEAR_SAMPLE = 1;
+    public static final int BACK = 0;
 
     private final HeartBlockEntity heart;
     private final VirtualModule module;
     private final Player viewer;
     private final ContainerData data = new SimpleContainerData(2);
-    private final SimpleContainer itemSlot = new SimpleContainer(1);
+    private final SimpleContainer stockSlots = new SimpleContainer(InteractionStock.SIZE);
+    private final SimpleContainer displaySlot = new SimpleContainer(1);
     private boolean editingStock;
 
     public BlockInteractionItemMenu(int id, Inventory inventory) {
@@ -44,20 +46,35 @@ public final class BlockInteractionItemMenu extends AbstractContainerMenu {
         this.module = module;
         viewer = inventory.player;
         addDataSlots(data);
-        addSlot(new Slot(itemSlot, 0, 82, 56) {
+        addStockSlot(0);
+        for (int row = 0; row < 3; row++) for (int col = 0; col < 9; col++)
+            addSlot(new Slot(inventory, 9 + row * 9 + col, 10 + col * 18, 138 + row * 18));
+        for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col, 10 + col * 18, 196));
+        addSlot(new Slot(displaySlot, 0, 83, 34) {
+            @Override public boolean mayPlace(ItemStack stack) { return false; }
+            @Override public boolean mayPickup(Player player) { return false; }
+        });
+        for (int slot = 1; slot < InteractionStock.SIZE; slot++) addStockSlot(slot);
+        refresh();
+    }
+
+    private void addStockSlot(int slot) {
+        addSlot(new Slot(stockSlots, slot, 10 + slot % InteractionStock.COLUMNS * 18,
+                68 + slot / InteractionStock.COLUMNS * 18) {
             @Override public boolean mayPlace(ItemStack stack) {
-                return stockSlot() && editable() && InteractionStock.supportedItem(stack);
+                return editable() && InteractionStock.supportedItem(stack)
+                        && (heart == null || !heart.interactionStock().busy(module.id(), slot));
             }
 
             @Override public boolean mayPickup(Player player) {
-                return stockSlot() && (heart == null ? editable() : canEdit(player));
+                return heart == null ? editable() : canEdit(player) && !heart.interactionStock().busy(module.id(), slot);
             }
         });
-        for (int row = 0; row < 3; row++) for (int col = 0; col < 9; col++)
-            addSlot(new Slot(inventory, 9 + row * 9 + col, 10 + col * 18, 99 + row * 18));
-        for (int col = 0; col < 9; col++) addSlot(new Slot(inventory, col, 10 + col * 18, 157));
-        refresh();
     }
+
+    public Slot stockCell(int slot) { return slots.get(slot == 0 ? STOCK_SLOT : DISPLAY_SLOT + slot); }
+
+    private static boolean isStockSlot(int slot) { return slot == STOCK_SLOT || slot > DISPLAY_SLOT && slot < STOCK_END; }
 
     static boolean open(Player player, HeartBlockEntity heart, VirtualModule module) {
         if (module == null || !module.type().equals("block_interaction") || !module.known()
@@ -84,10 +101,14 @@ public final class BlockInteractionItemMenu extends AbstractContainerMenu {
 
     private void refresh() {
         if (heart == null) return;
-        boolean stock = InteractionStock.usesInventory(heart);
-        data.set(INVENTORY_MODE, stock ? 1 : 0);
+        boolean usingStock = InteractionStock.usesInventory(heart, module);
+        data.set(INVENTORY_MODE, usingStock ? 1 : 0);
         data.set(EDITABLE, canEdit(viewer) ? 1 : 0);
-        if (!editingStock) itemSlot.setItem(0, stock ? heart.interactionStock().get(module.id()) : module.interactionSample());
+        if (!editingStock) {
+            var stock = heart.interactionStock();
+            for (int slot = 0; slot < InteractionStock.SIZE; slot++) stockSlots.setItem(slot, stock.get(module.id(), slot));
+            displaySlot.setItem(0, stock.itemForUse(module));
+        }
     }
 
     @Override public void broadcastChanges() {
@@ -96,15 +117,11 @@ public final class BlockInteractionItemMenu extends AbstractContainerMenu {
     }
 
     @Override public void clicked(int slot, int button, ClickType click, Player player) {
-        if (!stillValid(player)) return;
-        if (!stockSlot() && slot == HELD_SLOT) {
-            if (heart != null && click == ClickType.PICKUP && (button == 0 || button == 1)
-                    && InteractionStock.supportedItem(getCarried())) setSample(player, getCarried());
-            return;
-        }
-        if (slot == HELD_SLOT && (click == ClickType.CLONE || click == ClickType.THROW
+        if (!stillValid(player) || slot == DISPLAY_SLOT) return;
+        boolean stock = isStockSlot(slot);
+        if (stock && (click == ClickType.CLONE || click == ClickType.THROW
                 || click == ClickType.PICKUP && !getCarried().isEmpty() && !InteractionStock.supportedItem(getCarried()))) return;
-        if (!stockSlot() || slot != HELD_SLOT && click != ClickType.QUICK_MOVE && click != ClickType.PICKUP_ALL) {
+        if (!stock && click != ClickType.QUICK_MOVE && click != ClickType.PICKUP_ALL && click != ClickType.QUICK_CRAFT) {
             super.clicked(slot, button, click, player);
             return;
         }
@@ -112,42 +129,36 @@ public final class BlockInteractionItemMenu extends AbstractContainerMenu {
     }
 
     @Override public boolean clickMenuButton(Player player, int button) {
-        if (heart == null || !stillValid(player)) return false;
-        if (button == BACK) {
-            DashboardSelection.set(heart, player.getUUID(), module.id());
-            heart.openDashboard(player);
-            return true;
-        }
-        return button == CLEAR_SAMPLE && !stockSlot() && setSample(player, ItemStack.EMPTY);
-    }
-
-    private boolean setSample(Player player, ItemStack stack) {
-        if (!canEdit(player)) return false;
-        var before = module.interactionSample();
-        boolean wasUnavailable = module.interactionSampleUnavailable();
-        if (!module.interactionSample(stack)) return false;
-        if (wasUnavailable || !ItemStack.matches(before, module.interactionSample())) {
-            heart.modules().changed();
-            heart.setChanged();
-        }
-        refresh();
-        sendAllDataToRemote();
+        if (button != BACK || heart == null || !stillValid(player)) return false;
+        DashboardSelection.set(heart, player.getUUID(), module.id());
+        heart.openDashboard(player);
         return true;
     }
 
     @Override public ItemStack quickMoveStack(Player player, int slot) {
-        if (!stillValid(player) || !stockSlot() || slot < HELD_SLOT || slot >= INVENTORY_END) return ItemStack.EMPTY;
+        if (!stillValid(player) || slot < STOCK_SLOT || slot >= STOCK_END || slot == DISPLAY_SLOT) return ItemStack.EMPTY;
         return stockEdit(player, () -> moveHeldItem(player, slot), ItemStack.EMPTY);
     }
 
     private ItemStack moveHeldItem(Player player, int index) {
         var slot = slots.get(index);
         var stack = slot.getItem();
-        if (stack.isEmpty() || index == HELD_SLOT && !slot.mayPickup(player)
-                || index != HELD_SLOT && !slots.get(HELD_SLOT).mayPlace(stack)) return ItemStack.EMPTY;
+        if (stack.isEmpty() || !slot.mayPickup(player)) return ItemStack.EMPTY;
         var moved = stack.copy();
-        if (!(index == HELD_SLOT ? moveItemStackTo(stack, INVENTORY_START, INVENTORY_END, true)
-                : moveItemStackTo(stack, HELD_SLOT, INVENTORY_START, false))) return ItemStack.EMPTY;
+        if (isStockSlot(index)) {
+            if (!moveItemStackTo(stack, INVENTORY_START, INVENTORY_END, true)) return ItemStack.EMPTY;
+        } else {
+            if (!InteractionStock.supportedItem(stack)) return ItemStack.EMPTY;
+            for (int cell = 0; cell < InteractionStock.SIZE && !stack.isEmpty(); cell++) {
+                var target = stockCell(cell);
+                if (ItemStack.isSameItemSameComponents(stack, target.getItem())) target.safeInsert(stack);
+            }
+            for (int cell = 0; cell < InteractionStock.SIZE && !stack.isEmpty(); cell++) {
+                var target = stockCell(cell);
+                if (!target.hasItem()) target.safeInsert(stack);
+            }
+            if (stack.getCount() == moved.getCount()) return ItemStack.EMPTY;
+        }
         if (stack.isEmpty()) slot.set(ItemStack.EMPTY);
         else slot.setChanged();
         slot.onTake(player, stack);
@@ -158,9 +169,13 @@ public final class BlockInteractionItemMenu extends AbstractContainerMenu {
         if (heart == null || editingStock) return edit.get();
         var stock = heart.interactionStock();
         var id = module.id();
-        if (!canEdit(player) || stock.busy(id)) return rejected;
-        var before = stock.get(id);
-        itemSlot.setItem(0, before.copy());
+        if (!canEdit(player) || stock.reserved(id)) return rejected;
+        var before = new ArrayList<ItemStack>(InteractionStock.SIZE);
+        for (int slot = 0; slot < InteractionStock.SIZE; slot++) {
+            var stack = stock.get(id, slot);
+            before.add(stack);
+            stockSlots.setItem(slot, stack.copy());
+        }
         var inventory = player.getInventory();
         var saved = new ArrayList<ItemStack>(inventory.getContainerSize());
         for (int i = 0; i < inventory.getContainerSize(); i++) saved.add(inventory.getItem(i).copy());
@@ -169,8 +184,7 @@ public final class BlockInteractionItemMenu extends AbstractContainerMenu {
         boolean committed = false;
         try {
             T result = edit.get();
-            var updated = itemSlot.getItem(0);
-            committed = ItemStack.matches(before, updated) || canEdit(player) && stock.compareAndSet(id, before, updated);
+            committed = canEdit(player) && stock.compareAndSet(id, before, stockSlots.getItems());
             return committed ? result : rejected;
         } finally {
             if (!committed) {
@@ -182,8 +196,8 @@ public final class BlockInteractionItemMenu extends AbstractContainerMenu {
         }
     }
 
-    @Override public boolean canDragTo(Slot slot) { return slot.index != HELD_SLOT; }
+    @Override public boolean canDragTo(Slot slot) { return slot.index != DISPLAY_SLOT; }
     @Override public boolean canTakeItemForPickAll(ItemStack stack, Slot slot) {
-        return slot.index != HELD_SLOT || stockSlot() && editable();
+        return slot.index != DISPLAY_SLOT && (!isStockSlot(slot.index) || editable());
     }
 }

@@ -24,6 +24,7 @@ public final class VirtualModule {
     public static final String ARMOR_RECTANGLE_DETACHED = "ArmorRectangleDetached";
     private static final String INTERACTION_DYE_TAG = "InteractionDyeSample";
     private static final String INTERACTION_BLOCK_TAG = "InteractionBlockSample";
+    private static final String INTERACTION_USES_STOCK = "InteractionUsesStock";
     private static final String LEGACY_SEQUENCE_RESET_SOURCE = "resetSource";
     private static final String SEQUENCE_RESET_FOLLOWS_CHANNEL = "ResetFollowsChannel";
     public static final List<String> TYPES = List.of("move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sensor", "navigation", "arena", "armor", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", SENSOR_MINE, LIGHT_SOURCE);
@@ -222,6 +223,15 @@ public final class VirtualModule {
     // Sample identity is portable. The real inventory and stack components stay on the core.
     private int interactionDyeSample;
     private ResourceLocation interactionBlockSample;
+    private boolean interactionUsesStock;
+
+    public boolean interactionUsesStock() { return interactionUsesStock; }
+
+    public boolean interactionUsesStock(boolean useStock) {
+        if (!type.equals("block_interaction") || !known() || interactionUsesStock == useStock) return false;
+        interactionUsesStock = useStock;
+        return true;
+    }
 
     public ItemStack interactionSample() {
         if (interactionBlockSample != null) {
@@ -719,6 +729,7 @@ public final class VirtualModule {
         if (includeItem) tag.put("ProjectileItem", projectileItem.copy());
         if (interactionBlockSample != null) tag.putString(INTERACTION_BLOCK_TAG, interactionBlockSample.toString());
         else if (interactionDyeSample != 0) tag.putInt(INTERACTION_DYE_TAG, interactionDyeSample);
+        if (interactionUsesStock) tag.putBoolean(INTERACTION_USES_STOCK, true);
         var savedSettings = settings.copy();
         if (type.equals("armor")) savedSettings.putDouble("armorWholeBody", value("armorWholeBody"));
         if (type.equals("sequence") && sequenceResetFollowsMode()) savedSettings.putBoolean(SEQUENCE_RESET_FOLLOWS_CHANNEL, true);
@@ -866,6 +877,7 @@ public final class VirtualModule {
         }
         module.projectileItem = tag.getCompound("ProjectileItem").copy();
         if (module.type.equals("block_interaction")) {
+            module.interactionUsesStock = tag.getBoolean(INTERACTION_USES_STOCK);
             if (tag.contains(INTERACTION_BLOCK_TAG, Tag.TAG_STRING))
                 module.interactionBlockSample = ResourceLocation.tryParse(tag.getString(INTERACTION_BLOCK_TAG));
             if (module.interactionBlockSample == null && tag.contains(INTERACTION_DYE_TAG, Tag.TAG_INT)) {

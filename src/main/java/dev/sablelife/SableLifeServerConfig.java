@@ -31,6 +31,7 @@ public final class SableLifeServerConfig {
     private static final java.util.Map<Core, ModConfigSpec.ConfigValue<java.util.List<String>>> DISABLED_CORE_ADDONS = new java.util.EnumMap<>(Core.class);
     private static final ModConfigSpec.BooleanValue SURVIVAL_LIFE_CORE_EDITING, WILD_ENCOUNTERS, UNSUPPORTED_REMOTE_CLAIMS;
     private static final ModConfigSpec.BooleanValue SURVIVAL_TERRAIN_BREAKING;
+    private static final ModConfigSpec.BooleanValue BLOCK_INTERACTION_PLACEMENT;
     private static final ModConfigSpec.IntValue CHANNELS, PARTICLES, CLEANUP, MODULES;
     private static final ModConfigSpec.IntValue FACTIONS_PER_PLAYER, REDSTONE_OUTPUT_FACES;
     private static final ModConfigSpec.IntValue PROJECTILES, CREATURE_PROJECTILES, ENTITY_HITBOXES, BLUEPRINT_PROJECTION;
@@ -116,6 +117,8 @@ public final class SableLifeServerConfig {
         WILD_CLEAR=builder.comment("Maximum blocks removed by one natural-spawn Clear obstacles operation. Protected blocks reject the entire candidate. Zero disables pre-clearing.")
                 .defineInRange("maximumWildClearedBlocks",131072,0,1048576);
         builder.comment("Server-owned module switches. False hides new modules and suspends existing modules without deleting their settings.").push("modules");
+        BLOCK_INTERACTION_PLACEMENT = builder.comment("Allow Block Interaction to place items as blocks in World and Structure mode. Turning this off keeps dye and empty-hand interaction available.")
+                .define("allowBlockInteractionPlacement", true);
         builder.push("heartCore");
         for(String type:dev.sablelife.module.VirtualModule.AVAILABLE_TYPES)LIFE_MODULES.put(type,builder.define(type,true));
         defineCoreAddonSwitches(builder, Core.HEART);
@@ -192,6 +195,9 @@ public final class SableLifeServerConfig {
     }
     public static boolean allowSurvivalHeartCoreTerrainBreaking() {
         return !SPEC.isLoaded() || SURVIVAL_TERRAIN_BREAKING.get();
+    }
+    public static boolean allowBlockInteractionPlacement() {
+        return !SPEC.isLoaded() || BLOCK_INTERACTION_PLACEMENT.get();
     }
     public static int maximumModulesPerCreature(){return SPEC.isLoaded()?MODULES.get():DEFAULT_MODULES_PER_CREATURE;}
     public static boolean moduleEnabled(boolean redstoneCore,String type){

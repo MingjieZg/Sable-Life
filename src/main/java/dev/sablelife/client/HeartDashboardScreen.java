@@ -298,7 +298,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         });
     }
     private Component interactionItemLabel(VirtualModule module) {
-        if (snapshot.getBoolean("ControlCore") || snapshot.getBoolean("SurvivalCore"))
+        if (snapshot.getBoolean("ControlCore") || snapshot.getBoolean("SurvivalCore") || module.interactionUsesStock())
             return tr("choice_interaction_item_slot");
         var sample = module.interactionSample();
         if (!sample.isEmpty()) return sample.getHoverName();
@@ -1297,6 +1297,8 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             var label = key.startsWith(OUTPUT_ROW)
                     ? Component.translatable("dashboard.sablelife.output_face_number", outputFaceIndex(key) + 1)
                     : key.equals(ADD_OUTPUT_ROW) ? tr("output_faces") : ModulePropertyHelp.label(m, key);
+            if (ModuleFields.INTERACTION_USE_ITEM.equals(key))
+                label = label.copy().append(" ").append(tr("interaction_use_item_note").copy().withStyle(net.minecraft.ChatFormatting.GRAY));
             int labelWidth = (int) ((inputX - detailX - 6) / textScale());
             if(key.equals("redstoneFrequency"))labelWidth=Math.max(1,font.width(label));
             if(m.type().equals("hit_counter")&&key.equals("hitSource")){var source=modules.stream().filter(x->x.id().equals(m.hitSourceId())).findFirst().orElse(null);label=label.copy().append("\n").append(m.hitSourceId()==null?tr("hit_all"):source==null?tr("hit_missing"):Component.literal(source.name().isEmpty()?tr("type_"+source.type()).getString():source.name()));}
