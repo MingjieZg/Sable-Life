@@ -121,6 +121,17 @@ Addon tools can query the settings and status of an eligible Creative Heart Core
 - **Datapacks** can define modules in JSON using supported actions. The initial format supports a sound action when the module starts. See the [datapack guide](docs/DATAPACK_MODULES.md) and the [Alarm example](examples/datapack-alarm/).
 - The original Marker Chime and Alarm example downloads remain available from the [0.1.404 GitHub release](https://github.com/MingjieZg/Sable-Life/releases/tag/v0.1.404). The module API and Datapack format retain compatibility with those examples.
 
+### New Java addon APIs
+
+The 0.1.470 test build adds four ways for Java addons to integrate with cores.
+
+- **Core Settings.** Register localized settings pages for Heart, Survival Heart and Redstone Cores. Addon modules can read the values saved on their core. [Core Settings guide](docs/MODULE_ADDON_API.md#core-settings-pages)
+- **Core status and targeting.** Read the status and faction of a loaded core, check target eligibility, read a Target Sensor's selection, or search by range, target type and line of sight. [Status and target queries](docs/MODULE_ADDON_API.md#core-status-and-target-queries)
+- **Internal wireless channels.** Read effective signal strength, hold an output from an addon module, or send a timed pulse to an enabled Sequence / internal channel. [Internal wireless channel guide](docs/MODULE_ADDON_API.md#internal-wireless-channels)
+- **Core lifecycle events.** Listen on the server for core activation, release, death and successful override. [Activation, release and override events](docs/MODULE_ADDON_API.md#other-core-lifecycle-notifications) · [Death events](docs/MODULE_ADDON_API.md#core-death-notification)
+
+Try these interfaces together with the [0.1.470 API Demo addon](docs/MODULE_ADDON_API.md#try-the-01470-api-demo).
+
 ## Server Module Configuration
 
 The server's `sablelife-server.toml` provides module switches under `[modules.heartCore]`, `[modules.survivalHeartCore]` and `[modules.redstoneCore]`. Supported Redstone Core modules are enabled by default. Setting a switch to `false` hides that type from the Add catalog and suspends existing modules without deleting their settings. Multiplayer clients follow the server's availability list.
