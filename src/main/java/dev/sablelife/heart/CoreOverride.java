@@ -1,5 +1,7 @@
 package dev.sablelife.heart;
 
+import dev.sablelife.api.core.CoreOverrideSucceededEvent;
+import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.module.CoreOverrideTargets;
 import dev.sablelife.ownership.LoadedCoreIndex;
 import net.minecraft.core.HolderLookup;
@@ -106,6 +108,8 @@ public final class CoreOverride {
         core.wireless().overrideSucceeded();
         entry.audio().observe(level, lease, now);
         CoreOverrideAudio.lock(level, core, hit);
+        CoreEvents.post(new CoreOverrideSucceededEvent(level, key.core(), core.addonSettingsCore(),
+                SableBodyProbe.toWorld(level, core.getBlockPos().getCenter()), playerId, expires), key.core());
         return true;
     }
 

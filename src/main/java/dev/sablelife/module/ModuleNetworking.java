@@ -1,6 +1,8 @@
 package dev.sablelife.module;
 
 import dev.sablelife.SableLife;
+import dev.sablelife.api.core.CoreSetting;
+import dev.sablelife.api.core.CoreSettingsPage;
 import dev.sablelife.heart.CoreRelations;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -69,8 +71,15 @@ public final class ModuleNetworking {
                 case "add_preset" -> ModulePreset.MAX_TEXT;
                 case "commands" -> CommandProgram.MAX_TEXT + 8;
                 case "msg_row" -> MessageProgram.MAX_TEXT;
-                case "edit" -> ModuleFields.arenaText(key) ? ModuleFields.ARENA_ANNOUNCEMENT_LENGTH : 80;
+                case "edit" -> switch (key) {
+                    case ModuleLightSource.TIMELINE -> LightTimeline.MAX_TEXT;
+                    default -> ModuleFields.arenaText(key) ? ModuleFields.ARENA_ANNOUNCEMENT_LENGTH : 80;
+                };
                 case "core" -> switch (key) {
+                    case "addonPage" -> CoreSettingsPage.MAX_ID_LENGTH;
+                    case "addonSetting" -> CoreSettingsPage.MAX_ID_LENGTH + 1 + CoreSetting.MAX_KEY_LENGTH;
+                    case "addonChoice" -> CoreSettingsPage.MAX_ID_LENGTH + 1 + CoreSetting.MAX_KEY_LENGTH
+                            + 1 + CoreSetting.MAX_CHOICE_ID_LENGTH;
                     case "relation:excludeMob", "relation:removeMob", "relation:prioritizeMob", "relation:removePriorityMob" ->
                             CoreRelations.MOB_RULE_TEXT_LIMIT;
                     default -> 80;
@@ -191,6 +200,8 @@ public final class ModuleNetworking {
         });
         registrar.playToClient(FreezeStatePacket.TYPE,FreezeStatePacket.CODEC,(p,ctx)->dev.sablelife.client.FreezeClient.receive(p));
         registrar.playToClient(TerrainDebrisPacket.TYPE,TerrainDebrisPacket.CODEC,(p,ctx)->dev.sablelife.client.TerrainDebrisClient.receive(p));
+        registrar.optional().playToClient(LightSourceState.TYPE, LightSourceState.CODEC,
+                (packet, context) -> dev.sablelife.client.LightSourceClient.receive(packet));
         registrar.playToClient(DistortionTrailPacket.TYPE,DistortionTrailPacket.CODEC,(p,ctx)->dev.sablelife.client.DistortionTrailClient.receive(p));
         registrar.optional().playToClient(WingtipTrailPacket.TYPE, WingtipTrailPacket.CODEC,
                 (packet, context) -> dev.sablelife.client.WingtipTrailClient.receive(packet));

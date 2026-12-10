@@ -1,0 +1,15 @@
+{
+  "api_demo.sablelife_api_demo.name": "API 演示",
+  "api_demo.sablelife_api_demo.radius": "搜索半径（格）",
+  "api_demo.sablelife_api_demo.radius.help": "从生命核心出发，在此距离内搜索视线可达的目标。",
+  "api_demo.sablelife_api_demo.targets": "目标类型",
+  "api_demo.sablelife_api_demo.targets.help": "选择 API 演示模块可探测的目标类型。",
+  "api_demo.sablelife_api_demo.mobs": "生物",
+  "api_demo.sablelife_api_demo.players": "玩家",
+  "api_demo.sablelife_api_demo.output_channel": "输出频道",
+  "api_demo.sablelife_api_demo.module.help": "按核心设置中的 API 演示页搜索视线可达的目标。为目标显示绿色粒子，向序列／内部频道发送脉冲，并在目标仍可见时维持信号。",
+  "api_demo.sablelife_api_demo.activated": "[API 演示] 生命核心已激活（%s，%s，%s）。",
+  "api_demo.sablelife_api_demo.released": "[API 演示] 生命核心已解除生命化（%s，%s，%s）。",
+  "api_demo.sablelife_api_demo.overridden": "[API 演示] 生命核心已被篡夺（%s，%s，%s）。",
+  "api_demo.sablelife_api_demo.died": "[API 演示] 生命核心已死亡（%s，%s，%s）。"
+}

@@ -37,9 +37,23 @@ public final class ModuleTargets {
     public static List<LivingEntity> query(ServerLevel level,UUID owner,AABB box,Predicate<LivingEntity> filter) {
         return query(level,owner,box,filter,true);
     }
+    /** Uses normal acquisition rules with the requested candidate sources only. */
+    public static List<LivingEntity> query(ServerLevel level, UUID owner, AABB box, Predicate<LivingEntity> filter,
+                                           boolean includeEntities, boolean includeLifeCores) {
+        return query(level, owner, box, filter, true, includeEntities, includeLifeCores);
+    }
     public static List<LivingEntity> damageQuery(ServerLevel level,UUID owner,AABB box,Predicate<LivingEntity> filter){return query(level,owner,box,filter,false);}
-    private static List<LivingEntity> query(ServerLevel level,UUID owner,AABB box,Predicate<LivingEntity> filter,boolean acquiring){
-        var result=new ArrayList<>(level.getEntitiesOfClass(LivingEntity.class,box,e->!(e instanceof dev.sablelife.combat.EntityHitbox)&&!ownerPlayer(level,owner,e)&&(!acquiring||CoreRelations.targetAllowed(level,owner,e))&&filter.test(e)));
+    private static List<LivingEntity> query(ServerLevel level, UUID owner, AABB box, Predicate<LivingEntity> filter,
+                                            boolean acquiring) {
+        return query(level, owner, box, filter, acquiring, true, true);
+    }
+    private static List<LivingEntity> query(ServerLevel level, UUID owner, AABB box, Predicate<LivingEntity> filter,
+                                            boolean acquiring, boolean includeEntities, boolean includeLifeCores) {
+        var result = includeEntities ? new ArrayList<>(level.getEntitiesOfClass(LivingEntity.class, box,
+                e -> !(e instanceof dev.sablelife.combat.EntityHitbox) && !ownerPlayer(level, owner, e)
+                        && (!acquiring || CoreRelations.targetAllowed(level, owner, e)) && filter.test(e)))
+                : new ArrayList<LivingEntity>();
+        if (!includeLifeCores) return result;
         for(var heart:dev.sablelife.ownership.LoadedCoreIndex.query(level,box)) {
             if(heart.creatureId().equals(owner) || heart.health().state()!=HeartState.ALIVE) continue;
             var target=new LifeTarget(level,heart,owner); if(box.intersects(target.getBoundingBox()) && (acquiring?CoreRelations.targetAllowed(level,owner,target):CoreRelations.damageAllowed(heart,owner)) && filter.test(target)) result.add(target);

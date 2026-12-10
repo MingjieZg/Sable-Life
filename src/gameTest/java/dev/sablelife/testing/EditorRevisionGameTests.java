@@ -8,6 +8,7 @@ import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.module.CommandProgram;
 import dev.sablelife.module.DashboardSelection;
 import dev.sablelife.module.HeartDashboardMenu;
+import dev.sablelife.module.ModuleFields;
 import dev.sablelife.module.ModuleNetworking;
 import dev.sablelife.module.ProjectileItemMenu;
 import dev.sablelife.module.SequenceMenu;
@@ -141,6 +142,48 @@ public final class EditorRevisionGameTests {
                 "Sequence save format or current edit behavior changed");
         test.assertTrue(menu.action(author, module.id(), "power", 6, "0")
                 && module.sequence().getFirst().power() == 6, "Trusted Java sequence editor no longer accepts current rows");
+        test.succeed();
+    }
+
+    @GameTest(template = "combat", batch = "editor_sequence_reset")
+    public static void confirmingSameResetChannelAdoptsCurrentModeThroughExistingPacket(GameTestHelper test) {
+        var core = core(test);
+        var before = core.modules().add("sequence");
+        var field = ModuleFields.SEQUENCE_RESET_CHANNEL;
+        before.edit(field, 2, "");
+        var old = core.modules().save();
+        var oldSettings = old.getList("Modules", 10).getCompound(0).getCompound("Settings");
+        oldSettings.remove("ResetFollowsChannel");
+        oldSettings.putDouble("resetSource", 1);
+        core.modules().load(old);
+        var module = core.modules().find(before.id());
+        var author = editor(test, core, false, GameType.CREATIVE);
+        var dashboard = new HeartDashboardMenu(1, author.getInventory(), core);
+        int revision = core.modules().revision();
+        test.assertTrue(!dashboard.action(author, revision, module.id(), "edit", "resetSource", 0, "")
+                        && !dashboard.action(author, revision, module.id(), "edit", field, 1.5, "")
+                        && !dashboard.action(author, revision, module.id(), "edit", field, 65536, "")
+                        && !dashboard.action(author, revision, module.id(), "edit", field, -1, "")
+                        && module.save().getCompound("Settings").getInt("resetSource") == 1,
+                "A removed field or invalid channel edit changed the old reset");
+        var confirm = roundTrip(test, new ModuleNetworking.Action(dashboard.containerId, revision, module.id(),
+                "edit", field, 2, ""));
+        test.assertTrue(dashboard.action(author, confirm.revision(), confirm.module(), confirm.operation(),
+                        confirm.key(), confirm.value(), confirm.text())
+                        && core.modules().revision() > revision
+                        && dashboard.snapshot().getInt("Revision") == core.modules().revision(),
+                "Reconfirming the same channel did not return the edited dashboard state");
+        var newSettings = VirtualModule.load(module.save()).save().getCompound("Settings");
+        test.assertTrue(newSettings.getInt(field) == 2 && newSettings.getBoolean("ResetFollowsChannel")
+                        && !newSettings.contains("resetSource"),
+                "The saved automatic binding reverted to the old direction");
+        for (int value : new int[]{65535, 0}) {
+            var action = roundTrip(test, new ModuleNetworking.Action(dashboard.containerId, core.modules().revision(),
+                    module.id(), "edit", field, value, ""));
+            test.assertTrue(dashboard.action(author, action.revision(), action.module(), action.operation(),
+                            action.key(), action.value(), action.text()) && module.value(field) == value,
+                    "A valid reset channel bound did not reach the normal dashboard editor");
+        }
         test.succeed();
     }
 

@@ -1,12 +1,17 @@
 package dev.sablelife.heart;
 
 import dev.sablelife.SableLife;
+import dev.sablelife.api.core.CoreSetting;
+import dev.sablelife.api.core.CoreSettingsPage;
+import dev.sablelife.api.core.CoreSettingsRegistry;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
@@ -14,6 +19,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.*;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.component.CustomData;
+import org.jetbrains.annotations.Nullable;
 
 /** Invisible snapshot slot, with all core mutations validated by the server. */
 public final class HeartSettingsMenu extends AbstractContainerMenu {
@@ -23,6 +29,9 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
     private final HeartBlockEntity heart;
     private final Player viewer;
     private final int initialPage;
+    private final List<CoreSettingsPage> addonPages;
+    private final ListTag addonPageIds = new ListTag();
+    private @Nullable CoreSettingsPage addonPage;
     private String relationStatus="";
     private java.util.UUID inspectedFaction;
     private BlueprintFaction blueprintSource;
@@ -37,6 +46,8 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         super(SableLife.SETTINGS_MENU.get(), id); this.heart = heart; viewer = inventory.player;
         if (heart != null && heart.isControlCore()) initialPage = 0;
         else initialPage = page == HIT_EFFECT_PAGE ? page : Math.clamp(page, 0, heart != null && heart.isSurvivalCore() ? 2 : 6);
+        addonPages = heart == null ? List.of() : CoreSettingsRegistry.pages(heart.addonSettingsCore());
+        for (var addon : addonPages) addonPageIds.add(StringTag.valueOf(addon.id().toString()));
         addSlot(new Slot(snapshot, 0, -10000, -10000) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
             @Override public boolean mayPickup(Player player) { return false; }
@@ -51,6 +62,20 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         tag.putInt("InitialPage", initialPage);
         tag.putString("ownerName", heart.relations().ownerName());
         tag.putString("RelationStatus", relationStatus);
+        tag.putBoolean("Editable", heart.canEdit(viewer));
+        if (!addonPageIds.isEmpty()) tag.put("AddonPages", addonPageIds);
+        if (addonPage != null) {
+            tag.putString("AddonPage", addonPage.id().toString());
+            var values = new CompoundTag();
+            for (var setting : addonPage.settings()) {
+                if (setting.kind() == CoreSetting.Kind.CHOICE) {
+                    values.putString(setting.key(), heart.addonChoiceValue(addonPage, setting));
+                } else {
+                    values.putDouble(setting.key(), heart.addonSettingValue(addonPage, setting));
+                }
+            }
+            tag.put("AddonValues", values);
+        }
         if (heart.isControlCore()) {
             tag.putBoolean("ControlCore", true);
             tag.putBoolean("LiveControls", heart.canEdit(viewer));
@@ -99,7 +124,7 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
             tag.putFloat("CurrentLife",heart.health().current());
         }
         tag.putBoolean("SurvivalCore",heart.isSurvivalCore());tag.putBoolean("ReleaseAllowed",viewer.isCreative()&&!heart.isControlCore());
-        tag.putBoolean("Editable", heart.canEdit(viewer)); tag.putBoolean("LiveControls", heart.canToggleBreaking(viewer));
+        tag.putBoolean("LiveControls", heart.canToggleBreaking(viewer));
         tag.putString("name", heart.creatureName()); tag.putFloat("health", heart.health().maximum());
         tag.putDouble("delay", heart.health().deathDelay() / 20.); tag.putInt("xp", heart.displayedExperience());tag.putBoolean("xpLevels",heart.deathExperienceLevels());tag.putInt("xpPoints",heart.deathExperience());
         tag.putBoolean("explosion", heart.allowExplosion()); tag.putInt("MiningMode",heart.miningMode()); tag.putBoolean("miningDrops", heart.miningDrops()); tag.putBoolean("bossbar", heart.showBossBar());
@@ -144,13 +169,33 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
     }
     public boolean action(Player player, String key, double value, String text) {
         if (heart == null || !stillValid(player)) return false;
+        if (key.equals("addonPage") || key.equals("addonSetting") || key.equals("addonChoice")) {
+            if (player != viewer) return false;
+            boolean accepted = switch (key) {
+                case "addonPage" -> value == 0 && selectAddonPage(text);
+                case "addonChoice" -> value == 0 && heart.canEdit(player) && editAddonChoice(text);
+                default -> heart.canEdit(player) && editAddonSetting(text, value);
+            };
+            if (accepted) {
+                refresh();
+                super.broadcastChanges();
+            }
+            return accepted;
+        }
         if(key.startsWith("relation:")){boolean result=relations(player,key.substring(9),value,text);refresh();sendAllDataToRemote();return result;}
-        if (heart.isControlCore() && !key.equals("ownerName")) return false;
-        if(key.equals("release"))return CoreRelease.release(heart,player);
         if(key.equals("viewPage")){
-            if(value!=HIT_EFFECT_PAGE&&(!Double.isFinite(value)||value<0||value>(heart.isSurvivalCore()?2:6)||value!=Math.rint(value)))return false;
+            if (heart.isControlCore() ? value != 0
+                    : value != HIT_EFFECT_PAGE && (!Double.isFinite(value) || value < 0
+                            || value > (heart.isSurvivalCore() ? 2 : 6) || value != Math.rint(value))) return false;
+            if (addonPage != null) {
+                addonPage = null;
+                refresh();
+                super.broadcastChanges();
+            }
             dev.sablelife.module.CoreEditorPosition.remember(heart,player.getUUID(),dev.sablelife.module.CoreEditorPosition.Section.SETTINGS,(int)value);return true;
         }
+        if (heart.isControlCore() && !key.equals("ownerName")) return false;
+        if(key.equals("release"))return CoreRelease.release(heart,player);
         if(key.equals("deathPreview")||key.equals("vanishPreview")){
             if(!heart.canToggleBreaking(player)||heart.isSurvivalCore()&&key.equals("vanishPreview"))return false;
             dev.sablelife.module.CoreEditorPosition.remember(heart,player.getUUID(),dev.sablelife.module.CoreEditorPosition.Section.SETTINGS,key.equals("vanishPreview")?3:2);
@@ -162,6 +207,39 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
             return dev.sablelife.sound.SoundTimelineMenu.open(player,heart,null,removal?"death"+target.substring(6):target,removal?"vanish":"death");
         }
         boolean result = heart.editCore(player, key, value, text); refresh(); sendAllDataToRemote(); return result;
+    }
+
+    private boolean selectAddonPage(String id) {
+        if (id.isEmpty()) {
+            addonPage = null;
+            return true;
+        }
+        for (var page : addonPages) {
+            if (page.id().toString().equals(id) && page.cores().contains(heart.addonSettingsCore())) {
+                addonPage = page;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean editAddonSetting(String address, double value) {
+        var setting = findAddonSetting(address, address.length());
+        return setting != null && heart.setAddonSettingValue(addonPage, setting, value);
+    }
+
+    private boolean editAddonChoice(String address) {
+        int endOfSetting = address.lastIndexOf('|');
+        var setting = findAddonSetting(address, endOfSetting);
+        return setting != null && heart.setAddonChoiceValue(addonPage, setting, address.substring(endOfSetting + 1));
+    }
+
+    private @Nullable CoreSetting findAddonSetting(String address, int endOfSetting) {
+        int separator = address.indexOf('|');
+        if (addonPage == null || separator < 0 || separator >= endOfSetting
+                || !addonPage.id().toString().equals(address.substring(0, separator))
+                || !addonPage.cores().contains(heart.addonSettingsCore())) return null;
+        return addonPage.setting(address.substring(separator + 1, endOfSetting));
     }
     private void refreshBlueprintRevision() {
         var source = heart.relations().blueprintFaction();

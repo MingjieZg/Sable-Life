@@ -7,6 +7,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import java.util.*;
 import java.util.function.BiConsumer;
+import java.util.function.IntConsumer;
 
 /** Shared in-game color picker. Edits are local until a single atomic Confirm or Presets action. */
 public final class ColorPickerScreen extends Screen {
@@ -14,12 +15,19 @@ public final class ColorPickerScreen extends Screen {
     private final ColorPickerModel model;
     private final int original;
     private final BiConsumer<Boolean,Integer> apply;
+    private final boolean allowPresets;
     private final List<EditBox> numbers=new ArrayList<>();
     private boolean precise,syncing;
     private int x,y,w,h,size,sx,sy,hx,rx,drag;
     private Button confirm,presets;
     public ColorPickerScreen(Screen parent,Component field,int initial,int original,BiConsumer<Boolean,Integer> apply){
-        super(Component.translatable("color_picker.sablelife.title",field));this.parent=parent;model=new ColorPickerModel(initial);this.original=original;this.apply=apply;
+        this(parent,field,initial,original,true,apply);
+    }
+    public ColorPickerScreen(Screen parent,Component field,int initial,IntConsumer apply){
+        this(parent,field,initial,initial,false,(custom,color)->apply.accept(color));
+    }
+    private ColorPickerScreen(Screen parent,Component field,int initial,int original,boolean allowPresets,BiConsumer<Boolean,Integer> apply){
+        super(Component.translatable("color_picker.sablelife.title",field));this.parent=parent;model=new ColorPickerModel(initial);this.original=original;this.allowPresets=allowPresets;this.apply=apply;
     }
     private Component tr(String key){return Component.translatable("color_picker.sablelife."+key);}
     private boolean validParent(){return !(parent instanceof AbstractContainerScreen<?> c)||minecraft.player!=null&&minecraft.player.containerMenu==c.getMenu();}
@@ -27,9 +35,10 @@ public final class ColorPickerScreen extends Screen {
         w=Math.min(350,width-16);h=Math.min(270,height-16);x=(width-w)/2;y=(height-h)/2;size=Math.max(48,Math.min(170,Math.min(w-145,h-90)));sx=x+12;sy=y+34;hx=sx+size+8;rx=hx+24;drag=0;numbers.clear();
         var detail=addRenderableWidget(LifeUiStyle.button(tr(precise?"hide_values":"precise"),rx,y+101,w-(rx-x)-12,18,()->{precise=!precise;rebuildWidgets();}));detail.setTooltip(Tooltip.create(tr("help")));
         for(int i=0;i<3;i++){var box=new EditBox(font,rx+16,y+125+i*21,w-(rx-x)-28,16,Component.literal("RGB"));box.setMaxLength(3);box.setFilter(s->s.matches("[0-9]{0,3}"));box.visible=precise;box.setResponder(s->numbersChanged());numbers.add(addRenderableWidget(box));}
-        int bw=(w-32)/3;confirm=addRenderableWidget(LifeUiStyle.button(tr("confirm"),x+12,y+h-28,bw,18,()->finish(true)));
-        presets=addRenderableWidget(LifeUiStyle.button(tr("presets"),x+16+bw,y+h-28,bw,18,()->finish(false)));
-        addRenderableWidget(LifeUiStyle.button(tr("cancel"),x+20+2*bw,y+h-28,bw,18,this::onClose));syncNumbers();
+        int bw=allowPresets?(w-32)/3:(w-28)/2;
+        confirm=addRenderableWidget(LifeUiStyle.button(tr("confirm"),x+12,y+h-28,bw,18,()->finish(true)));
+        if(allowPresets)presets=addRenderableWidget(LifeUiStyle.button(tr("presets"),x+16+bw,y+h-28,bw,18,()->finish(false)));
+        addRenderableWidget(LifeUiStyle.button(tr("cancel"),x+16+bw+(allowPresets?4+bw:0),y+h-28,bw,18,this::onClose));syncNumbers();
     }
     private void syncNumbers(){syncing=true;int color=model.rgb();for(int i=0;i<numbers.size();i++){numbers.get(i).setValue(Integer.toString((color>>(16-8*i))&255));numbers.get(i).setTextColor(0xE0E0E0);}syncing=false;if(confirm!=null)confirm.active=true;if(presets!=null)presets.active=true;}
     private boolean validNumbers(){if(!precise)return true;if(numbers.size()!=3)return false;for(var box:numbers)try{int n=Integer.parseInt(box.getValue());if(n<0||n>255)return false;}catch(NumberFormatException e){return false;}return true;}

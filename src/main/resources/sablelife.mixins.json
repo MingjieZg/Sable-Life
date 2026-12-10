@@ -43,6 +43,9 @@
     "FreezeMovementMixin"
   ],
   "client": [
+    "ButtonFontAccess",
+    "BitmapGlyphInkMixin",
+    "UnihexGlyphInkMixin",
     "CommandWandEntityRendererMixin",
     "CommandWandOutlineMixin",
     "RespawnLabelRendererMixin",

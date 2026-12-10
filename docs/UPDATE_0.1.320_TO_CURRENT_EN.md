@@ -2,6 +2,36 @@
 
 ## 0.1.470 branch test build
 
+### Core Settings addon API
+
+- Java addons can register pages with toggles, integers and decimal fields for Heart, Survival Heart or Redstone Cores. Pages sort by ID after the built-in pages, starting at page 8 for a Heart Core. Each core saves values by page and field ID and keeps them when an addon is removed. Entry 158. [Addon API guide](MODULE_ADDON_API.md#core-settings-pages)
+- Addon modules can read their core's registered settings. Addons can listen for server-side core deaths, read internal channels, contribute held module outputs, and pulse a loaded core in the same dimension. Entry 159. [Addon integration guide](MODULE_ADDON_API.md#internal-wireless-channels)
+- Addon pages support localized descriptions and option pickers with stable saved IDs. Addons can read loaded core status, effective factions and existing Target Sensor selections, and check whether a known target passes shared targeting rules. Entry 160. [Core query API](MODULE_ADDON_API.md#core-status-and-target-queries)
+- Addons can search for targets by radius, type and line of sight using existing core rules. Equal searches within a tick share a result. Server events report completed core activation, release and override success. Entry 161. [Target search](MODULE_ADDON_API.md#search-for-targets) · [Core events](MODULE_ADDON_API.md#other-core-lifecycle-notifications)
+- The optional API Demo addon adds a Heart Core settings page and one signal module to try target search, internal pulses, held signals and nearby lifecycle messages. Entry 162. [Try the demo](MODULE_ADDON_API.md#try-the-01470-api-demo)
+
+### Interface
+
+- The dashboard's module search field matches the width and edges of Core settings. The Module Manager button's left edge aligns with Wireless Channel.
+
+- Removed the lighter strip behind the red and blue frequency slots and made the space above and below that row equal. In the Manual, Language, UI density and Back now share column widths and edges with Guides, Attacks and Functions respectively.
+- The Add Module screen has a UI density control aligned with Functions, and Back aligns with Presets.
+- Target Sensor groups Radius, Inner detection radius and Front end radius. The first three dashboard buttons are the same width on Heart and Survival Heart Cores, and Release aligns on the left with module help. On Redstone Cores, Language and UI density sit next to Close.
+
+### Signals
+
+- Programmable Pulse Sequence reset settings now use a channel number. Set 0 to disable reset. New bindings use the selected channel's mode. Existing bindings retain their input until the channel number is confirmed again. Manual revision 304.
+
+### Light Source
+
+- The Light Source function module casts colored light from a marked face as the structure moves. Each light has independent brightness and radius. Choose Steady, Flashing, or Color gradient and control activation with wireless channels or Move set. The flash period ranges from 0.10 to 60 seconds and defaults to 1 second.
+- A gradient supports up to 12 colors with separate hold and transition times. Loop gradient returns to the first color. Turn it off to hold the last color until the trigger ends. Mob spawning uses world lighting. Manual revision 303.
+- The gradient color list centers the slim reorder arrows and the grip to the left of each color.
+- New Light Source modules default to brightness 15. The gradient editor button reads **+Add Color**.
+- With Iris 1.8.14-beta.1, Light Source works with shader packs enabled or disabled. The client adds color to visible surfaces after the shader pack composites the scene. Manual revision 304.
+- Gradient colors, order, and timings save automatically. Back saves the last valid change before returning.
+- Panel buttons center visible glyphs horizontally and vertically, including the Heart Core experience unit, the Blueprint Faction confirmation, and manual illustrations. Protected-block icons and the tank dump confirmation icon are centered in their controls.
+
 ### Command help
 
 - `/sablelife help` uses separate colors for commands and parameters in chat, with descriptions in white.

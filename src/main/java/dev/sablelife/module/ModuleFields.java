@@ -8,6 +8,7 @@ public final class ModuleFields {
     public static final String MELEE_SHIELD_BREAK_SOUND = "meleeShieldBreakSound";
     public static final String MELEE_VANILLA_KNOCKBACK = "meleeVanillaKnockback";
     public static final String REDSTONE_RAMP_RELEASE_TIME = "redstoneRampReleaseTime";
+    public static final String SEQUENCE_RESET_CHANNEL = "resetChannel";
     public static final String ARENA_SHAPE = "arenaShape";
     public static final String LASER_BLOCKABLE = "laserBlockable";
     public static final String WINGTIP_TRAIL_LIFE = "wingtipTrailLife";
@@ -161,7 +162,7 @@ public final class ModuleFields {
             case "combat_event" -> List.of("signalRules");
             case "health_phase" -> List.of("healthPhaseRules");
             case "wireless_redstone" -> List.of("redstoneStrengthMode", "redstonePower", "redstoneRampStart", "redstoneRampEnd", "redstoneRampTime", REDSTONE_RAMP_RELEASE_TIME, "redstoneMode", "redstonePulse", "redstoneBufferTime", "redstoneInvert", "redstoneFaces", "redstoneChannel", "redstoneFrequency");
-        case "sequence" -> List.of("sequenceSteps", "sequenceRepeat", "stopOnLow", "resetChannel", "resetSource");
+        case "sequence" -> List.of("sequenceSteps", "sequenceRepeat", "stopOnLow", SEQUENCE_RESET_CHANNEL);
             case "arena" -> List.of(ARENA_SHAPE, "arenaRadius", "warningRange", "countdown", "arenaDeath", "arenaPlayerDeathCountdown", "arenaForceReturn", "arenaReturn", "arenaBuffEnabled", "arenaBuffGroups", "arenaRespawnEnabled", "arenaRespawnDelay", "arenaRespawnRecord", "arenaRespawnClear", "arenaRespawnBattleTimer", "arenaRespawnBattleLimit", "arenaDefeatAnnouncement", "arenaRespawnAnnouncement",
                     ArenaBattleTitle.ENABLED_KEY, ArenaBattleTitle.DISPLAY_KEY, "arenaRespawnBattleTitleStart", "arenaRespawnBattleTitle10m",
                     "arenaRespawnBattleTitle5m", "arenaRespawnBattleTitle1m", "arenaRespawnBattleTitle10s");
@@ -197,7 +198,7 @@ public final class ModuleFields {
             case "health_bar" -> List.of("healthBarStyle","healthBarWidth","healthBarHeight","startDistance","healthBarName","healthBarNameSize","healthBarNameGap","healthBarViewDistance","healthBarVisibility","healthBarHideDelay");
         case "item_display" -> List.of("displayItem","displaySize","displayX","displayY","displayZ","displayRotX","displayRotY","displayRotZ","displayAlways");
             case "particles" -> List.of("particlePattern", "particles", "particleExpandLength", "particleExpandWidth", "particleExpandHeight", "startDistance", "direction", "particleRadius", "particleRingHeight", "particleLength", "particleDistribution", "particleFill", "particleLineMode", "particlePropagation", "particleSpeed", "interval", "density", "trail", "motionOnly", "drift");
-            case "sensor" -> List.of("target", "priorityOnly", "shape", "radius", "lineOfSight", "direction", "innerRadius", "frontWidth",
+            case "sensor" -> List.of("radius", "innerRadius", "frontWidth", "target", "priorityOnly", "shape", "lineOfSight", "direction",
                     SENSOR_OUTPUT_MODE, SENSOR_DISTANCE_MIN, SENSOR_DISTANCE_MAX, "sensorChannel", "sensorPower", "sensorInvert", "redstoneFrequency");
             case "sound" -> List.of("approach", "hurt", "radius", "volume", "pitch", "cooldown", "ambient", "ambientMin", "ambientMax");
             case "trigger_sound" -> List.of("triggerSound", "soundMode", "volume", "pitch", "cooldown", "interval", "contactMode", "contactSound", "contactDirection", "contactDistance", "contactCooldown");
@@ -295,6 +296,12 @@ public final class ModuleFields {
     private static List<Field> definitions(String type) { return switch (type) {
         case "propulsion" -> PhysicsModuleFields.propulsion();
         case "motion_damping" -> PhysicsModuleFields.damping();
+        case VirtualModule.LIGHT_SOURCE -> List.of(c("lightMode", "light_steady", "light_blink", "light_gradient"),
+                n("lightBrightness", 0, 15, 12), n("lightRadius", 1, LightSourceState.MAX_RADIUS, 8),
+                new Field("lightColor", 0, 7, 7, 1, List.of("strike_red", "strike_orange", "strike_blue",
+                        "strike_purple", "strike_green", "strike_white", "strike_yellow", "light_warm_white")),
+                t("lightBlinkPeriod", 2, LightSourceState.MAX_BLINK_TICKS, 20),
+                new Field("lightLoop", 0, 1, 1, 1, List.of("off", "on")));
         case "distortion_trail" -> List.of(c("trailStyle", "trail_refraction", "trail_wingtip"),
                 n("trailLength",.1,64,3),n("trailWidth",.1,64,1),n("trailHeight",.1,64,1),n("trailLineWidth",.01,1,.08),
                 new Field(WINGTIP_TRAIL_COLOR, 0, 6, 5, 1,
@@ -357,7 +364,8 @@ public final class ModuleFields {
                 c("moveChargeParticles","particles"),c("moveChargeSound","library"),n("moveChargeSoundVolume",0,4,1),n("moveChargeSoundRadius",1,256,32),
                 c("moveDepartureParticles","particles"),c("moveDepartureSound","library"),n("moveDepartureSoundVolume",0,4,1),n("moveDepartureSoundRadius",1,256,32),
                 c("moveArrivalParticles","particles"),c("moveArrivalSound","library"),n("moveArrivalSoundVolume",0,4,1),n("moveArrivalSoundRadius",1,256,32));
-        case "sequence" -> List.of(c("sequenceSteps", "sequence_editor"), c("sequenceRepeat", "sequence_once", "sequence_repeat"), c("stopOnLow", "off", "on"), n("resetChannel", 0, 65535, 0), c("resetSource", "sequence_external", "sequence_internal"));
+        case "sequence" -> List.of(c("sequenceSteps", "sequence_editor"), c("sequenceRepeat", "sequence_once", "sequence_repeat"),
+                c("stopOnLow", "off", "on"), n(SEQUENCE_RESET_CHANNEL, 0, dev.sablelife.heart.HeartWireless.CHANNELS, 0));
         case "arena" -> arenaWithTitles(List.of(c(ARENA_SHAPE, "arena_circle", "arena_square"), n("arenaRadius", 4, 256, 48), n("warningRange", 4, 256, 64), t("countdown", 20, 1200, 100), new Field("arenaDeath", 0, 1, 1, 1, List.of("off", "on")), t("arenaPlayerDeathCountdown", 20, 1200, 100), c("arenaForceReturn", "off", "on"), c("arenaReturn", "off", "on"),c("arenaBuffEnabled","off","on"),c("arenaBuffGroups","arena_buff_editor"),c("arenaRespawnEnabled","off","on"),t("arenaRespawnDelay",100,72000,1200),c("arenaRespawnRecord","arena_respawn_record"),c("arenaRespawnClear","arena_respawn_clear"),c("arenaRespawnBattleTimer","off","on"),t("arenaRespawnBattleLimit",ARENA_BATTLE_MIN_TICKS,ARENA_BATTLE_MAX_TICKS,6000),n("arenaRespawnAnnouncement",0,ARENA_ANNOUNCEMENT_LENGTH,0),n("arenaDefeatAnnouncement",0,ARENA_ANNOUNCEMENT_LENGTH,0)));
         case "quake" -> List.of(c("quakeMode", "quake_line", "quake_ring", "quake_area"), c(QUAKE_REVERSE, "off", "on"), c("quakeOrigin", "marked", "quake_target_feet"),
                 target(0), n("quakeDetectRange", 1, 128, 32), n("quakeRange", 1, 64, 16), n("quakeWidth", .5, 16, 3), n("quakeSpeed", .1, 4, .6),

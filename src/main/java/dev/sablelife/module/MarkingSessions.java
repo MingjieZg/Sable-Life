@@ -249,7 +249,7 @@ public final class MarkingSessions {
             if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(pos)) return;
         }
         // Reach/occlusion was checked above. A ray to the block center is not the clicked face.
-        select(player, pos, session.channelFace != null || List.of("wireless_redstone", "particles", "melee", "distortion_trail", "blueprint_spawn", "block_interaction").contains(module.type()) ? event.getFace() : hit.getDirection());
+        select(player, pos, session.channelFace != null || List.of("wireless_redstone", "particles", "melee", "distortion_trail", "blueprint_spawn", "block_interaction", VirtualModule.LIGHT_SOURCE).contains(module.type()) ? event.getFace() : hit.getDirection());
     }
     /** Call only after a server-authoritative reach/shape ray; package API also supports integration tests. */
     public static boolean select(Player player, BlockPos pos, Direction face) {

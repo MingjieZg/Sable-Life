@@ -6,7 +6,12 @@ import net.minecraft.nbt.*;
 /** Authoring links use stable IDs. They never change execution order or signal state. */
 public final class ModuleConnections {
  public record Link(UUID from,UUID to,String kind,String detail,int move){}
- public record Endpoint(UUID module,int channel,boolean external,boolean output,String detail){}
+ public record Endpoint(UUID module,int channel,boolean external,boolean output,String detail,boolean followsMode){
+  public Endpoint(UUID module,int channel,boolean external,boolean output,String detail){
+   this(module,channel,external,output,detail,detail.equals("condition"));
+  }
+  public boolean external(boolean receiving){return followsMode?receiving:external;}
+ }
  public static List<Link> links(List<VirtualModule> modules){
   var result=new ArrayList<Link>();
   for(var m:modules){
@@ -23,7 +28,12 @@ public final class ModuleConnections {
    if(!key.isEmpty())endpoint(result,m,(int)m.value(key),false,true,key);
    if(m.type().equals("health_phase"))for(var r:m.healthPhaseRules().rows())endpoint(result,m,(int)r.value("phaseChannel"),false,true,"phase");
    if(m.type().equals("navigation"))for(String d:TargetNavigation.DIRECTIONS)endpoint(result,m,(int)m.value("navigation"+d+"Channel"),false,true,"navigation"+d+"Channel");
-   if(m.type().equals("sequence")){for(var step:m.sequence())if(!step.waiting())endpoint(result,m,step.channel(),false,true,"sequence");endpoint(result,m,(int)m.value("resetChannel"),m.value("resetSource")==0,false,"reset");}
+   if(m.type().equals("sequence")){
+    for(var step:m.sequence())if(!step.waiting())endpoint(result,m,step.channel(),false,true,"sequence");
+    int reset=(int)m.value(ModuleFields.SEQUENCE_RESET_CHANNEL);
+    boolean followsMode=m.sequenceResetFollowsMode();
+    if(reset>0&&reset<=65535)result.add(new Endpoint(m.id(),reset-1,!followsMode&&m.legacySequenceResetUsesInput(),false,"reset",followsMode));
+   }
    if(m.type().equals("signal_turn"))for(String d:ModuleSignalTurn.DIRECTIONS)endpoint(result,m,(int)m.value(d+"Channel"),m.value(d+"Source")==1,false,d+"Channel");
    if(m.type().equals("signal_logic"))for(var r:m.signalRules().rows()){
     endpoint(result,m,(int)r.value("signalInput"),false,false,"condition");

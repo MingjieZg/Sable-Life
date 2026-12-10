@@ -1,0 +1,15 @@
+{
+  "api_demo.sablelife_api_demo.name": "API Demo",
+  "api_demo.sablelife_api_demo.radius": "Search radius (blocks)",
+  "api_demo.sablelife_api_demo.radius.help": "Search for visible targets within this distance from the Heart Core.",
+  "api_demo.sablelife_api_demo.targets": "Target type",
+  "api_demo.sablelife_api_demo.targets.help": "Choose which targets the API Demo module can detect.",
+  "api_demo.sablelife_api_demo.mobs": "Mobs",
+  "api_demo.sablelife_api_demo.players": "Players",
+  "api_demo.sablelife_api_demo.output_channel": "Output channel",
+  "api_demo.sablelife_api_demo.module.help": "Uses the API Demo page in Core settings to find visible targets. Marks the target with green particles, pulses a Sequence / internal channel, then holds it while a target stays visible.",
+  "api_demo.sablelife_api_demo.activated": "[API Demo] Heart Core activated at %s, %s, %s.",
+  "api_demo.sablelife_api_demo.released": "[API Demo] Heart Core released at %s, %s, %s.",
+  "api_demo.sablelife_api_demo.overridden": "[API Demo] Heart Core overridden at %s, %s, %s.",
+  "api_demo.sablelife_api_demo.died": "[API Demo] Heart Core died at %s, %s, %s."
+}

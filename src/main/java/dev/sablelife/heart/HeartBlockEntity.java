@@ -2,6 +2,13 @@ package dev.sablelife.heart;
 
 import com.mojang.logging.LogUtils;
 import dev.sablelife.SableLife;
+import dev.sablelife.api.core.CoreActivatedEvent;
+import dev.sablelife.api.core.CoreDeathEvent;
+import dev.sablelife.api.core.CoreReleasedEvent;
+import dev.sablelife.api.core.CoreSetting;
+import dev.sablelife.api.core.CoreSettingsPage;
+import dev.sablelife.api.core.CoreSettingsRegistry;
+import dev.sablelife.api.module.ModuleDefinition.Core;
 import dev.sablelife.module.ArmorWeakPoint;
 import dev.sablelife.module.InteractionStock;
 import dev.sablelife.module.VirtualModule;
@@ -9,6 +16,7 @@ import dev.sablelife.combat.RecentIncomingDamage;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.ownership.BodyOwnership;
 import dev.sablelife.ownership.LifeLifecycle;
+import dev.sablelife.ownership.LoadedCoreIndex;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerBossEvent;
@@ -39,12 +47,14 @@ import org.jetbrains.annotations.Nullable;
 public final class HeartBlockEntity extends com.simibubi.create.content.decoration.copycat.CopycatBlockEntity {
     public static final float DEFAULT_MAX_HEALTH = 100;
     public static final int DEFAULT_DEATH_DELAY = 60;
+    private static final String ADDON_SETTINGS_TAG = "AddonCoreSettings";
     private HeartHealth health = new HeartHealth(DEFAULT_MAX_HEALTH, DEFAULT_DEATH_DELAY);
     private UUID creatureId = UUID.randomUUID();
     public static final String REMOTE_ID_TAG = "CoreRemoteId";
     private UUID remoteId;
     private final CoreRelations relations=new CoreRelations();
     public CoreRelations relations(){return relations;}
+    private @Nullable Tag addonSettings;
     private CoreOverrideSettings overrideSettings = CoreOverrideSettings.DEFAULTS;
     public CoreOverrideSettings overrideSettings() { return overrideSettings; }
     void overrideChannelDeleted(int index) { overrideSettings = overrideSettings.channelDeleted(index); }
@@ -58,6 +68,117 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     private void loadOverrideSettings(CompoundTag tag) {
         overrideSettings = supportsOverride() ? CoreOverrideSettings.load(tag.getCompound(CoreOverrideSettings.TAG))
                 : CoreOverrideSettings.DEFAULTS;
+    }
+
+    Core addonSettingsCore() {
+        if (isControlCore()) return Core.REDSTONE;
+        return isSurvivalCore() ? Core.SURVIVAL : Core.HEART;
+    }
+
+    /** Accessed by the public CoreSettingsRegistry. */
+    public double addonSettingValue(ResourceLocation id, String key) {
+        var page = CoreSettingsRegistry.find(id);
+        var setting = availableAddonSetting(page, key);
+        if (setting == null || setting.kind() == CoreSetting.Kind.CHOICE) {
+            throw new IllegalArgumentException("Unavailable numeric core setting " + id + "/" + key);
+        }
+        return addonSettingValue(page, setting);
+    }
+
+    /** Accessed by the public CoreSettingsRegistry. */
+    public String addonChoiceValue(ResourceLocation id, String key) {
+        var page = CoreSettingsRegistry.find(id);
+        var setting = availableAddonSetting(page, key);
+        if (setting == null || setting.kind() != CoreSetting.Kind.CHOICE) {
+            throw new IllegalArgumentException("Unavailable choice core setting " + id + "/" + key);
+        }
+        return addonChoiceValue(page, setting);
+    }
+
+    private @Nullable CoreSetting availableAddonSetting(@Nullable CoreSettingsPage page, String key) {
+        return page != null && page.cores().contains(addonSettingsCore()) ? page.setting(key) : null;
+    }
+
+    double addonSettingValue(CoreSettingsPage page, CoreSetting setting) {
+        var values = savedAddonPage(page);
+        if (values != null && values.contains(setting.key(), Tag.TAG_ANY_NUMERIC)) {
+            double value = values.getDouble(setting.key());
+            if (setting.accepts(value)) return value;
+        }
+        return setting.initial();
+    }
+
+    String addonChoiceValue(CoreSettingsPage page, CoreSetting setting) {
+        var values = savedAddonPage(page);
+        if (values != null && values.contains(setting.key(), Tag.TAG_STRING)) {
+            String value = values.getString(setting.key());
+            if (setting.accepts(value)) return value;
+        }
+        return setting.initialChoice();
+    }
+
+    private @Nullable CompoundTag savedAddonPage(CoreSettingsPage page) {
+        return addonSettings instanceof CompoundTag saved
+                && saved.get(page.id().toString()) instanceof CompoundTag values ? values : null;
+    }
+
+    boolean setAddonSettingValue(CoreSettingsPage page, CoreSetting setting, double value) {
+        if (!setting.accepts(value)) return false;
+        var values = savedAddonPage(page);
+        if (values == null) values = new CompoundTag();
+        String key = setting.key();
+        if (values.contains(key, Tag.TAG_ANY_NUMERIC) && values.getDouble(key) == value) return true;
+        values.putDouble(key, value);
+        saveAddonPage(page, values);
+        return true;
+    }
+
+    boolean setAddonChoiceValue(CoreSettingsPage page, CoreSetting setting, String value) {
+        if (!setting.accepts(value)) return false;
+        var values = savedAddonPage(page);
+        if (values == null) values = new CompoundTag();
+        String key = setting.key();
+        if (values.contains(key, Tag.TAG_STRING) && values.getString(key).equals(value)) return true;
+        values.putString(key, value);
+        saveAddonPage(page, values);
+        return true;
+    }
+
+    private void saveAddonPage(CoreSettingsPage page, CompoundTag values) {
+        var data = addonSettings instanceof CompoundTag saved ? saved : new CompoundTag();
+        data.put(page.id().toString(), values);
+        addonSettings = data;
+        setChanged();
+    }
+
+    private void loadAddonSettings(CompoundTag tag) {
+        Tag stored = tag.get(ADDON_SETTINGS_TAG);
+        addonSettings = stored == null ? null : stored.copy();
+        if (stored == null) return;
+        if (!(stored instanceof CompoundTag pages)) {
+            LogUtils.getLogger().warn("Invalid addon core settings at {}; preserving data and using defaults", worldPosition);
+            return;
+        }
+        for (String id : pages.getAllKeys()) {
+            var pageId = ResourceLocation.tryParse(id);
+            var page = pageId == null ? null : CoreSettingsRegistry.find(pageId);
+            if (page == null || !page.cores().contains(addonSettingsCore())) continue;
+            if (!(pages.get(id) instanceof CompoundTag values)) {
+                LogUtils.getLogger().warn("Invalid core settings for page {} at {}; preserving data and using defaults", id, worldPosition);
+                continue;
+            }
+            for (var setting : page.settings()) {
+                String key = setting.key();
+                if (!values.contains(key)) continue;
+                boolean valid = setting.kind() == CoreSetting.Kind.CHOICE
+                        ? values.contains(key, Tag.TAG_STRING) && setting.accepts(values.getString(key))
+                        : values.contains(key, Tag.TAG_ANY_NUMERIC) && setting.accepts(values.getDouble(key));
+                if (!valid) {
+                    LogUtils.getLogger().warn("Invalid core setting {} on page {} at {}; preserving data and using the default",
+                            key, id, worldPosition);
+                }
+            }
+        }
     }
 
     private @Nullable RecentIncomingDamage receivedDamage;
@@ -890,7 +1011,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
             player.displayClientMessage(Component.translatable("survival_tokens.sablelife.activation_funds"),true);
             return;
         }
-        activateAssembled(body.rootId());
+        activateAssembled(body.rootId(), player.getUUID());
         player.displayClientMessage(Component.translatable("message.sablelife.activated"), false);
         if(isSurvivalCore()&&health.current()<health.maximum())
             player.displayClientMessage(Component.translatable("survival_tokens.sablelife.activation_partial"),true);
@@ -898,19 +1019,20 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     public boolean activateForRespawn() {
         if (!canActivateForRespawn() || awaitingBlueprintFactionDecision()) return false;
         var body=SableBodyProbe.inspect(level,worldPosition);if(!body.assembled()||body.otherHearts()>0)return false;
-        activateAssembled(body.rootId());return true;
+        activateAssembled(body.rootId(), null);return true;
     }
     private boolean canActivateForRespawn() {
         return !isControlCore() && !isSurvivalCore() && level instanceof ServerLevel
                 && !isRemoved() && health.state() == HeartState.DORMANT;
     }
-    private void activateAssembled(UUID root) {
+    private void activateAssembled(UUID root, @Nullable UUID playerId) {
         blueprintActivationDeadline = Long.MIN_VALUE;
         blueprintActivationEarliest = Long.MIN_VALUE;
         waitForBlueprintFaction = false;
         blueprintConnections.clear();
         boundBody = root;
-        health.activate();adaptiveDefense.reset();
+        boolean activated = health.activate();
+        adaptiveDefense.reset();
         dev.sablelife.ownership.LoadedCoreIndex.geometryChanged((ServerLevel)level);
         wireless.start();
         BodyOwnership.get((ServerLevel) level).capture(this);
@@ -921,6 +1043,11 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         ownershipCaptured = true;
         level.setBlock(worldPosition, getBlockState().setValue(HeartBlock.ACTIVE, true), 3);
         changed();
+        if (activated) {
+            var server = (ServerLevel) level;
+            CoreEvents.post(new CoreActivatedEvent(server, creatureId, addonSettingsCore(),
+                    SableBodyProbe.toWorld(server, worldPosition.getCenter()), playerId), creatureId);
+        }
     }
 
     /** Hit-aware entry point for combat; administrative damage(float) intentionally has no body location. */
@@ -974,21 +1101,21 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         float reduced=isSurvivalCore()?amount:adaptiveDefense.apply(amount,level.getGameTime());
         // Preserve positive health loss when adaptive mitigation would round a valid hit to zero at high HP.
         if(adaptiveDefense.enabled())reduced=Math.min(amount,Math.max(reduced,Math.ulp(health.current())));
-        float before=health.current();boolean applied=applyDamage(reduced,attacker,source,creatureAttacker);
-        if(applied&&(!isSurvivalCore()||health.state()==HeartState.ALIVE)){
-            double loss = Math.max(0, (double) before - health.current());
-            modules.damageAccumulation.record(this, hit, loss);
-            if (hit != null) modules.partBreak.record(this, hit, loss);
-        }
-        return applied;
+        return applyDamage(reduced, attacker, source, creatureAttacker, hit, true);
     }
+
     /** Physical destruction of the core must end life regardless of combat defenses. */
-    public boolean forceDeath(){return applyDamage(health.maximum(),null,null,null);}
-    private boolean applyDamage(float amount, @Nullable Entity attacker, @Nullable DamageSource source, @Nullable UUID creatureAttacker) {
+    public boolean forceDeath() {
+        return applyDamage(health.maximum(), null, null, null, null, false);
+    }
+
+    private boolean applyDamage(float amount, @Nullable Entity attacker, @Nullable DamageSource source,
+                                @Nullable UUID creatureAttacker, @Nullable BlockPos hit, boolean recordBodyDamage) {
         if (!(level instanceof ServerLevel server)) return false;
         var deathPulses=!isSurvivalCore()&&health.state()==HeartState.ALIVE&&Float.isFinite(amount)&&amount>=health.current()?DeathSignals.prepare(this):java.util.List.<DeathSignals.Pulse>of();
         float previousHealth=health.current();
         if(!health.hurt(amount))return false;
+        var death = coreDeathEvent(server);
         if(health.current()<previousHealth){
             if (relations.targetDamagePriority() && health.state() == HeartState.ALIVE) {
                 UUID id = RecentIncomingDamage.attacker(creatureAttacker, source, attacker);
@@ -1011,18 +1138,43 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         modules.events().hurt(this);
         finishOwnDeath();
         changed();
+        if (recordBodyDamage && (!isSurvivalCore() || health.state() == HeartState.ALIVE)) {
+            double loss = Math.max(0, (double) previousHealth - health.current());
+            modules.damageAccumulation.record(this, hit, loss);
+            if (hit != null) modules.partBreak.record(this, hit, loss);
+        }
+        postCoreDeath(death);
         return true;
     }
 
     public boolean adjustOwnHealth(double signed,boolean lethal){
-        if(!(level instanceof ServerLevel)||health.state()!=HeartState.ALIVE||!Double.isFinite(signed)||signed==0)return false;
+        if(!(level instanceof ServerLevel server)||health.state()!=HeartState.ALIVE||!Double.isFinite(signed)||signed==0)return false;
         var deathPulses=!isSurvivalCore()&&lethal&&signed<=-health.current()?DeathSignals.prepare(this):java.util.List.<DeathSignals.Pulse>of();
         float previousHealth=health.current();
         boolean applied;
         if(signed>0)applied=heal((float)Math.min(signed,health.maximum()));
         else {double loss=Math.min(-signed,lethal?health.current():Math.max(0,health.current()-1));applied=loss>0&&health.hurt((float)loss);}
-        if(applied&&health.current()<previousHealth)modules.healthBars.damaged(this);
-        if(applied){DeathSignals.enqueue(this,deathPulses);dev.sablelife.ownership.BlueprintSpawns.deathTrigger(this,deathPulses);finishOwnDeath();changed();}return applied;
+        if (!applied) return false;
+        var death = coreDeathEvent(server);
+        if (health.current() < previousHealth) modules.healthBars.damaged(this);
+        DeathSignals.enqueue(this, deathPulses);
+        dev.sablelife.ownership.BlueprintSpawns.deathTrigger(this, deathPulses);
+        finishOwnDeath();
+        changed();
+        postCoreDeath(death);
+        return true;
+    }
+
+    private @Nullable CoreDeathEvent coreDeathEvent(ServerLevel server) {
+        return switch (health.state()) {
+            case DYING, DEAD -> new CoreDeathEvent(server, creatureId, addonSettingsCore(),
+                    SableBodyProbe.toWorld(server, worldPosition.getCenter()));
+            default -> null;
+        };
+    }
+
+    private static void postCoreDeath(@Nullable CoreDeathEvent death) {
+        if (death != null) CoreEvents.post(death, death.creatureId());
     }
     public boolean expireWildEncounter() {
         if (!(level instanceof ServerLevel server) || isRemoved()) return false;
@@ -1085,15 +1237,29 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     /** Releases life/runtime state while retaining the author's core and module configuration. */
     public boolean resetForCreative(Player player) {
         if (level == null || level.isClientSide || player.level() != level || !player.isCreative() || isRemoved()) return false;
-        releaseLife(isSurvivalCore()?health.current():health.maximum());
+        releaseByPlayer(player, isSurvivalCore() ? health.current() : health.maximum());
         return true;
     }
 
     public boolean resetForSurvival(Player player){
         if(!isSurvivalCore()||!canAccessEditor(player)||!(level instanceof ServerLevel)
                 ||isRemoved()||level.getBlockEntity(worldPosition)!=this)return false;
-        releaseLife(health.current());
+        releaseByPlayer(player, health.current());
         return true;
+    }
+
+    private void releaseByPlayer(Player player, float remainingHealth) {
+        if (health.state() != HeartState.ALIVE || isControlCore()) {
+            releaseLife(remainingHealth);
+            return;
+        }
+        var server = (ServerLevel) level;
+        var previous = creatureId;
+        var type = addonSettingsCore();
+        var position = SableBodyProbe.toWorld(server, worldPosition.getCenter());
+        releaseLife(remainingHealth);
+        LoadedCoreIndex.observe(this);
+        CoreEvents.post(new CoreReleasedEvent(server, previous, type, position, player.getUUID(), creatureId), previous);
     }
 
     private void releaseLife(float remainingHealth) {
@@ -1269,6 +1435,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
             return;
         }
         tag.put("Relations",relations.save());
+        if (addonSettings != null) tag.put(ADDON_SETTINGS_TAG, addonSettings.copy());
         if (supportsOverride() && !overrideSettings.equals(CoreOverrideSettings.DEFAULTS))
             tag.put(CoreOverrideSettings.TAG, overrideSettings.save());
         if (blueprintActivationDeadline != Long.MIN_VALUE || !blueprintWaypoints.isEmpty()) {
@@ -1342,6 +1509,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
             return;
         }
         relations.load(tag.getCompound("Relations"));
+        loadAddonSettings(tag);
         loadOverrideSettings(tag);
         clearRecentDamage();
         var pending = tag.getCompound("PendingBlueprintActivation");

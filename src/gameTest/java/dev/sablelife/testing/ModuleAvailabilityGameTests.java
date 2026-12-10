@@ -429,15 +429,15 @@ public final class ModuleAvailabilityGameTests {
         }finally{option.set(previous);}
     }
     @GameTest(template="combat",batch="server_module_policy")
-    public static void OptionalPresentationDefaultsOffAndSurvivalEditorsRunWhenEnabled(GameTestHelper h){
+    public static void OptionalPresentationDefaultsOnAndSurvivalEditorsRunWhenEnabled(GameTestHelper h){
         var core=core(h,true,3);var author=net.neoforged.neoforge.common.util.FakePlayerFactory.get(h.getLevel(),new com.mojang.authlib.GameProfile(UUID.randomUUID(),"OptionalControlAuthor"));
         author.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);author.setPos(SableBodyProbe.toWorld(h.getLevel(),core.getBlockPos().getCenter()));
         var menu=new HeartDashboardMenu(1,author.getInventory(),core);var previous=new HashMap<String,Boolean>();
         try{
-            h.assertTrue(RedstoneCorePolicy.TYPES.size() == 21
+            h.assertTrue(RedstoneCorePolicy.TYPES.size() == 22
                             && RedstoneCorePolicy.TYPES.containsAll(List.of("propulsion", "motion_damping",
-                            "contact_sensor", VirtualModule.ENTITY_PASS_THROUGH)),
-                    "Expected 21 built-in Redstone Core modules including the four retained capabilities");
+                            "contact_sensor", VirtualModule.ENTITY_PASS_THROUGH, VirtualModule.LIGHT_SOURCE)),
+                    "Expected 22 built-in Redstone Core modules including Light Source");
             for(String type:RedstoneCorePolicy.OPTIONAL_TYPES){
                 var option=setting(true,type);previous.put(type,option.get());
                 h.assertTrue(option.get()&&offered(core,type),"Presentation module disabled by default: "+type);

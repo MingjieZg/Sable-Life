@@ -1,0 +1,168 @@
+package dev.sablelife.testing;
+
+import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
+import dev.ryanhcode.sable.companion.math.BoundingBox3i;
+import dev.sablelife.SableLife;
+import dev.sablelife.compat.sable.SableBodyProbe;
+import dev.sablelife.heart.HeartBlockEntity;
+import dev.sablelife.module.HeartDashboardMenu;
+import dev.sablelife.module.HeartModules;
+import dev.sablelife.module.LightSourceState;
+import dev.sablelife.module.LightTimeline;
+import dev.sablelife.module.ModuleAnchor;
+import dev.sablelife.module.ModuleNetworking;
+import dev.sablelife.module.VirtualModule;
+import io.netty.buffer.Unpooled;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+@GameTestHolder("sablelife_core_ui_tests")
+@PrefixGameTestTemplate(false)
+public final class LightSourceGameTests {
+    @GameTest(template = "combat", batch = "light_source_editing")
+    public static void TimelinesRoundTripThroughNormalEditorAndPackets(GameTestHelper test) {
+        var level = test.getLevel();
+        var point = test.absolutePos(new BlockPos(3, 40, 3));
+        level.setBlockAndUpdate(point, SableLife.HEART.get().defaultBlockState());
+        level.setBlockAndUpdate(point.east(), Blocks.IRON_BLOCK.defaultBlockState());
+        var body = SubLevelAssemblyHelper.assembleBlocks(level, point, List.of(point, point.east()),
+                new BoundingBox3i(point.getX(), point.getY(), point.getZ(), point.getX() + 1, point.getY(), point.getZ()));
+        var core = (HeartBlockEntity) level.getBlockEntity(body.getPlot().getCenterBlock());
+        var author = TestActors.creative(level);
+        author.setPos(SableBodyProbe.toWorld(level, core.getBlockPos().getCenter()));
+        var module = core.modules().add(VirtualModule.LIGHT_SOURCE);
+        test.assertTrue(module.value("lightBrightness") == 15
+                && VirtualModule.load(module.save()).value("lightBrightness") == 15,
+                "A new light did not save the default brightness of 15");
+        var legacyModule = module.save();
+        legacyModule.getCompound("Settings").remove("lightBrightness");
+        test.assertTrue(VirtualModule.load(legacyModule).value("lightBrightness") == 12,
+                "The historical default changed for a saved light without a brightness setting");
+        var menu = new HeartDashboardMenu(6, author.getInventory(), core);
+        var timeline = new LightTimeline(Collections.nCopies(LightTimeline.MAX_STOPS,
+                new LightTimeline.Stop(0x8877FA, LightTimeline.MAX_TIME_TICKS, LightTimeline.MAX_TIME_TICKS)));
+        String text = timeline.encode();
+        test.assertTrue(text.length() == LightTimeline.MAX_TEXT, "Did not reach the action text limit");
+        int revision = core.modules().revision();
+        var action = new ModuleNetworking.Action(menu.containerId, revision, module.id(), "edit", "lightTimeline", 0, text);
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+        try {
+            ModuleNetworking.Action.CODEC.encode(buffer, action);
+            var decoded = ModuleNetworking.Action.CODEC.decode(buffer);
+            test.assertTrue(decoded.equals(action) && !buffer.isReadable(), "Timeline action codec changed the list");
+            test.assertTrue(menu.action(author, decoded.revision(), decoded.module(), decoded.operation(),
+                    decoded.key(), decoded.value(), decoded.text()), "Dashboard rejected the timeline");
+        } finally { buffer.release(); }
+        var tooLong = new ModuleNetworking.Action(menu.containerId, revision, module.id(),
+                "edit", "lightTimeline", 0, text + "0");
+        var oversizedBytes = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+        try {
+            boolean rejected = false;
+            try {
+                ModuleNetworking.Action.CODEC.encode(oversizedBytes, tooLong);
+            } catch (RuntimeException limit) {
+                rejected = true;
+            }
+            test.assertTrue(rejected, "Action encoded a value larger than the timeline limit");
+        } finally { oversizedBytes.release(); }
+        test.assertTrue(!menu.action(author, core.modules().revision(), module.id(), "edit", "lightTimeline", 0,
+                "ffffff,0,0;ff0000,0,1201"), "Dashboard accepted oversized stop duration");
+        test.assertTrue(!menu.action(author, revision, module.id(), "edit", "lightTimeline", 0, LightTimeline.DEFAULT.encode()),
+                "Dashboard accepted stale editor revision");
+        author.setGameMode(GameType.SPECTATOR);
+        test.assertTrue(!menu.action(author, core.modules().revision(), module.id(), "edit", "lightTimeline", 0, LightTimeline.DEFAULT.encode()),
+                "Spectator changed timeline");
+        test.assertTrue(VirtualModule.load(module.save()).text("lightTimeline").equals(text), "Timeline lost on save/load");
+
+        var state = new LightSourceState(level.dimension().location(), module.id(), body.getUniqueId(),
+                core.getBlockPos().getCenter(), level.getGameTime(), 12, 8, 2, 0x8877FA, 20, true, timeline);
+        for (var packet : List.of(state, LightSourceState.stopped(state.dimension(), state.id()))) {
+            var packetBytes = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+            try {
+                LightSourceState.CODEC.encode(packetBytes, packet);
+                test.assertTrue(packet.equals(LightSourceState.CODEC.decode(packetBytes)) && !packetBytes.isReadable(),
+                        "Light state codec changed the lamp");
+            } finally { packetBytes.release(); }
+        }
+        var gradient = new LightTimeline(List.of(new LightTimeline.Stop(0xFF0000, 10, 20),
+                new LightTimeline.Stop(0x0000FF, 0, 10), new LightTimeline.Stop(0x00FF00, 20, 10)));
+        test.assertTrue(gradient.colorAt(5, true) == 0xFF0000 && gradient.colorAt(20, true) == 0x800080
+                && gradient.colorAt(35, true) == 0x008080 && gradient.colorAt(65, true) == 0x808000
+                && gradient.colorAt(70, true) == 0xFF0000 && gradient.colorAt(70, false) == 0x00FF00,
+                "Color stop, fade, loop or final color was incorrect");
+        var instant = new LightTimeline(List.of(new LightTimeline.Stop(0xFF0000, 0, 0),
+                new LightTimeline.Stop(0x0000FF, 0, 0)));
+        test.assertTrue(instant.colorAt(100, true) == 0xFF0000 && instant.colorAt(0, false) == 0x0000FF,
+                "Zero-duration timeline did not resolve deterministically");
+        test.succeed();
+    }
+
+    @GameTest(template = "combat", batch = "light_source_survival")
+    public static void SurvivalCoreLightKeepsItsConfigurationWhenCopied(GameTestHelper test) {
+        var core = ContactSensorGameTests.core(test, SableLife.SURVIVAL_LIFE_CORE.get(), 3);
+        var module = core.modules().add(VirtualModule.LIGHT_SOURCE);
+        module.anchors(List.of(ModuleAnchor.create(core, core.getBlockPos(), Direction.WEST)));
+        module.edit("lightMode", 2, "");
+        module.edit("lightBrightness", 7, "");
+        module.edit("lightRadius", 4.5, "");
+        module.edit("lightLoop", 0, "");
+        module.edit("lightTimeline", 0, "7788cc,5,10;ff2020,0,10");
+        ContactSensorGameTests.activate(test, core);
+        test.assertTrue(HeartModules.triggered(module, core), "Survival core did not start its steady trigger");
+        var copy = core.modules().copy(module.id());
+        test.assertTrue(copy.value("lightBrightness") == 7 && copy.value("lightRadius") == 4.5
+                && copy.value("lightLoop") == 0 && copy.text("lightTimeline").equals(module.text("lightTimeline")),
+                "Copied lamp lost its settings");
+        test.succeed();
+    }
+
+    @GameTest(template = "combat", batch = "light_source_triggers", timeoutTicks = 40)
+    public static void RedstoneCoreLightUsesWirelessAndMoveSetWindows(GameTestHelper test) {
+        var level = test.getLevel();
+        var point = test.absolutePos(new BlockPos(3, 40, 3));
+        level.setBlockAndUpdate(point, SableLife.REDSTONE_CORE.get().defaultBlockState());
+        level.setBlockAndUpdate(point.east(), Blocks.IRON_BLOCK.defaultBlockState());
+        var body = SubLevelAssemblyHelper.assembleBlocks(level, point, List.of(point, point.east()),
+                new BoundingBox3i(point.getX(), point.getY(), point.getZ(), point.getX() + 1, point.getY(), point.getZ()));
+        var core = (HeartBlockEntity) level.getBlockEntity(body.getPlot().getCenterBlock());
+        var module = core.modules().add(VirtualModule.LIGHT_SOURCE);
+        var mark = ModuleAnchor.create(core, core.getBlockPos().east(), Direction.UP);
+        test.assertTrue(mark != null, "Could not mark the moving lamp face");
+        module.anchors(List.of(mark));
+        var channel = core.wireless().add();
+        core.wireless().channel(channel).set(6, 3);
+        module.edit("trigger", 2, "");
+        module.edit("channel", channel + 1, "");
+        core.tryActivate(TestActors.creative(level));
+        test.assertTrue(core.operational() && !HeartModules.triggered(module, core), "Lamp powered before the wireless source");
+        core.wireless().programOutputs("light_test", Map.of(channel, 15));
+        core.wireless().tick(level);
+        test.assertTrue(HeartModules.triggered(module, core), "Wireless output did not power the light");
+        core.wireless().programOutputs("light_test", Map.of());
+        core.wireless().tick(level);
+        test.assertTrue(!HeartModules.triggered(module, core), "Lamp stayed enabled after wireless output ended");
+        var table = core.modules().add("move_set");
+        table.moveSet().edit("add", 0, "", core.modules());
+        test.assertTrue(table.moveSet().edit("action_add", 0, "0|" + module.id(), core.modules()), "Move Set refused the light");
+        module.edit("trigger", 4, "");
+        table.moveSet().edit("action_duration", .2, "0|0", core.modules());
+        table.moveSet().edit("dispatchRest", 600, "0", core.modules());
+        core.modules().tick(core);
+        test.assertTrue(HeartModules.triggered(module, core), "Move Set did not start the light");
+        test.runAfterDelay(8, () -> {
+            test.assertTrue(!HeartModules.triggered(module, core), "Light remained on after the Move Set action");
+            test.succeed();
+        });
+    }
+}

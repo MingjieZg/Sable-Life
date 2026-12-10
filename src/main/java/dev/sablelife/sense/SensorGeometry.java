@@ -1,8 +1,12 @@
 package dev.sablelife.sense;
 
+import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import dev.sablelife.attack.ContactBox;
 import dev.sablelife.heart.HeartBlockEntity;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
@@ -58,9 +62,21 @@ public final class SensorGeometry {
     }
     /** A non-living control core has no captured ownership; its live connected bodies can still be ignored. */
     public static boolean visible(ServerLevel level, java.util.UUID creature, Vec3 start, Vec3 point, java.util.UUID target, java.util.Set<java.util.UUID> ownBodies) {
+        return visible(level, creature, start, point, target, ownBodies, false);
+    }
+
+    /** Active API search fails closed when a sight ray would reach unloaded world terrain. */
+    public static boolean visibleIfLoaded(ServerLevel level, java.util.UUID creature, Vec3 start, Vec3 point,
+                                          java.util.UUID target, java.util.Set<java.util.UUID> ownBodies) {
+        return visible(level, creature, start, point, target, ownBodies, true);
+    }
+
+    private static boolean visible(ServerLevel level, java.util.UUID creature, Vec3 start, Vec3 point,
+                                   java.util.UUID target, java.util.Set<java.util.UUID> ownBodies, boolean loadedOnly) {
         var ray = point.subtract(start).normalize();
         for (int step = 0; step < 128; step++) {
             if (point.subtract(start).dot(ray) <= .001) return true;
+            if (loadedOnly && !loadedRay(level, start, point)) return false;
             var hit = level.clip(new ClipContext(start, point, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
             if (hit.getType() == HitResult.Type.MISS) return true;
             var hitPoint = SableBodyProbe.toWorld(level, hit.getLocation());
@@ -75,6 +91,38 @@ public final class SensorGeometry {
         }
         return false;
     }
+
+    private static boolean loadedRay(ServerLevel level, Vec3 start, Vec3 end) {
+        // Level.clip can project endpoints and repeat the ray in intersecting Sable plots.
+        if (Sable.HELPER.getContaining(level, start) != null || Sable.HELPER.getContaining(level, end) != null
+                || !loadedRayColumns(level, start, end)) return false;
+        for (var body : Sable.HELPER.getAllIntersecting(level, new BoundingBox3d(start, end))) {
+            var pose = body.logicalPose();
+            var localStart = pose.transformPositionInverse(start);
+            if (Sable.HELPER.getContaining(level, localStart) == body
+                    && (!(body.getLevel() instanceof ServerLevel plotLevel)
+                    || !loadedRayColumns(plotLevel, localStart, pose.transformPositionInverse(end)))) return false;
+        }
+        return true;
+    }
+
+    private static boolean loadedRayColumns(ServerLevel level, Vec3 start, Vec3 end) {
+        var chunks = level.getChunkSource();
+        var plots = SubLevelContainer.getContainer(level);
+        long[] previous = {Long.MIN_VALUE};
+        // Traverse the same voxels as Level.clip so exact chunk corners take the same path.
+        return BlockGetter.traverseBlocks(start, end, chunks, (source, position) -> {
+            int x = SectionPos.blockToSectionCoord(position.getX());
+            int z = SectionPos.blockToSectionCoord(position.getZ());
+            long column = ChunkPos.asLong(x, z);
+            if (column == previous[0]) return null;
+            previous[0] = column;
+            // In the reserved plot area Sable supplies empty space for unallocated chunks without loading.
+            return (plots != null && plots.inBounds(x, z)) || source.getChunkNow(x, z) != null
+                    ? null : Boolean.FALSE;
+        }, source -> true);
+    }
+
     /** Beam collision endpoint, skipping only the emitting creature's captured voxels. */
     public static Vec3 beamEnd(ServerLevel level, java.util.UUID creature, Vec3 start, Vec3 end) {
         var ray = end.subtract(start).normalize();

@@ -42,6 +42,10 @@ public final class HeartWirelessScreen extends AbstractContainerScreen<HeartWire
     private int faceNameWidth, faceStatusX, faceStatusWidth;
     private int displayedFacePage = -1, displayedFaceRevision;
     private static final int FACE_NAME_X = 30;
+    private static final int NAME_ROW_Y = 34;
+    private static final int FREQUENCY_ROW_Y = 59;
+    // Leave six pixels of visible space on both sides of the frequency row's frames.
+    private static final int FIRST_FIELD_Y = 84;
 
     private void setOutputEditor(boolean open) {
         outputEditor=open;
@@ -147,14 +151,17 @@ public final class HeartWirelessScreen extends AbstractContainerScreen<HeartWire
     private Button button(Component label, int x, int y, int width, Runnable action) {
         return addRenderableWidget(LifeUiStyle.button(label, leftPos + x, topPos + y, width, 18, action));
     }
+    private int fieldRowY(int index) { return FIRST_FIELD_Y + index * fieldPitch; }
     @Override protected void init() {
         imageWidth = Math.max(300, Math.min(480, width - 14)); imageHeight = Math.max(200, height - 14);
         detailX = Math.min(155, Math.max(103, Math.round(imageWidth * .32f))); detailWidth = imageWidth - detailX - 10;
         inputX = detailX + Math.round(detailWidth * .45f); showTimeline = imageHeight >= 300;
-        fieldPitch = Math.clamp((imageHeight - (showTimeline ? 89 : 55) - 96) / 6, 13, 30);
+        int bottomReserve = showTimeline ? 101 : 67;
+        int availablePitch = (imageHeight - (showTimeline ? 83 : 52) - FIRST_FIELD_Y) / 6;
+        fieldPitch = Math.min(availablePitch, Math.clamp((imageHeight - bottomReserve - FIRST_FIELD_Y) / 6, 13, 30));
         sidebarPitch = Math.max(14, (int)Math.ceil(font.lineHeight * LifeUiStyle.scale()) + 8);
         requestedRows = Math.clamp((imageHeight - 51 - 34 - 5) / sidebarPitch, 1, HeartWirelessMenu.PAGE_SIZE);
-        menu.layoutSlots(detailX + 10, detailX + 41, 60);
+        menu.layoutSlots(detailX + 10, detailX + 41, FREQUENCY_ROW_Y + 1);
         super.init(); channelButtons.clear(); editButtons.clear(); inputs.clear();
         if (outputEditor) { initOutputEditor(); return; }
         for (int i = 0; i < HeartWirelessMenu.PAGE_SIZE; i++) {
@@ -171,18 +178,18 @@ public final class HeartWirelessScreen extends AbstractContainerScreen<HeartWire
         density.setTooltip(Tooltip.create(Component.translatable("dashboard.sablelife.density_help")));
         master = button(Component.empty(), 10, 8, detailX - 20,
                 () -> send(0, 7, menu.value(HeartWirelessMenu.MASTER) == 0 ? 1 : 0));
-        nameInput = addRenderableWidget(new EditBox(font, leftPos + detailX + 58, topPos + 34, detailWidth - 82, 18, tr("name")));
+        nameInput = addRenderableWidget(new EditBox(font, leftPos + detailX + 58, topPos + NAME_ROW_Y, detailWidth - 82, 18, tr("name")));
         nameInput.setMaxLength(dev.sablelife.heart.WirelessChannel.NAME_LIMIT * 2);
         nameInput.setHint(tr("name")); nameInput.setTooltip(Tooltip.create(tr("name_help")));
-        nameApply = addRenderableWidget(LifeUiStyle.button(Component.literal("✓"), leftPos + imageWidth - 30, topPos + 34, 20, 18, this::rename));
+        nameApply = button(Component.literal("✓"), imageWidth - 30, NAME_ROW_Y, 20, this::rename);
         int entryStart=detailX+68, entryWidth=(imageWidth-14-entryStart)/2;
-        picker = button(tr("choose_items"),entryStart,60,entryWidth,()->send(0,13,0));
-        outputEntry = button(tr("output_faces"),entryStart+entryWidth+4,60,entryWidth,()->{facePage=0;setOutputEditor(true);});
+        picker = button(tr("choose_items"),entryStart,FREQUENCY_ROW_Y,entryWidth,()->send(0,13,0));
+        outputEntry = button(tr("output_faces"),entryStart+entryWidth+4,FREQUENCY_ROW_Y,entryWidth,()->{facePage=0;setOutputEditor(true);});
         picker.setTooltip(Tooltip.create(tr("sample_help")));
         outputEntry.setTooltip(Tooltip.create(tr("face_help")));
         for (int field = 1; field <= 4; field++) {
             final int parameter = field;
-            int y = 96 + (field - 1) * fieldPitch;
+            int y = fieldRowY(field - 1);
             var input = new EditBox(font, leftPos + inputX, topPos + y, imageWidth - inputX - 68, fieldPitch - 2, tr("field_" + field));
             input.setFilter(s -> s.matches("[0-9]{0,4}(\\.[0-9]{0,2})?"));
             input.setMaxLength(7); addRenderableWidget(input); inputs.add(input);
@@ -191,11 +198,11 @@ public final class HeartWirelessScreen extends AbstractContainerScreen<HeartWire
             editButtons.add(button(Component.literal("✓"), imageWidth - 28, y, 18, () -> apply(parameter)));
         }
         for (var control : editButtons) control.setHeight(fieldPitch - 2);
-        latch=button(Component.empty(),inputX,96+4*fieldPitch,imageWidth-inputX-10,()->send(menu.selected(),15,menu.setting(menu.selected(),7)==0?1:0));latch.setHeight(fieldPitch-2);
+        latch=button(Component.empty(),inputX,fieldRowY(4),imageWidth-inputX-10,()->send(menu.selected(),15,menu.setting(menu.selected(),7)==0?1:0));latch.setHeight(fieldPitch-2);
         LifeUiStyle.reverse(latch,latch::onPress);latch.setTooltip(Tooltip.create(tr("latch_help")));
-        latchReset=addRenderableWidget(new EditBox(font,leftPos+inputX,topPos+96+5*fieldPitch,imageWidth-inputX-34,fieldPitch-2,tr("latch_reset")));
+        latchReset=addRenderableWidget(new EditBox(font,leftPos+inputX,topPos+fieldRowY(5),imageWidth-inputX-34,fieldPitch-2,tr("latch_reset")));
         latchReset.setFilter(v->v.matches("[0-9]{0,5}"));latchReset.setMaxLength(5);latchReset.setTooltip(Tooltip.create(tr("latch_help")));
-        latchResetApply=button(Component.literal("✓"),imageWidth-28,96+5*fieldPitch,18,this::applyLatchReset);latchResetApply.setHeight(fieldPitch-2);
+        latchResetApply=button(Component.literal("✓"),imageWidth-28,fieldRowY(5),18,this::applyLatchReset);latchResetApply.setHeight(fieldPitch-2);
 
         int third = (detailWidth - 8) / 3;
         enabled = button(Component.empty(), detailX, imageHeight - 28, third, () -> toggle(0));
@@ -370,10 +377,9 @@ public final class HeartWirelessScreen extends AbstractContainerScreen<HeartWire
         if (outputEditor) return;
         g.fill(x + 5, y + 5, x + detailX - 8, y + imageHeight - 5, 0xFF363140);
         g.fill(x + detailX - 6, y + 5, x + detailX - 4, y + imageHeight - 5, 0xFF9770B5);
-        g.fill(x + detailX - 3, y + 56, x + imageWidth - 10, y + 88, 0xFF37313D);
         if (menu.count()==0) return;
-        frame(g, x + detailX + 9, y + 59, 0xFFBE5356);
-        frame(g, x + detailX + 40, y + 59, 0xFF5686C9);
+        frame(g, x + detailX + 9, y + FREQUENCY_ROW_Y, 0xFFBE5356);
+        frame(g, x + detailX + 40, y + FREQUENCY_ROW_Y, 0xFF5686C9);
         if (showTimeline && menu.count() > 0 && menu.setting(menu.selected(), 6) < 3) waveform(g);
     }
     private void frame(GuiGraphics g, int x, int y, int color) {
@@ -422,11 +428,12 @@ public final class HeartWirelessScreen extends AbstractContainerScreen<HeartWire
         if (menu.count() > 0) text(g, Component.translatable("wireless.sablelife.channel", menu.selected() + 1), detailX, 39, 54, 0xD9C4ED);
         var pages = Component.literal((page + 1) + " / " + Math.max(1, (menu.count() + menu.pageSize() - 1) / menu.pageSize()));
         LifeUiStyle.drawPageNumber(g,font,pages,previous,next,leftPos,topPos);
-        if (menu.count() == 0) { g.drawWordWrap(font, tr("empty"), detailX, 96, detailWidth, 0xD9C4ED); return; }
+        if (menu.count() == 0) { g.drawWordWrap(font, tr("empty"), detailX, FIRST_FIELD_Y, detailWidth, 0xD9C4ED); return; }
 
-        for (int field = 1; field <= 4; field++) text(g, tr("field_" + field), detailX, 96 + (field - 1) * fieldPitch + 3, inputX - detailX - 6, 0xE6D8EA);
-        text(g,tr("latch"),detailX,96+4*fieldPitch+2,inputX-detailX-6,0xE6D8EA);
-        text(g,tr("latch_reset"),detailX,96+5*fieldPitch+2,inputX-detailX-6,0xE6D8EA);
+        int labelSpace = Math.max(0, fieldPitch - 1 - font.lineHeight);
+        for (int field = 1; field <= 4; field++) text(g, tr("field_" + field), detailX, fieldRowY(field - 1) + Math.min(3, labelSpace), inputX - detailX - 6, 0xE6D8EA);
+        text(g,tr("latch"),detailX,fieldRowY(4)+Math.min(2,labelSpace),inputX-detailX-6,0xE6D8EA);
+        text(g,tr("latch_reset"),detailX,fieldRowY(5)+Math.min(2,labelSpace),inputX-detailX-6,0xE6D8EA);
         if (showTimeline) text(g, menu.setting(menu.selected(), 6) == 1 ? Component.translatable("wireless.sablelife.receive_power", menu.value(HeartWirelessMenu.SELECTED_INPUT)) : tr(menu.setting(menu.selected(), 6) >= 3 ? "program_timeline" : "timeline"), detailX, imageHeight - 83, detailWidth, 0xBDA5D0);
     }
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {

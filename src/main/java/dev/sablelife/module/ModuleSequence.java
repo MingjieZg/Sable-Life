@@ -44,8 +44,11 @@ public final class ModuleSequence {
                 if (!state.steps.isEmpty()) state.clock.reset(powered);
                 state.steps = steps;
             }
-            int resetChannel = (int) module.value("resetChannel") - 1;
-            boolean reset = resetChannel >= 0 && (module.value("resetSource") == 0 ? heart.wireless().input(resetChannel) : heart.wireless().output(resetChannel)) > 0;
+            int resetChannel = (int) module.value(ModuleFields.SEQUENCE_RESET_CHANNEL) - 1;
+            var wireless = heart.wireless();
+            int resetStrength = module.sequenceResetFollowsMode() ? wireless.resetStrength(resetChannel)
+                    : module.legacySequenceResetUsesInput() ? wireless.input(resetChannel) : wireless.output(resetChannel);
+            boolean reset = resetStrength > 0;
             var step = state.clock.tick(steps, powered, reset, module.value("sequenceRepeat") == 1 && !ModuleHurt.once(module), module.value("stopOnLow") == 1);
             state.output = step;
         }

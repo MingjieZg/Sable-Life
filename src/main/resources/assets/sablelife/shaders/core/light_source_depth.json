@@ -1,0 +1,11 @@
+{
+  "vertex": "sablelife:light_source_depth",
+  "fragment": "sablelife:light_source_depth",
+  "blend": { "func": "add", "srcrgb": "1", "dstrgb": "1", "srcalpha": "0", "dstalpha": "1" },
+  "samplers": [{ "name": "SceneDepth" }],
+  "attributes": ["Position", "Color", "UV0", "UV2"],
+  "uniforms": [
+    { "name": "InverseProjection", "type": "matrix4x4", "count": 16, "values": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+    { "name": "InverseViewport", "type": "float", "count": 2, "values": [1, 1] }
+  ]
+}

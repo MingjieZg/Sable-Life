@@ -323,9 +323,13 @@ public final class SurvivalTopUpScreen extends AbstractContainerScreen<SurvivalT
             g.fill(left+1,top+1,right-1,bottom-1,surface);
             int x=left+getWidth()/2,y=top+getHeight()/2;
             if(confirming){
+                // The check spans y - 2 through y + 3 before centering.
+                g.pose().pushPose();
+                g.pose().translate(0, -0.5f, 0);
                 g.fill(x-3,y-1,x-2,y+1,icon);
                 g.fill(x-2,y,x-1,y+2,icon);
                 for(int step=0;step<4;step++)g.fill(x-1+step,y+1-step,x+step,y+3-step,icon);
+                g.pose().popPose();
             }else{
                 g.fill(x-1,y-3,x+1,y-2,icon);
                 g.fill(x-3,y-2,x+3,y-1,icon);

@@ -24,6 +24,10 @@ sourceSets {
         java.srcDir('examples/module-addon/src/main/java')
         resources.srcDir('examples/module-addon/src/main/resources')
     }
+    apiDemoAddon {
+        java.srcDir('examples/api-demo-addon/src/main/java')
+        resources.srcDir('examples/api-demo-addon/src/main/resources')
+    }
 }
 configurations {
     gameTestImplementation.extendsFrom implementation
@@ -36,6 +40,7 @@ neoForge {
     addModdingDependenciesTo sourceSets.gameTest
     addModdingDependenciesTo sourceSets.test
     addModdingDependenciesTo sourceSets.exampleAddon
+    addModdingDependenciesTo sourceSets.apiDemoAddon
     mods {
         "${mod_id}" { sourceSet(sourceSets.main) }
         sablelife_tests { sourceSet(sourceSets.gameTest) }
@@ -650,8 +655,15 @@ def exampleAddonJar = tasks.register('exampleAddonJar', Jar) {
     archiveVersion = '1.0.0'
 }
 
+tasks.register('apiDemoAddonJar', Jar) {
+    from sourceSets.apiDemoAddon.output
+    archiveBaseName = 'sablelife-api-demo-addon'
+    archiveVersion = '1.0.0'
+}
+
 dependencies {
     exampleAddonCompileOnly files(tasks.named('jar'))
+    apiDemoAddonCompileOnly files(tasks.named('jar'))
     if (providers.gradleProperty('exampleAddonTests').getOrElse('false') == 'true') {
         gameTestRuntimeOnly files(exampleAddonJar)
     }

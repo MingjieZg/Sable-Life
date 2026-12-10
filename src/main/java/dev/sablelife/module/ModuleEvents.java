@@ -337,6 +337,14 @@ public final class ModuleEvents {
         return sensorAim(heart, id, true);
     }
 
+    /** Read the current sample without starting a search or changing another consumer's lock. */
+    public SightMemory.Target cachedSensorAim(HeartBlockEntity heart, UUID id) {
+        var selection = sensorSelections.get(id);
+        return selection != null && heart.getLevel() instanceof ServerLevel level
+                && selection.tick() == level.getGameTime() && selection.revision() == heart.modules().revision()
+                ? selection.target() : null;
+    }
+
     SightMemory.Target previewSensorAim(HeartBlockEntity heart, UUID id) {
         return sensorAim(heart, id, false);
     }

@@ -1,5 +1,5 @@
 {
-  "revision": 302,
+  "revision": 304,
   "entries": [
     {
       "id": "getting_started",
@@ -808,6 +808,22 @@
         ]
       },
       "module": "particles"
+    },
+    {
+      "id": "light_source",
+      "title": "dashboard.sablelife.type_light_source",
+      "sections": {
+        "usage": [
+          "manual.sablelife.light_source.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.light_source.brief_example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.light_source.brief_troubleshooting"
+        ]
+      },
+      "module": "light_source"
     },
     {
       "id": "health_bar",

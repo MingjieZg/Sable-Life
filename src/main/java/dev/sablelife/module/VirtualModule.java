@@ -18,17 +18,20 @@ public final class VirtualModule {
     public static final String DISPLAY_MODEL_OMITTED = "DisplayModelOmitted";
     public static final String ENTITY_PASS_THROUGH = "entity_pass_through";
     public static final String SENSOR_MINE = "sensor_mine";
+    public static final String LIGHT_SOURCE = "light_source";
     public static final String PASS_THROUGH_WHOLE_BODY = "passThroughWholeBody";
     public static final String ARMOR_RECTANGLE_INVALIDATED = "ArmorRectangleInvalidated";
     public static final String ARMOR_RECTANGLE_DETACHED = "ArmorRectangleDetached";
     private static final String INTERACTION_DYE_TAG = "InteractionDyeSample";
     private static final String INTERACTION_BLOCK_TAG = "InteractionBlockSample";
-    public static final List<String> TYPES = List.of("move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sensor", "navigation", "arena", "armor", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", SENSOR_MINE);
+    private static final String LEGACY_SEQUENCE_RESET_SOURCE = "resetSource";
+    private static final String SEQUENCE_RESET_FOLLOWS_CHANNEL = "ResetFollowsChannel";
+    public static final List<String> TYPES = List.of("move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sensor", "navigation", "arena", "armor", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", SENSOR_MINE, LIGHT_SOURCE);
     /** Stable built-in capability order. The picker groups and sorts types for display. */
     public static final List<String> AVAILABLE_TYPES = List.of(
             "move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "damage_accumulation", "sequence", "wireless_redstone", "command", "sensor", "navigation",
             "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon",
-            "arena", "armor", "health_adjustment", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", "sensor_mine");
+            "arena", "armor", "health_adjustment", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", "sensor_mine", "light_source");
     public record Emitter(net.minecraft.world.phys.Vec3 position,net.minecraft.world.phys.Vec3 direction,org.joml.Quaterniond rotation,UUID audioOwner){}
     private Emitter emitter;
     public Emitter emitter(){return emitter;}
@@ -271,6 +274,7 @@ public final class VirtualModule {
                     settings.putDouble("target", ModuleTargets.CHOICES.indexOf("all"));
             case "grab" -> settings.putDouble("grabTarget", 2);
             case "freeze" -> settings.putDouble("freezeTarget", 2);
+            case LIGHT_SOURCE -> settings.putDouble("lightBrightness", 15);
             default -> {}
         }
         if (type.equals("part_break")) settings.putString(ModulePartBreak.SOUND, "minecraft:entity.zombie.break_wooden_door");
@@ -511,6 +515,12 @@ public final class VirtualModule {
     }
     public boolean hasText(String key) { return settings.contains(key, Tag.TAG_STRING); }
     public String text(String key) { return settings.getString(key); }
+    boolean sequenceResetFollowsMode() {
+        return !settings.contains(LEGACY_SEQUENCE_RESET_SOURCE, Tag.TAG_ANY_NUMERIC);
+    }
+    boolean legacySequenceResetUsesInput() {
+        return settings.getDouble(LEGACY_SEQUENCE_RESET_SOURCE) == 0;
+    }
     /** Preserve the referenced signal when rows shift; a deleted reference stays unbound. */
     public boolean wirelessChannelDeleted(int index) {
         boolean changed = false;
@@ -532,8 +542,15 @@ public final class VirtualModule {
                 int next = step.channel() == index + 1 ? 0 : step.channel() - 1;
                 sequence.set(i, new PulseSequence.Step(step.waiting(), next, step.power(), step.ticks())); changed = true;
             }
-            int reset = (int) value("resetChannel");
-            if (reset > index) { settings.putDouble("resetChannel", reset == index + 1 ? 0 : reset - 1); changed = true; }
+            int reset = (int) value(ModuleFields.SEQUENCE_RESET_CHANNEL);
+            if (reset == index + 1) {
+                settings.putDouble(ModuleFields.SEQUENCE_RESET_CHANNEL, 0);
+                settings.remove(LEGACY_SEQUENCE_RESET_SOURCE);
+                changed = true;
+            } else if (reset > index + 1) {
+                settings.putDouble(ModuleFields.SEQUENCE_RESET_CHANNEL, reset - 1);
+                changed = true;
+            }
         }
         changed|=arenaBuffs.channelDeleted(index);changed|=armorRules.channelDeleted(index);
         return changed;
@@ -559,6 +576,14 @@ public final class VirtualModule {
 
     public boolean edit(String key, double value, String text) {
         if (!known() || !Double.isFinite(value)) return false;
+        if (type.equals(LIGHT_SOURCE) && key.equals(ModuleLightSource.TIMELINE)) {
+            var timeline = LightTimeline.parse(text);
+            if (timeline == null) return false;
+            settings.putString(key, timeline.encode());
+            return true;
+        }
+        if (type.equals(LIGHT_SOURCE) && (key.equals("lightBrightness") || key.equals("lightMode")
+                || key.equals("lightLoop")) && value != Math.rint(value)) return false;
         if (key.equals(ModuleFields.MELEE_VANILLA_KNOCKBACK)
                 && (!canEditMeleeVanillaKnockback() || (value != 0 && value != 1))) return false;
         if (key.equals(ModuleFields.SENSOR_OUTPUT_MODE) && value != 0 && value != 1) return false;
@@ -594,6 +619,13 @@ public final class VirtualModule {
             case "enabled" -> enabled = value != 0;
             case "trigger" -> { if (type.equals("loot")) return false; trigger = Math.clamp((int) value, 0, 5); if(trigger==4 && !MoveSet.supportsModule(type)) trigger=5; }
             case "channel" -> { if (type.equals("loot") || trigger < 2) return false; channel = Math.clamp((int) value, 1, dev.sablelife.heart.HeartWireless.CHANNELS) - 1; }
+            case ModuleFields.SEQUENCE_RESET_CHANNEL -> {
+                if (!type.equals("sequence") || !text.isEmpty() || value < 0
+                        || value > dev.sablelife.heart.HeartWireless.CHANNELS || value != Math.rint(value)) return false;
+                settings.putDouble(key, value);
+                // Confirming the same channel explicitly adopts mode-based reset.
+                settings.remove(LEGACY_SEQUENCE_RESET_SOURCE);
+            }
             default -> {
                 var field = ModuleFields.find(type, key); if (field == null) return false;
                 if (ModuleFields.arenaText(key)) {
@@ -615,7 +647,7 @@ public final class VirtualModule {
                     if(color!=null)next=Math.round(next);
                     if (field.scale() == 20 || field.choice() || key.startsWith("interactionSize") || ModuleFields.sensorDistanceField(key) || key.equals(ModuleFields.MINE_DENSITY)
                             || type.equals(SENSOR_MINE) && key.equals("impactCount")
-                            || (type.equals("signal_turn")||type.equals("navigation"))&&key.endsWith("Channel") || List.of("slashCount","slashRed","slashGreen","slashBlue","arrows", "burn", "rolls", "radius", "innerRadius", "direction", "effectLevel", "density", "strikeRays", "strikeRandomCount", "beamHits", "sensorChannel", "sensorPower", "accumChannel", "accumPower", "phaseChannel", "phasePower", "resetChannel", "redstoneChannel", "redstonePower", "quakeWaves", "homingCount", "summonCount", "meleeHitLimit","hitThreshold","hitSource","hitChannel","hitPower").contains(key)) next = Math.round(next);
+                            || (type.equals("signal_turn")||type.equals("navigation"))&&key.endsWith("Channel") || List.of("slashCount","slashRed","slashGreen","slashBlue","arrows", "burn", "rolls", "radius", "innerRadius", "direction", "effectLevel", "density", "strikeRays", "strikeRandomCount", "beamHits", "sensorChannel", "sensorPower", "accumChannel", "accumPower", "phaseChannel", "phasePower", "redstoneChannel", "redstonePower", "quakeWaves", "homingCount", "summonCount", "meleeHitLimit","hitThreshold","hitSource","hitChannel","hitPower").contains(key)) next = Math.round(next);
                     if (key.equals("innerRadius")) next = Math.min(next, value("radius") - 1);
                     settings.putDouble(key, next);
                     if (key.equals("interactionSize")) {
@@ -689,6 +721,7 @@ public final class VirtualModule {
         else if (interactionDyeSample != 0) tag.putInt(INTERACTION_DYE_TAG, interactionDyeSample);
         var savedSettings = settings.copy();
         if (type.equals("armor")) savedSettings.putDouble("armorWholeBody", value("armorWholeBody"));
+        if (type.equals("sequence") && sequenceResetFollowsMode()) savedSettings.putBoolean(SEQUENCE_RESET_FOLLOWS_CHANNEL, true);
         tag.put("Settings", savedSettings); tag.put("LootSamples", lootSamples.copy());
         var steps = new ListTag();
         for (var step : sequence) { var row = new CompoundTag(); row.putBoolean("Wait", step.waiting()); row.putInt("Channel", step.channel()); row.putInt("Power", step.power()); row.putInt("Ticks", step.ticks()); steps.add(row); }
@@ -777,6 +810,14 @@ public final class VirtualModule {
                 if (choice == 0 || choice == 1) module.settings.putDouble(field.key(), choice);
             } else module.edit(field.key(), saved.getDouble(field.key()), ModuleFields.arenaText(field.key()) ? saved.getString(field.key()) : "");
         }
+        if (module.type.equals("sequence") && module.value(ModuleFields.SEQUENCE_RESET_CHANNEL) > 0
+                && !saved.getBoolean(SEQUENCE_RESET_FOLLOWS_CHANNEL)) {
+            // Old saves without an explicit source used external RX. Keep that binding until edited.
+            double source = saved.getDouble(LEGACY_SEQUENCE_RESET_SOURCE);
+            module.settings.putDouble(LEGACY_SEQUENCE_RESET_SOURCE, Double.isFinite(source) && source >= .5 ? 1 : 0);
+        }
+        if (module.type.equals(LIGHT_SOURCE) && saved.contains(ModuleLightSource.TIMELINE, Tag.TAG_STRING))
+            module.edit(ModuleLightSource.TIMELINE, 0, saved.getString(ModuleLightSource.TIMELINE));
         if (module.type.equals("distortion_trail") && !saved.contains(ModuleFields.WINGTIP_TRAIL_LIFE, Tag.TAG_ANY_NUMERIC)) {
             // Older modules shared one lifetime between the two trail styles.
             module.edit(ModuleFields.WINGTIP_TRAIL_LIFE, module.value("trailLife"), "");

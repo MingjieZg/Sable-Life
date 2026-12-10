@@ -304,3 +304,19 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 156. 0.1.470 本地后续。地震波新增「反向推进」，圆环从外缘向中心收拢，直线从远端向释放点推进。区域模式同时生效。地震波击飞高度上限提高到 32 格。新建使用通用「目标类型」的内置攻击模块默认选择「全部」，抓取与范围冻结默认选择「玩家和生物」。已有设置保留。手册修订 300。 / Local 0.1.470 follow-up. Earthquake wave adds Reverse wave for rings that close inward and lines that travel back from their far ends. Area takes effect all at once. Launch height now supports up to 32 blocks. Newly added built-in attack modules with the shared Target type setting default to All. Grab and Movement Freeze default to Players and mobs. Existing settings are preserved. Manual revision 300.
 
 待发布，修正第 111 项的 Let it Walk! 兼容。脱落肢体清理保留关节仍连接的 Walker 腿段，并重新检查等待清理的腿段。 / Unreleased fix to entry 111. Detached Limb Cleanup checks Walker joints before removing queued segments and keeps segments that are still attached.
+
+157. 0.1.470 本地后续。新增「光源」模块，从标记面发出随结构移动的彩色光，亮度和半径独立设置。支持常亮、闪烁和最多 12 种颜色的渐变，可调整每种颜色的停留、过渡时长，选择循环或保持末色。手册修订 303。 / Local 0.1.470 follow-up. Light Source casts colored light from a marked face as the structure moves, with separate brightness and radius controls. Choose Steady, Flashing, or Color gradient. A gradient supports up to 12 colors, each with hold and transition times, and can loop or keep its final color. Manual revision 303.
+
+158. 0.1.470 本地后续。Java 附属可按核心类型注册核心设置页。普通生命核心的附属页从第 8 页开始，开关、整数和小数按页面及字段 ID 单独保存。 / Local 0.1.470 follow-up. Java addons can register Core Settings pages by core type. Addon pages start at page 8 for a Heart Core. Toggles, integers and decimals are saved by page and field ID.
+
+159. 0.1.470 本地后续。Java 附属模块可读取所属核心的设置，附属可订阅核心死亡事件，并读取或输出内部频道信号。模块持续输出和定时脉冲按来源独立退出。 / Local 0.1.470 follow-up. Java addons can read the module's core settings, receive core death events, and read or drive internal channels. Module holds and timed pulses expire by source.
+
+160. 0.1.470 本地后续。附属设置可添加本地化说明和以独立 ID 保存的下拉选项。附属可读取已加载核心的状态、阵营和目标传感器已记录的目标，并查询已知目标是否符合通用规则。 / Local 0.1.470 follow-up. Addon settings gain localized descriptions and stable-ID choices. Addons can query loaded core status, factions, cached sensor targets, and shared eligibility for known targets.
+
+161. 0.1.470 本地后续。Java 附属可使用核心规则按距离、类别及视线主动索敌，同 tick 相同查询共享结果。服务端新增激活、解除生命化和篡夺成功事件。 / Local 0.1.470 follow-up. Java addons can search by range, target category and line of sight under the core's targeting rules. Identical requests within a tick share a result. Server events report core activation, release and override success.
+
+162. 0.1.470 独立演示附属。一个普通生命核心设置页与信号模块串联目标查询、内部频道脉冲与持续输出，聊天显示附近的核心生命周期事件。 / A separate 0.1.470 demo addon links a Heart Core settings page and signal module to target search, internal pulses and held output. Nearby core lifecycle events are shown in chat.
+
+163. 0.1.470 本地后续。可编程脉冲序列的复位改为只填写频道号码，按频道模式取信号。旧绑定在重新确认频道前沿用原信号来源。手册修订 304。 / Local 0.1.470 follow-up. Programmable Pulse Sequence resets use a channel number and follow its mode. Existing bindings keep their original input until the channel number is confirmed again. Manual revision 304.
+
+164. 0.1.470 本地后续。安装已验证的 Iris 时，光影包开关均支持光源照明。客户端根据画面深度为可见表面叠加彩光。手册修订 304。 / Local 0.1.470 follow-up. Light Source works with shader packs enabled or disabled on the verified Iris version. The client uses scene depth to illuminate visible surfaces. Manual revision 304.

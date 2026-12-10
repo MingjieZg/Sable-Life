@@ -185,7 +185,16 @@ final class BlueprintFactionScreen extends Screen {
         minecraft.setScreen(new ConfirmScreen(confirmed -> {
             minecraft.setScreen(this);
             if (confirmed) send("bp_clear", revision, 0, "");
-        }, tr("bp_forget_title"), tr("bp_forget_help")));
+        }, tr("bp_forget_title"), tr("bp_forget_help")) {
+            @Override
+            protected void addButtons(int y) {
+                int buttonWidth = Math.min(150, (width - 30) / 2);
+                addExitButton(LifeUiStyle.button(yesButton, width / 2 - buttonWidth - 5, y, buttonWidth, 20,
+                        () -> callback.accept(true)));
+                addExitButton(LifeUiStyle.button(noButton, width / 2 + 5, y, buttonWidth, 20,
+                        () -> callback.accept(false)));
+            }
+        });
     }
 
     private void initCreation() {
