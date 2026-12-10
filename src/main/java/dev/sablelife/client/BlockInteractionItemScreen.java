@@ -15,6 +15,9 @@ import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 
 @EventBusSubscriber(modid = SableLife.MOD_ID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class BlockInteractionItemScreen extends AbstractContainerScreen<BlockInteractionItemMenu> {
+    private static final int HEADER_X = 10;
+    private static final int BACK_X = 117;
+
     public BlockInteractionItemScreen(BlockInteractionItemMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         imageWidth = 182;
@@ -30,7 +33,7 @@ public final class BlockInteractionItemScreen extends AbstractContainerScreen<Bl
     @Override protected void init() {
         super.init();
         addRenderableWidget(LifeUiStyle.button(Component.translatable("dashboard.sablelife.back"),
-                leftPos + 117, topPos + 7, 54, 18, () -> {
+                leftPos + BACK_X, topPos + 7, 54, 18, () -> {
                     if (minecraft != null && minecraft.gameMode != null)
                         minecraft.gameMode.handleInventoryButtonClick(menu.containerId, BlockInteractionItemMenu.BACK);
                 }));
@@ -54,7 +57,13 @@ public final class BlockInteractionItemScreen extends AbstractContainerScreen<Bl
     }
 
     @Override protected void renderLabels(GuiGraphics g, int mouseX, int mouseY) {
-        g.drawString(font, Component.translatable("dashboard.sablelife.interactionUseItem"), 10, 12, 0xE6D8EA, false);
+        var header = Component.translatable("dashboard.sablelife.interactionUseItem");
+        float scale = Math.min(1f, (BACK_X - HEADER_X - 6f) / Math.max(1, font.width(header)));
+        g.pose().pushPose();
+        g.pose().translate(HEADER_X, Math.round(16 - font.lineHeight * scale / 2), 0);
+        g.pose().scale(scale, scale, 1);
+        g.drawString(font, header, 0, 0, 0xE6D8EA, false);
+        g.pose().popPose();
         g.drawString(font, tr("stock_label"), 10, 55, 0xE6D8EA, false);
         g.drawString(font, Component.translatable("container.inventory"), 10, 125, 0xE6D8EA, false);
     }
