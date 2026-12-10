@@ -18,6 +18,7 @@ public final class HeartWirelessMenu extends AbstractContainerMenu {
             CLOCK_LOW = MASTER + 1, CLOCK_HIGH = MASTER + 2, SELECTED = MASTER + 3, EDITABLE = MASTER + 4,
             ALIVE = MASTER + 5, COUNT = MASTER + 6, PAGE = MASTER + 7, SELECTED_INPUT = MASTER + 8,
             CHANNEL_LIMIT = MASTER + 9, ROWS = MASTER + 10, LATCH = MASTER + 11, LATCH_RESET = MASTER + 12, DATA_COUNT = MASTER + 13;
+    public static final int NEXT_MODE = 17, PREVIOUS_MODE = 18;
     private final HeartBlockEntity heart;
     private final Player viewer;
     private final int outputRow;
@@ -186,7 +187,7 @@ public final class HeartWirelessMenu extends AbstractContainerMenu {
     }
     @Override public boolean clickMenuButton(Player player, int button) {
         if (heart == null || !stillValid(player) || !heart.canAccessEditor(player)) return false;
-        int channel = button >>> 24, field = (button >>> 16) & 0xff, raw = button & 0xffff;
+        int field = (button >>> 16) & 0xff, raw = button & 0xffff;
         if (field == 6) {
             if (raw >= heart.wireless().size()) return false;
             selected = raw; page = selected / rowCount; refresh(); sendAllDataToRemote(); return true;
@@ -216,21 +217,24 @@ public final class HeartWirelessMenu extends AbstractContainerMenu {
             selected = added; page = selected / rowCount; refresh(); sendAllDataToRemote(); return true;
         }
         if (heart.wireless().size() == 0 && field != 7) return false;
-        channel = selected;
         if (field == 7) heart.wireless().master(raw != 0);
-        else {
-            if(field==16&&(raw>heart.wireless().size()||raw==selected+1))return false;
-            if((field==15||field==16)&&heart.wireless().channel(channel).receiving())return false;
-            if (!heart.wireless().channel(channel).set(field==15?7:field==16?8:field == 9 ? 6 : field, raw)) return false;
+        else if (field == NEXT_MODE || field == PREVIOUS_MODE) {
+            if (raw != selected || raw >= heart.wireless().size()) return false;
+            if (!heart.wireless().channel(selected).cycleMode(field == NEXT_MODE ? 1 : -1)) return false;
+        } else {
+            var channel = heart.wireless().channel(selected);
+            if (field == 16 && (raw > heart.wireless().size() || raw == selected + 1)) return false;
+            if ((field == 15 || field == 16) && channel.receiving()) return false;
+            if (!channel.set(field == 15 ? 7 : field == 16 ? 8 : field == 9 ? 6 : field, raw)) return false;
         }
-        heart.wireless().configurationChanged(); heart.setChanged(); broadcastChanges(); return true;
+        heart.setChanged(); broadcastChanges(); return true;
     }
     @Override public void clicked(int slot, int button, ClickType type, Player player) {
         if (!stillValid(player) || slot == 2) return;
         if (slot == 0 || slot == 1) {
             if (heart != null && heart.wireless().size() > 0 && heart.canEdit(player) && type == ClickType.PICKUP && (button == 0 || button == 1)) {
                 heart.wireless().channel(selected).frequency(slot == 1, getCarried());
-                heart.wireless().configurationChanged(); heart.setChanged(); refresh(); sendAllDataToRemote();
+                heart.setChanged(); refresh(); sendAllDataToRemote();
             }
             return;
         }

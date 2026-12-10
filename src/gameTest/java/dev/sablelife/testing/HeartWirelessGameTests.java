@@ -29,6 +29,107 @@ import java.util.List;
 @GameTestHolder("sablelife_control_tests")
 @PrefixGameTestTemplate(false)
 public final class HeartWirelessGameTests {
+    @GameTest(template = "combat", batch = "wireless_channel_local_edit", timeoutTicks = 45)
+    public static void liveRedstoneMenuEditsPreserveIndependentLatchAndCreateLinks(GameTestHelper h) {
+        var heart = fixture(h, new BlockPos(3, 6, 3), SableLife.REDSTONE_CORE.get());
+        var level = h.getLevel(); var wireless = heart.wireless();
+        var player = TestActors.creative(level);
+        player.setPos(SableBodyProbe.toWorld(level, heart.getBlockPos().getCenter()));
+        var held = wireless.channel(1); held.set(6, 3); held.set(7, 1);
+        held.frequency(false, new ItemStack(Items.AMETHYST_SHARD));
+        var output = wireless.channel(2);
+        output.frequency(false, new ItemStack(Items.HEART_OF_THE_SEA));
+        output.frequency(true, new ItemStack(Items.BLAZE_ROD));
+        output.set(6, 2); output.set(3, 0); output.set(4, 7); output.set(2, Integer.MAX_VALUE);
+        var input = wireless.channel(3);
+        input.frequency(false, output.first()); input.frequency(true, output.second()); input.set(6, 1);
+        var receiver = receiver(h, new BlockPos(6, 6, 7), Items.HEART_OF_THE_SEA, Items.BLAZE_ROD);
+        wireless.programOutputs("local-edit-fixture", java.util.Map.of(1, 9));
+        wireless.programOutputs("local-edit-fixture", java.util.Map.of());
+        h.runAfterDelay(5, () -> {
+            h.assertTrue(heart.operational() && heart.canEdit(player) && wireless.output(1) == 9
+                            && wireless.input(3) == 7 && receiver.getReceivedSignal() == 7,
+                    "Editable live Redstone Core latch/RX/TX fixture did not settle");
+            var menu = new HeartWirelessMenu(1, player.getInventory(), heart);
+            h.assertTrue(menu.clickMenuButton(player, 4 << 16 | 9)
+                            && menu.clickMenuButton(player, 9 << 16 | 3)
+                            && menu.clickMenuButton(player, 9 << 16 | 3),
+                    "Changed or unchanged channel A menu edit was rejected");
+            output.frequency(false, new ItemStack(Items.HEART_OF_THE_SEA, 64));
+            output.set(4, 7); output.set(2, Integer.MAX_VALUE); output.set(2, Integer.MAX_VALUE);
+            held.set(4, 99); held.set(8, -1); held.frequency(false, new ItemStack(Items.AMETHYST_SHARD, 64));
+            h.assertTrue(menu.rename(player, 0, "Renamed A") && menu.clickMenuButton(player, 10 << 16),
+                    "Normal rename or add-channel request was rejected");
+            h.assertTrue(wireless.output(1) == 9 && wireless.input(3) == 7 && receiver.getReceivedSignal() == 7,
+                    "Editing, resubmitting, renaming or adding A disrupted independent live latch/RX/TX");
+        });
+        h.runAfterDelay(8, () -> {
+            h.assertTrue(wireless.output(1) == 9 && wireless.input(3) == 7 && receiver.getReceivedSignal() == 7,
+                    "Independent channel state was lost on the following ticks");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "combat", batch = "wireless_program_edit")
+    public static void compatibleProgramEditsPreserveSignalsAndInvalidModesCannotResurrectThem(GameTestHelper h) {
+        var heart = fixture(h, new BlockPos(3, 6, 3), SableLife.REDSTONE_CORE.get());
+        var wireless = heart.wireless();
+        var channel = wireless.channel(0); channel.set(6, 3);
+        channel.frequency(false, new ItemStack(Items.AMETHYST_SHARD));
+        wireless.channel(1).set(6, 3);
+        var producer = java.util.UUID.randomUUID();
+        wireless.programOutputs("program-edit-fixture", java.util.Map.of(0, 11, 1, 7),
+                java.util.Map.of(producer, java.util.Map.of(0, 11, 1, 7)));
+        h.assertTrue(channel.cycleMode(1) && channel.value(6) == 4 && wireless.output(0) == 11
+                        && wireless.output(1) == 7 && wireless.moduleContributions(0).getOrDefault(producer, 0) == 11,
+                "Compatible internal-to-external Sequence edit dropped active contributions");
+        h.assertTrue(channel.cycleMode(-1) && channel.value(6) == 3 && wireless.output(0) == 11,
+                "Compatible external-to-internal Sequence edit dropped active contributions");
+        channel.set(6, 1);
+        h.assertTrue(wireless.output(0) == 0 && wireless.moduleContributions(0).isEmpty()
+                        && wireless.output(1) == 7 && wireless.moduleContributions(1).getOrDefault(producer, 0) == 7,
+                "Leaving Sequence kept stale output or erased another channel from the same producer");
+        channel.set(6, 3);
+        h.assertTrue(wireless.output(0) == 0 && wireless.output(1) == 7,
+                "Returning to Sequence resurrected invalidated producer state");
+        wireless.programOutputs("program-edit-fixture", java.util.Map.of(0, 9, 1, 7));
+        channel.set(0, 0); channel.set(0, 1);
+        h.assertTrue(wireless.output(0) == 0 && wireless.output(1) == 7 && !channel.cycleMode(0)
+                        && !channel.cycleMode(Integer.MIN_VALUE),
+                "Disable/re-enable restored stale output or invalid direction changed the mode");
+        h.succeed();
+    }
+
+    @GameTest(template = "combat", batch = "wireless_override_local_edit", timeoutTicks = 40)
+    public static void overridePulseSurvivesSiblingNoopAndCompatibleProgramEdits(GameTestHelper h) {
+        var heart = fixture(h, new BlockPos(3, 6, 3)); var level = h.getLevel();
+        var author = TestActors.creative(level);
+        author.setPos(SableBodyProbe.toWorld(level, heart.getBlockPos().getCenter()));
+        var wireless = heart.wireless(); var channel = wireless.channel(0);
+        channel.set(6, 3); channel.frequency(false, new ItemStack(Items.AMETHYST_SHARD));
+        h.assertTrue(heart.editCore(author, "overrideEnabled", 1, "")
+                        && heart.editCore(author, CoreOverrideSettings.OUTPUT_CHANNEL, 1, "")
+                        && heart.activateForRespawn(), "Override fixture configuration failed");
+        dev.sablelife.ownership.LoadedCoreIndex.observe(heart);
+        var operator = FakePlayerFactory.get(level, new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "WirelessOperator"));
+        operator.setGameMode(GameType.SURVIVAL); operator.setPos(author.position());
+        h.assertTrue(CoreOverride.tryActivate(heart, operator) && wireless.output(0) == 15,
+                "Override fixture did not emit its success pulse");
+        h.runAfterDelay(3, () -> {
+            // Live Life cores deliberately reject authoring menus; these calls cover internal consumers.
+            wireless.channel(1).set(4, 9); channel.set(6, 3);
+            channel.frequency(false, new ItemStack(Items.AMETHYST_SHARD, 64)); channel.set(6, 4);
+            h.assertTrue(wireless.output(0) == 15 && CoreOverride.active(heart) != null,
+                    "Sibling/no-op/compatible edit interrupted the Override success pulse");
+        });
+        h.runAfterDelay(19, () -> h.assertTrue(wireless.output(0) == 15, "Edited Override pulse ended early"));
+        h.runAfterDelay(21, () -> {
+            h.assertTrue(wireless.output(0) == 0 && CoreOverride.active(heart) != null,
+                    "Edited Override pulse outlived its one-second deadline or ended the lease");
+            h.succeed();
+        });
+    }
+
     @GameTest(template = "combat", batch = "wireless_add_enabled")
     public static void addChannelEnablesOnlyNewChannel(GameTestHelper h) {
         var heart = fixture(h, new BlockPos(3, 6, 3));
@@ -262,8 +363,11 @@ public final class HeartWirelessGameTests {
         return be;
     }
     private static HeartBlockEntity fixture(GameTestHelper h, BlockPos relative) {
+        return fixture(h, relative, SableLife.HEART.get());
+    }
+    private static HeartBlockEntity fixture(GameTestHelper h, BlockPos relative, net.minecraft.world.level.block.Block block) {
         var level = h.getLevel(); var origin = h.absolutePos(relative);
-        level.setBlockAndUpdate(origin, SableLife.HEART.get().defaultBlockState());
+        level.setBlockAndUpdate(origin, block.defaultBlockState());
         level.setBlockAndUpdate(origin.east(), Blocks.IRON_BLOCK.defaultBlockState());
         var body = SubLevelAssemblyHelper.assembleBlocks(level, origin, List.of(origin, origin.east()),
                 new BoundingBox3i(origin.getX(), origin.getY(), origin.getZ(), origin.getX() + 1, origin.getY(), origin.getZ()));

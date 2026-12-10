@@ -199,8 +199,8 @@ public final class HeartWirelessScreen extends AbstractContainerScreen<HeartWire
 
         int third = (detailWidth - 8) / 3;
         enabled = button(Component.empty(), detailX, imageHeight - 28, third, () -> toggle(0));
-        mode = button(Component.empty(), detailX, imageHeight - 52, detailWidth, () -> send(menu.selected(), 9, (menu.setting(menu.selected(), 6) + 1) % 5));
-        LifeUiStyle.reverse(mode, () -> send(menu.selected(), 9, Math.floorMod(menu.setting(menu.selected(), 6) - 1, 5)));
+        mode = button(Component.empty(), detailX, imageHeight - 52, detailWidth, () -> send(0, HeartWirelessMenu.NEXT_MODE, menu.selected()));
+        LifeUiStyle.reverse(mode, () -> send(0, HeartWirelessMenu.PREVIOUS_MODE, menu.selected()));
         LifeUiStyle.reverse(master, master::onPress); LifeUiStyle.reverse(enabled, enabled::onPress); LifeUiStyle.reverse(picker, picker::onPress);
         mode.setTooltip(Tooltip.create(tr("mode_help")));
         loop = button(Component.empty(), detailX + third + 4, imageHeight - 28, third, () -> toggle(5));

@@ -25,8 +25,18 @@ import net.neoforged.neoforge.gametest.*;
 
 @GameTestHolder("sablelife_blueprint_spawn_tests") @PrefixGameTestTemplate(false)
 public final class BlueprintSpawnGameTests {
-    @GameTest(template="combat", batch="wild_contact_sound", timeoutTicks=100)
-    public static void WildAndManuallyPlacedBlueprintsRetainContactSound(GameTestHelper h) throws Exception {
+    private static final int WORKBENCH_INDEX_TICKS = 480;
+    private static final int AUTOMATIC_WILD_TEST_OFFSET = 2048;
+    private static final WildEncounters.Density PROXIMITY_TEST_DENSITY = new WildEncounters.Density(1, 8,
+            WildEncounters.Density.DEFAULT.minDistance(), WildEncounters.Density.DEFAULT.maxDistance());
+
+    @GameTest(template="combat", batch="wild_contact_sound", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void WildAndManuallyPlacedBlueprintsRetainContactSound(GameTestHelper h) {
+        withWorkbenchIndex(h, 100,
+                BlueprintSpawnGameTests::verifyWildAndManuallyPlacedBlueprintsRetainContactSound);
+    }
+
+    private static void verifyWildAndManuallyPlacedBlueprintsRetainContactSound(GameTestHelper h) throws Exception {
         var level = h.getLevel();
         var server = level.getServer();
         var player = admin(h);
@@ -137,8 +147,13 @@ public final class BlueprintSpawnGameTests {
         h.assertTrue(data.snapshot(level,"disk_only").getInt("ActiveCount")==0&&!data.snapshot(level,"disk_only").getBoolean("Clearing"),"Confirmed deletion failed to finish cleanup");
         h.succeed();
     }
-    @GameTest(template="combat",batch="wild_external_structure_removal",timeoutTicks=80)
-    public static void NativePermanentRemovalRetiresOnlyTheDeletedCorelessEncounter(GameTestHelper h)throws Exception{
+    @GameTest(template="combat",batch="wild_external_structure_removal", timeoutTicks = WORKBENCH_INDEX_TICKS + 80)
+    public static void NativePermanentRemovalRetiresOnlyTheDeletedCorelessEncounter(GameTestHelper h) {
+        withWorkbenchIndex(h, 80,
+                BlueprintSpawnGameTests::verifyNativePermanentRemovalRetiresOnlyTheDeletedCorelessEncounter);
+    }
+
+    private static void verifyNativePermanentRemovalRetiresOnlyTheDeletedCorelessEncounter(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();var player=admin(h);
         var name="external_structure_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);
@@ -174,8 +189,13 @@ public final class BlueprintSpawnGameTests {
             h.runAfterDelay(65,()->{h.assertTrue(encounters.snapshot(level,name).getInt("ActiveCount")==0,"Remaining structure did not clean up");h.succeed();});
         }finally{nearbyLimit.set(previousNearbyLimit);java.nio.file.Files.deleteIfExists(path);}
     }
-    @GameTest(template="combat",batch="wild_overworld_no_oceans",timeoutTicks=100)
-    public static void OverworldGroupExcludesOceanTagsButExplicitOceanChoicesStillWork(GameTestHelper h)throws Exception{
+    @GameTest(template="combat",batch="wild_overworld_no_oceans", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void OverworldGroupExcludesOceanTagsButExplicitOceanChoicesStillWork(GameTestHelper h) {
+        withWorkbenchIndex(h, 100,
+                BlueprintSpawnGameTests::verifyOverworldGroupExcludesOceanTagsButExplicitOceanChoicesStillWork);
+    }
+
+    private static void verifyOverworldGroupExcludesOceanTagsButExplicitOceanChoicesStillWork(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();String name="ocean_group_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);
         java.nio.file.Files.createDirectories(path.getParent());NbtIo.writeCompressed(template(h,0,8).tag,path);
@@ -231,8 +251,13 @@ public final class BlueprintSpawnGameTests {
         @Override public void sendSystemMessage(net.minecraft.network.chat.Component message,boolean overlay){messages.add(message.getString());styledMessages.add(message.copy());}
     }
 
-    @GameTest(template="combat",batch="wild_spawn_announcement",timeoutTicks=100)
-    public static void SpawnAnnouncementPersistsAndBroadcastsOnlySuccessfulSpawnsAcrossDimensions(GameTestHelper h)throws Exception{
+    @GameTest(template="combat",batch="wild_spawn_announcement", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void SpawnAnnouncementPersistsAndBroadcastsOnlySuccessfulSpawnsAcrossDimensions(GameTestHelper h) {
+        withWorkbenchIndex(h, 100,
+                BlueprintSpawnGameTests::verifySpawnAnnouncementPersistsAndBroadcastsOnlySuccessfulSpawnsAcrossDimensions);
+    }
+
+    private static void verifySpawnAnnouncementPersistsAndBroadcastsOnlySuccessfulSpawnsAcrossDimensions(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();String name="announcement_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);
         java.nio.file.Files.createDirectories(path.getParent());NbtIo.writeCompressed(template(h,0,8).tag,path);
@@ -356,8 +381,13 @@ public final class BlueprintSpawnGameTests {
             h.assertTrue(BlueprintSpawns.snapshot(core,spawn).getString("Name").isEmpty(),"Death blueprint did not complete");
         });
     }
-    @GameTest(template="combat",batch="wild_structure_only",timeoutTicks=90)
-    public static void WildRuleLoadsCorelessBlueprintOnlyWhenActivationIsOff(GameTestHelper h) throws Exception {
+    @GameTest(template="combat",batch="wild_structure_only", timeoutTicks = WORKBENCH_INDEX_TICKS + 90)
+    public static void WildRuleLoadsCorelessBlueprintOnlyWhenActivationIsOff(GameTestHelper h) {
+        withWorkbenchIndex(h, 90,
+                BlueprintSpawnGameTests::verifyWildRuleLoadsCorelessBlueprintOnlyWhenActivationIsOff);
+    }
+
+    private static void verifyWildRuleLoadsCorelessBlueprintOnlyWhenActivationIsOff(GameTestHelper h) throws Exception {
         var level=h.getLevel();
         var server=level.getServer();
         var player=admin(h);
@@ -421,10 +451,14 @@ public final class BlueprintSpawnGameTests {
             h.succeed();
         });
     }
-    @GameTest(template="combat",batch="wild_clear_lives",timeoutTicks=120)
-    public static void ClearTemplateRemovesItsLivingAndDyingCreaturesOnly(GameTestHelper h)throws Exception{clearPopulation(h,false);}
-    @GameTest(template="combat",batch="wild_clear_structures",timeoutTicks=100)
-    public static void ClearTemplateAlsoRemovesCorelessStructuresAndPreservesRule(GameTestHelper h)throws Exception{clearPopulation(h,true);}
+    @GameTest(template="combat",batch="wild_clear_lives", timeoutTicks = WORKBENCH_INDEX_TICKS + 120)
+    public static void ClearTemplateRemovesItsLivingAndDyingCreaturesOnly(GameTestHelper h) {
+        withWorkbenchIndex(h, 120, test -> clearPopulation(test, false));
+    }
+    @GameTest(template="combat",batch="wild_clear_structures", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void ClearTemplateAlsoRemovesCorelessStructuresAndPreservesRule(GameTestHelper h) {
+        withWorkbenchIndex(h, 100, test -> clearPopulation(test, true));
+    }
     private static void clearPopulation(GameTestHelper h,boolean structures)throws Exception{
         var level=h.getLevel();var server=level.getServer();var player=admin(h);var source=template(h,structures?0:1,8);
         String name="clear_"+UUID.randomUUID().toString().substring(0,8),other=name+"_other";
@@ -463,10 +497,14 @@ public final class BlueprintSpawnGameTests {
         }finally{nearby.set(oldNearby);java.nio.file.Files.deleteIfExists(path);java.nio.file.Files.deleteIfExists(otherPath);}
     }
 
-    @GameTest(template="combat",batch="wild_release_lives",timeoutTicks=95)
-    public static void ReleasedLivesIgnoreRuleLifetimeAndClearWithoutReleasingExistingObjects(GameTestHelper h)throws Exception{releasePopulation(h,false);}
-    @GameTest(template="combat",batch="wild_release_structures",timeoutTicks=95)
-    public static void ReleasedCorelessStructuresRemainIndependentOfRules(GameTestHelper h)throws Exception{releasePopulation(h,true);}
+    @GameTest(template="combat",batch="wild_release_lives", timeoutTicks = WORKBENCH_INDEX_TICKS + 95)
+    public static void ReleasedLivesIgnoreRuleLifetimeAndClearWithoutReleasingExistingObjects(GameTestHelper h) {
+        withWorkbenchIndex(h, 95, test -> releasePopulation(test, false));
+    }
+    @GameTest(template="combat",batch="wild_release_structures", timeoutTicks = WORKBENCH_INDEX_TICKS + 95)
+    public static void ReleasedCorelessStructuresRemainIndependentOfRules(GameTestHelper h) {
+        withWorkbenchIndex(h, 95, test -> releasePopulation(test, true));
+    }
     private static void releasePopulation(GameTestHelper h,boolean structures)throws Exception{
         var level=h.getLevel();var server=level.getServer();var player=admin(h);var source=template(h,structures?0:1,8);
         String name="release_"+UUID.randomUUID().toString().substring(0,8);var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);
@@ -507,8 +545,13 @@ public final class BlueprintSpawnGameTests {
         }finally{nearby.set(oldNearby);java.nio.file.Files.deleteIfExists(path);}
     }
 
-    @GameTest(template="combat",batch="wild_absence_cleanup",timeoutTicks=160)
-    public static void NearbyPlayerResetsAbsenceEvenWithForcedChunkLoading(GameTestHelper h) throws Exception {
+    @GameTest(template="combat",batch="wild_absence_cleanup", timeoutTicks = WORKBENCH_INDEX_TICKS + 160)
+    public static void NearbyPlayerResetsAbsenceEvenWithForcedChunkLoading(GameTestHelper h) {
+        withWorkbenchIndex(h, 160,
+                BlueprintSpawnGameTests::verifyNearbyPlayerResetsAbsenceEvenWithForcedChunkLoading);
+    }
+
+    private static void verifyNearbyPlayerResetsAbsenceEvenWithForcedChunkLoading(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();var source=template(h,1,8);var player=admin(h);
         String name="wild_absence_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);
@@ -1570,12 +1613,14 @@ public final class BlueprintSpawnGameTests {
                 .filter(core -> core != source.core && core.creatureName().equals(source.core.creatureName()))
                 .findFirst().orElseThrow();
         var expected = dev.sablelife.attack.ContactBox.rotate(rotation, offset);
-        var destination = SableBodyProbe.toWorld(level, copy.getBlockPos().getCenter()).add(expected);
-        h.succeedWhen(() -> {
-            var movement = copy.modules().all().getFirst();
-            h.assertTrue(movement.arenaCenter() != null && movement.arenaCenter().distanceTo(destination) < 0.12,
-                    "Placed blueprint lost or misaligned the destination: " + movement.arenaCenter() + " / " + destination);
-        });
+        var movement = copy.modules().all().getFirst();
+        h.startSequence().thenWaitUntil(() -> h.assertTrue(movement.arenaCenter() != null, "Waiting for the restored destination"))
+                .thenExecute(() -> {
+                    // The body can already be falling by the tick that restores the fixed world point.
+                    var destination = SableBodyProbe.toWorld(level, copy.getBlockPos().getCenter()).add(expected);
+                    h.assertTrue(movement.arenaCenter().distanceTo(destination) < 0.12,
+                            "Placed blueprint misaligned the destination: " + movement.arenaCenter() + " / " + destination);
+                }).thenSucceed();
     }
 
     @GameTest(template = "combat", batch = "spawn_arena_requires_new_mark", timeoutTicks = 60)
@@ -1994,8 +2039,13 @@ public final class BlueprintSpawnGameTests {
         h.assertTrue(BlueprintSpawns.snapshot(c,m).getString("Name").isEmpty(),"Deleted core kept its queued blueprint");
         h.succeed();
     }
-    @GameTest(template="combat",batch="wild_ground_gap_and_expiry",timeoutTicks=100)
-    public static void WildEncounterSpawnsAboveHighestGroundAndExpiresWithoutReward(GameTestHelper h) throws Exception {
+    @GameTest(template="combat",batch="wild_ground_gap_and_expiry", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void WildEncounterSpawnsAboveHighestGroundAndExpiresWithoutReward(GameTestHelper h) {
+        withWorkbenchIndex(h, 100,
+                BlueprintSpawnGameTests::verifyWildEncounterSpawnsAboveHighestGroundAndExpiresWithoutReward);
+    }
+
+    private static void verifyWildEncounterSpawnsAboveHighestGroundAndExpiresWithoutReward(GameTestHelper h) throws Exception {
         var level = h.getLevel();
         var source = template(h, 1, 8);
         String name = "wild_fixture_" + UUID.randomUUID().toString().substring(0, 8);
@@ -2045,17 +2095,28 @@ public final class BlueprintSpawnGameTests {
             });
         } finally { java.nio.file.Files.deleteIfExists(path); }
     }
-    @GameTest(template="combat",batch="wild_player_proximity",timeoutTicks=110)
-    public static void WildEncounterUsesLoadedGroundNearSurvivalPlayer(GameTestHelper h) throws Exception {automaticPlayerSpawn(h,GameType.SURVIVAL);}
-    @GameTest(template="combat",batch="wild_creative_player_proximity",timeoutTicks=140)
-    public static void CreativePlayersAlsoTriggerNaturalEncountersButSpectatorsDoNot(GameTestHelper h) throws Exception {automaticPlayerSpawn(h,GameType.CREATIVE);}
-    private static void automaticPlayerSpawn(GameTestHelper h,GameType mode) throws Exception {
-        automaticPlayerSpawn(h,mode,WildEncounters.Density.DEFAULT);
+    @GameTest(template = "combat", batch = "wild_player_proximity", timeoutTicks = WORKBENCH_INDEX_TICKS + 110)
+    public static void WildEncounterUsesLoadedGroundNearSurvivalPlayer(GameTestHelper h) {
+        withAutomaticWorkbenchIndex(h, GameType.SURVIVAL, PROXIMITY_TEST_DENSITY, 110);
     }
 
-    @GameTest(template="combat",batch="wild_density_distance",timeoutTicks=120)
-    public static void AutomaticSpawningUsesTheConfiguredDistanceBand(GameTestHelper h)throws Exception{
-        automaticPlayerSpawn(h,GameType.SURVIVAL,new WildEncounters.Density(1,4,24,32));
+    @GameTest(template = "combat", batch = "wild_creative_player_proximity", timeoutTicks = WORKBENCH_INDEX_TICKS + 140)
+    public static void CreativePlayersAlsoTriggerNaturalEncountersButSpectatorsDoNot(GameTestHelper h) {
+        withAutomaticWorkbenchIndex(h, GameType.CREATIVE, PROXIMITY_TEST_DENSITY, 140);
+    }
+
+    @GameTest(template = "combat", batch = "wild_density_distance", timeoutTicks = WORKBENCH_INDEX_TICKS + 120)
+    public static void AutomaticSpawningUsesTheConfiguredDistanceBand(GameTestHelper h) {
+        withAutomaticWorkbenchIndex(h, GameType.SURVIVAL, new WildEncounters.Density(1, 4, 24, 32), 120);
+    }
+
+    private static void withAutomaticWorkbenchIndex(GameTestHelper h, GameType mode, WildEncounters.Density density,
+                                                    int scenarioTicks) {
+        // Cover the full candidate band, including the template footprint around each possible center.
+        int extent = density.maxDistance() + 16;
+        var min = new BlockPos(4 - extent, 24, 4 + AUTOMATIC_WILD_TEST_OFFSET - extent);
+        var max = new BlockPos(5 + extent, 25, 5 + AUTOMATIC_WILD_TEST_OFFSET + extent);
+        withWorkbenchIndex(h, min, max, scenarioTicks, test -> automaticPlayerSpawn(test, mode, density));
     }
 
     private static void automaticPlayerSpawn(GameTestHelper h,GameType mode,WildEncounters.Density density) throws Exception {
@@ -2072,15 +2133,7 @@ public final class BlueprintSpawnGameTests {
         var restored = WildEncounters.load(encounters.save(new CompoundTag(), level.registryAccess()), level.registryAccess());
         h.assertTrue(faction.equals(restored.snapshot(level, name).getUUID("Faction")), "Encounter faction did not survive reload");
         java.nio.file.Files.deleteIfExists(path);
-        var point = h.absoluteVec(new Vec3(4.5, 7, 4.5));
-        int chunkX = BlockPos.containing(point).getX() >> 4;
-        int chunkZ = BlockPos.containing(point).getZ() >> 4;
-        var forced = new java.util.ArrayList<net.minecraft.world.level.ChunkPos>();
-        for (int x = -7; x <= 7; x++) for (int z = -7; z <= 7; z++) {
-            var chunk = new net.minecraft.world.level.ChunkPos(chunkX + x, chunkZ + z);
-            if (level.setChunkForced(chunk.x, chunk.z, true)) forced.add(chunk);
-            level.getChunk(chunk.x, chunk.z);
-        }
+        var point = h.absoluteVec(new Vec3(4.5, 7, 4.5 + AUTOMATIC_WILD_TEST_OFFSET));
         var player = TestActors.creative(level);
         player.setGameMode(mode==GameType.CREATIVE?GameType.SPECTATOR:mode);
         player.setNoGravity(true);
@@ -2109,13 +2162,17 @@ public final class BlueprintSpawnGameTests {
                 try{encounters.configure(level,name,2,0,10,false,false,faction);}catch(java.io.IOException failure){throw new java.io.UncheckedIOException(failure);}
                 core.expireWildEncounter();
                 player.discard();
-                for (var chunk : forced) level.setChunkForced(chunk.x, chunk.z, false);
             });
         });
     }
 
-    @GameTest(template="combat",batch="wild_legacy_once_removed",timeoutTicks=100)
-    public static void LegacyCompletedOnceRulesCanTestAndAutomaticallyReplenishAgain(GameTestHelper h)throws Exception{
+    @GameTest(template="combat",batch="wild_legacy_once_removed", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void LegacyCompletedOnceRulesCanTestAndAutomaticallyReplenishAgain(GameTestHelper h) {
+        withWorkbenchIndex(h, 100,
+                BlueprintSpawnGameTests::verifyLegacyCompletedOnceRulesCanTestAndAutomaticallyReplenishAgain);
+    }
+
+    private static void verifyLegacyCompletedOnceRulesCanTestAndAutomaticallyReplenishAgain(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();var source=template(h,0,8);String name="legacy_once_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);java.nio.file.Files.createDirectories(path.getParent());NbtIo.writeCompressed(source.tag,path);
         var container=dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(level);var before=container.getAllSubLevels().stream().map(b->b.getUniqueId()).collect(java.util.stream.Collectors.toSet());
@@ -2204,8 +2261,13 @@ public final class BlueprintSpawnGameTests {
         }
     }
 
-    @GameTest(template="combat",batch="wild_forest_rules",timeoutTicks=80)
-    public static void ForestPlacementCopiesRulesAndDeletesOnlyConfirmedBlueprint(GameTestHelper h) throws Exception {
+    @GameTest(template="combat",batch="wild_forest_rules", timeoutTicks = WORKBENCH_INDEX_TICKS + 80)
+    public static void ForestPlacementCopiesRulesAndDeletesOnlyConfirmedBlueprint(GameTestHelper h) {
+        withWorkbenchIndex(h, 80,
+                BlueprintSpawnGameTests::verifyForestPlacementCopiesRulesAndDeletesOnlyConfirmedBlueprint);
+    }
+
+    private static void verifyForestPlacementCopiesRulesAndDeletesOnlyConfirmedBlueprint(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();var source=template(h,1,8);
         String first="forest_a_"+UUID.randomUUID(),second="forest_b_"+UUID.randomUUID();
         var firstPath=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,first);
@@ -2281,11 +2343,15 @@ public final class BlueprintSpawnGameTests {
             h.assertTrue(data.snapshot(level,name).getCompound("Conditions").getBoolean("ClearObstacles"),"New clearing flag did not save");h.succeed();
         }finally{java.nio.file.Files.deleteIfExists(path);}
     }
-    @GameTest(template="combat",batch="wild_over_water",timeoutTicks=100)
-    public static void LiquidBelowSpawnDoesNotBlockAirbornePlacementButOverlapStillRejects(GameTestHelper h)throws Exception{aboveLiquid(h,Blocks.WATER);}
+    @GameTest(template="combat",batch="wild_over_water", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void LiquidBelowSpawnDoesNotBlockAirbornePlacementButOverlapStillRejects(GameTestHelper h) {
+        withWorkbenchIndex(h, 100, test -> aboveLiquid(test, Blocks.WATER));
+    }
 
-    @GameTest(template="combat",batch="wild_over_lava",timeoutTicks=100)
-    public static void LavaBelowSpawnDoesNotBlockAirbornePlacementButOverlapStillRejects(GameTestHelper h)throws Exception{aboveLiquid(h,Blocks.LAVA);}
+    @GameTest(template="combat",batch="wild_over_lava", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void LavaBelowSpawnDoesNotBlockAirbornePlacementButOverlapStillRejects(GameTestHelper h) {
+        withWorkbenchIndex(h, 100, test -> aboveLiquid(test, Blocks.LAVA));
+    }
 
     private static void aboveLiquid(GameTestHelper h,net.minecraft.world.level.block.Block liquid)throws Exception{
         var level=h.getLevel();var player=admin(h);var source=template(h,0,8);var name="over_liquid_"+UUID.randomUUID();
@@ -2375,8 +2441,13 @@ public final class BlueprintSpawnGameTests {
         }
     }
 
-    @GameTest(template="combat",batch="wild_forest_self_clear")
-    public static void ForestPlacementCanLeaveTreesForTheCoreToBreak(GameTestHelper h) throws Exception {
+    @GameTest(template="combat",batch="wild_forest_self_clear", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void ForestPlacementCanLeaveTreesForTheCoreToBreak(GameTestHelper h) {
+        withWorkbenchIndex(h, 100,
+                BlueprintSpawnGameTests::verifyForestPlacementCanLeaveTreesForTheCoreToBreak);
+    }
+
+    private static void verifyForestPlacementCanLeaveTreesForTheCoreToBreak(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();var source=template(h,1,8);var player=admin(h);
         String name="forest_self_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);
@@ -2403,5 +2474,53 @@ public final class BlueprintSpawnGameTests {
             h.assertTrue(level.getBlockState(ground.above()).is(Blocks.OAK_LOG),"Spawner pre-cleared a tree with pre-clearing off");
             h.succeed();
         }finally{java.nio.file.Files.deleteIfExists(path);}
+    }
+
+    @FunctionalInterface
+    private interface IndexedWildScenario {
+        void run(GameTestHelper test) throws Exception;
+    }
+
+    private static void withWorkbenchIndex(GameTestHelper test, int scenarioTicks, IndexedWildScenario scenario) {
+        // Covers the aiming points and nearby placements used by the manual wild-spawn fixtures.
+        withWorkbenchIndex(test, new BlockPos(-25, 24, -25), new BlockPos(42, 25, 42), scenarioTicks, scenario);
+    }
+
+    private static void withWorkbenchIndex(GameTestHelper test, BlockPos min, BlockPos max, int scenarioTicks,
+                                           IndexedWildScenario scenario) {
+        var level = test.getLevel();
+        var footprint = new AABB(Vec3.atLowerCornerOf(test.absolutePos(min)),
+                Vec3.atLowerCornerOf(test.absolutePos(max)));
+        int radius = dev.sablelife.SableLifeServerConfig.wildWorkbenchProtectionRadius();
+        var tickets = new GameTestChunkTickets(test);
+        var minChunk = new ChunkPos(BlockPos.containing(footprint.minX - radius, 0, footprint.minZ - radius));
+        var maxChunk = new ChunkPos(BlockPos.containing(footprint.maxX + radius, 0, footprint.maxZ + radius));
+        for (int x = minChunk.x; x <= maxChunk.x; x++) {
+            for (int z = minChunk.z; z <= maxChunk.z; z++) {
+                tickets.load(x, z);
+            }
+        }
+
+        var started = new boolean[1];
+        test.runAfterDelay(WORKBENCH_INDEX_TICKS, () -> {
+            if (!started[0]) {
+                test.fail("Workbench index did not become ready: " + WildWorkbenchProtection.check(level, footprint));
+            }
+        });
+        test.startSequence().thenWaitUntil(() -> {
+            String reason = WildWorkbenchProtection.check(level, footprint);
+            test.assertTrue(reason.isEmpty(), "Workbench index not ready for the fixture: " + reason);
+        }).thenExecute(() -> {
+            started[0] = true;
+            // Retain the scenario's original time budget once its index precondition is met.
+            test.runAfterDelay(scenarioTicks + 1L, () -> test.fail("Wild scenario timed out after indexing"));
+            try {
+                scenario.run(test);
+            } catch (GameTestAssertException failure) {
+                throw failure;
+            } catch (Exception failure) {
+                test.fail("Wild scenario setup failed: " + failure);
+            }
+        });
     }
 }

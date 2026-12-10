@@ -1,5 +1,9 @@
 package dev.sablelife.testing;
 
+import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
+import dev.ryanhcode.sable.companion.math.BoundingBox3i;
+import dev.sablelife.SableLife;
+import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.module.*;
 import dev.sablelife.heart.*;
 import dev.sablelife.attack.*;
@@ -79,6 +83,65 @@ public final class SignalModuleGameTests {
   h.runAfterDelay(7,()->{c.modules().signalLogic.tick(c);h.assertTrue(c.wireless().output(1)==15,"Second rising edge did not pulse");m.edit("enabled",0,"");});
   h.runAfterDelay(9,()->{c.modules().signalLogic.tick(c);h.assertTrue(c.wireless().output(1)==0,"Disable left pulse on");h.succeed();});
  }
+ @GameTest(template = "combat", batch = "logic_rename", timeoutTicks = 25)
+ public static void RenamingSignalLogicDoesNotReplayTheHeldInput(GameTestHelper h) {
+  var level = h.getLevel();
+  var position = h.absolutePos(new BlockPos(3, 7, 3));
+  level.setBlockAndUpdate(position, SableLife.REDSTONE_CORE.get().defaultBlockState());
+  level.setBlockAndUpdate(position.east(), Blocks.IRON_BLOCK.defaultBlockState());
+  var body = SubLevelAssemblyHelper.assembleBlocks(level, position, List.of(position, position.east()),
+          new BoundingBox3i(position.getX(), position.getY(), position.getZ(),
+                  position.getX() + 1, position.getY(), position.getZ()));
+  var core = (HeartBlockEntity) level.getBlockEntity(body.getPlot().getCenterBlock());
+  for (int i = 0; i < 2; i++) core.wireless().channel(core.wireless().add()).set(6, 3);
+  var module = logic(core, 1, 2);
+  module.edit("logicMode", 1, "");
+  module.edit("logicPulse", 3, "");
+  var editor = TestActors.creative(h.getLevel());
+  editor.setPos(SableBodyProbe.toWorld(level, core.getBlockPos().getCenter()).add(0, 0, 2));
+  h.assertTrue(core.operational() && core.canEdit(editor), "The live Redstone Core should be editable");
+  var menu = new HeartDashboardMenu(1, editor.getInventory(), core);
+
+  input(core, Map.of(0, 15));
+  core.modules().signalLogic.tick(core);
+  h.assertTrue(core.wireless().output(1) == 15, "The initial input edge did not start the pulse");
+
+  h.runAfterDelay(4, () -> {
+   core.modules().signalLogic.tick(core);
+   h.assertTrue(core.wireless().output(1) == 0, "The initial pulse did not expire while input stayed high");
+   h.assertTrue(menu.action(editor, core.modules().revision(), module.id(), "edit", "name", 0, "Renamed logic")
+           && module.name().equals("Renamed logic"), "The dashboard did not rename the logic module");
+   h.assertTrue(menu.action(editor, core.modules().revision(), module.id(), "group", "", 0, "Logic group"),
+           "The dashboard did not group the logic module");
+  });
+  h.runAfterDelay(5, () -> {
+   core.modules().signalLogic.tick(core);
+   h.assertTrue(core.wireless().output(1) == 0 && core.wireless().output(0) == 15,
+           "Renaming replayed the pulse from an already-held input");
+   input(core, Map.of());
+  });
+  h.runAfterDelay(7, () -> {
+   core.modules().signalLogic.tick(core);
+   h.assertTrue(core.wireless().output(1) == 0, "The low interval should have left output off");
+   input(core, Map.of(0, 15));
+  });
+  h.runAfterDelay(8, () -> {
+   core.modules().signalLogic.tick(core);
+   h.assertTrue(core.wireless().output(1) == 15, "The genuine next rising edge did not start a fresh pulse");
+  });
+  h.runAfterDelay(12, () -> {
+   core.modules().signalLogic.tick(core);
+   h.assertTrue(core.wireless().output(1) == 0, "The second pulse did not expire");
+   h.assertTrue(menu.action(editor, core.modules().revision(), module.id(), "edit", "logicPower", 9, ""),
+           "The dashboard did not accept the functional power edit");
+  });
+  h.runAfterDelay(13, () -> {
+   core.modules().signalLogic.tick(core);
+   h.assertTrue(core.wireless().output(1) == 9, "A functional configuration edit no longer restarts the held condition");
+   h.succeed();
+  });
+ }
+
  @GameTest(template="combat",batch="signal_save") public static void RulesPersistCopyIndependentlyAndPresetsUnbindReferences(GameTestHelper h){
   var c=core(h);var logic=logic(c,2,5);var event=c.modules().add("combat_event");var row=event.signalRules().rows().getFirst();var slash=c.modules().add("slash");row.source(slash.id());row.edit("eventChannel",6);row.edit("eventPulse",23);
   var copy=c.modules().copy(event.id());copy.signalRules().rows().getFirst().edit("eventPulse",40);h.assertTrue(row.value("eventPulse")==23&&copy.signalRules().rows().getFirst().source().equals(slash.id()),"Copy shared rule data or lost source");

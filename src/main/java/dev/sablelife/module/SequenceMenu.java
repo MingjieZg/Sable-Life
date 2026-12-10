@@ -113,13 +113,18 @@ public final class SequenceMenu extends AbstractContainerMenu {
                 case "wire_add" -> { int added = heart.wireless().add(); if (added < 0) return false; wirelessSelected = added; }
                 case "wire_delete" -> { if (!heart.wireless().remove(wirelessSelected)) return false; heart.modules().resetSequence(id); }
                 case "wire_master" -> heart.wireless().master(value != 0);
+                case "wire_cycle" -> {
+                    if (wirelessSelected >= heart.wireless().size()
+                            || !Integer.toString(wirelessSelected).equals(index) || (value != -1 && value != 1)) return false;
+                    if (!heart.wireless().channel(wirelessSelected).cycleMode((int) value)) return false;
+                }
                 case "wire_enable", "wire_mode" -> {
                     if (heart.wireless().size() == 0) return false;
                     heart.wireless().channel(wirelessSelected).set(key.equals("wire_mode") ? 6 : 0, (int) Math.round(value));
                 }
                 default -> { return false; }
             }
-            heart.wireless().configurationChanged(); heart.setChanged(); refresh(); sendAllDataToRemote(); return true;
+            heart.setChanged(); refresh(); sendAllDataToRemote(); return true;
         }
         if (key.equals("reset")) { heart.modules().resetSequence(id); refresh(); return true; }
         int step;
@@ -137,7 +142,7 @@ public final class SequenceMenu extends AbstractContainerMenu {
         if (slot == 1 || slot == 2) {
             if ((heart.canEdit(p)&&ModuleAvailability.enabled(heart,module)) && heart.wireless().size() > 0 && type == ClickType.PICKUP && (button == 0 || button == 1)) {
                 heart.wireless().channel(wirelessSelected).frequency(slot == 2, getCarried());
-                heart.wireless().configurationChanged(); heart.setChanged(); refresh(); sendAllDataToRemote();
+                heart.setChanged(); refresh(); sendAllDataToRemote();
             }
             return;
         }

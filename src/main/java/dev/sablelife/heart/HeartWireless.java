@@ -150,7 +150,7 @@ public final class HeartWireless {
         if (channels.size() >= limit()) return -1;
         var channel = new WirelessChannel();
         channel.set(0, 1);
-        channel.onChange(this::configurationChanged);
+        channel.onChange(() -> configurationChanged(channel));
         channel.onFacesChanged(this::facesChanged);
         channels.add(channel);
         facesChanged();
@@ -162,7 +162,7 @@ public final class HeartWireless {
     public boolean remove(int index) {
         if (index < 0 || index >= channels.size()) return false;
         stop(); channels.remove(index); facesChanged();
-        for(var c:channels){int reset=c.value(8);if(reset==index+1)c.set(8,0);else if(reset>index+1)c.set(8,reset-1);}
+        for (var channel : channels) channel.channelRemoved(index);
         configuredChannels=null;latchChannels=null;
         boolean changed = false;
         for (var module : heart.modules().all()) changed |= module.wirelessChannelDeleted(index);
@@ -248,6 +248,42 @@ public final class HeartWireless {
         heart.setChanged();
     }
     public void configurationChanged() { configuredChannels=null;latchChannels=null; stop(); }
+    /** Rebuild only the edited channel; independent live signals and Override keep their clocks. */
+    private void configurationChanged(WirelessChannel channel) {
+        int index = channels.indexOf(channel);
+        if (index < 0) return;
+        configuredChannels = null;
+        latchChannels = null;
+        latches.remove(index);
+        var receiver = receivers.remove(index);
+        if (receiver != null) {
+            receiver.power = 0;
+            if (receiver.level.getServer().isRunning())
+                Create.REDSTONE_LINK_NETWORK_HANDLER.removeFromNetwork(receiver.level, receiver);
+        }
+        var transmitter = transmitters.remove(index);
+        if (transmitter != null) removeModuleTransmitter(transmitter);
+        if ((!channel.programmed() || !channel.configured()) && programOutputs.containsKey(index)) {
+            programSources.removeChannel(index);
+            programOutputs = programSources.combined();
+            var sources = contributionSources.entrySet().iterator();
+            while (sources.hasNext()) {
+                var source = sources.next();
+                if (source.getValue().values().stream().noneMatch(values -> values.containsKey(index))) continue;
+                var rows = new java.util.HashMap<java.util.UUID,java.util.Map<Integer,Integer>>();
+                source.getValue().forEach((id, values) -> {
+                    if (!values.containsKey(index)) rows.put(id, values);
+                    else {
+                        var remaining = new java.util.HashMap<>(values);
+                        remaining.remove(index);
+                        if (!remaining.isEmpty()) rows.put(id, java.util.Map.copyOf(remaining));
+                    }
+                });
+                if (rows.isEmpty()) sources.remove(); else source.setValue(java.util.Map.copyOf(rows));
+            }
+        }
+        heart.setChanged();
+    }
     public void stop() {
         overrideOutputUntil = Long.MIN_VALUE;
         latches.clear();
@@ -285,7 +321,7 @@ public final class HeartWireless {
         configuredChannels=null;latchChannels=null;
         // Old saves retain all 16 numbers, including disabled slots referenced by modules.
         int count = tag.getBoolean("DynamicChannels") ? list.size() : list.isEmpty() ? 0 : Math.max(16, list.size());
-        for (int i = 0; i < Math.min(CHANNELS, count); i++) { var channel=i < list.size() ? WirelessChannel.load(list.getCompound(i), registries) : new WirelessChannel(); channel.onChange(this::configurationChanged);channel.onFacesChanged(this::facesChanged);channels.add(channel); }
+        for (int i = 0; i < Math.min(CHANNELS, count); i++) { var channel=i < list.size() ? WirelessChannel.load(list.getCompound(i), registries) : new WirelessChannel(); channel.onChange(() -> configurationChanged(channel));channel.onFacesChanged(this::facesChanged);channels.add(channel); }
     }
     private final class Transmitter implements IRedstoneLinkable {
         private final ServerLevel level;

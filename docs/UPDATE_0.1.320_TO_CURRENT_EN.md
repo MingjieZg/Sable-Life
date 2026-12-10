@@ -10,6 +10,16 @@
 
 - Wireless Redstone ramp endpoints and other redstone signal strength inputs display whole numbers. Scrolling adjusts strength one level at a time. Ramp, pulse, and buffer durations still show two decimal places.
 
+### Wireless channels and Signal Logic fixes
+
+- Rapid forward and backward mode clicks on the Wireless Channel and Sequence screens apply in order, even before the previous change appears.
+- Editing a wireless channel keeps active signals on other channels running. Reapplying a setting with the same value leaves the signal state intact.
+- Renaming a Signal Logic module or changing its group preserves its input edge history and any pulse already in progress.
+
+### Personal module presets
+
+- Saving, deleting, or reordering other personal presets preserves presets whose datapack or Java addon is missing. They appear again when their module definitions are available.
+
 ### Core settings and Refuel layout (local maintenance)
 
 - Allow Override and the charge, duration and cooldown inputs are available below Detached limb cleanup on page 7 of Creative Heart Core settings. Turning Allow Override off disables those inputs and keeps the saved times. Manual revision 297.
@@ -25,6 +35,7 @@
 ### Wild Encounter Tool
 
 - The Wild Encounter Tool uses a thin 3D model in third person, matching the Command Wand's held length. Its first-person pose and inventory icon stay the same.
+- Preview ahead and Test spawn ask you to retry while crafting-table protection is indexing. If surrounding unloaded chunks lack protection records, the message asks you to load those chunks first.
 
 ### Inspection Tool
 

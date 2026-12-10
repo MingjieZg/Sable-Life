@@ -36,9 +36,17 @@ public final class SequenceScreen extends AbstractContainerScreen<SequenceMenu> 
         return addRenderableWidget(LifeUiStyle.button(label, leftPos + x, topPos + y, w, 18, action));
     }
     private void send(String key, double value) {
+        send(key, value, selected);
+    }
+
+    private void send(String key, double value, int row) {
         if (moduleId == null || !editable && !key.equals("wire_select")) return;
         PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId, editorRevision, moduleId,
-                "seq_edit", key, value, Integer.toString(selected)));
+                "seq_edit", key, value, Integer.toString(row)));
+    }
+
+    private void cycleWirelessMode(int direction) {
+        send("wire_cycle", direction, menu.snapshot().getInt("WirelessSelected"));
     }
     @Override protected void init() {
         imageWidth = Math.max(400, Math.min(500, width - 16)); imageHeight = Math.max(260, Math.min(340, height - 16));
@@ -91,9 +99,9 @@ public final class SequenceScreen extends AbstractContainerScreen<SequenceMenu> 
         wireDelete.setTooltip(Tooltip.create(Component.translatable("wireless.sablelife.delete_help")));
         wireEnabled = button(Component.empty(), wirelessX + 3, 95, 79, () -> send("wire_enable", menu.snapshot().getBoolean("WirelessEnabled") ? 0 : 1));
         wireMaster = button(Component.empty(), wirelessX + 86, 95, 79, () -> send("wire_master", menu.snapshot().getBoolean("WirelessMaster") ? 0 : 1));
-        wireMode = button(Component.empty(), wirelessX + 3, 117, 162, () -> send("wire_mode", (menu.snapshot().getInt("WirelessMode") + 1) % 5));
+        wireMode = button(Component.empty(), wirelessX + 3, 117, 162, () -> cycleWirelessMode(1));
         LifeUiStyle.reverse(wireEnabled, wireEnabled::onPress); LifeUiStyle.reverse(wireMaster, wireMaster::onPress);
-        LifeUiStyle.reverse(wireMode, () -> send("wire_mode", Math.floorMod(menu.snapshot().getInt("WirelessMode") - 1, 5)));
+        LifeUiStyle.reverse(wireMode, () -> cycleWirelessMode(-1));
         wireMode.setTooltip(Tooltip.create(Component.translatable("wireless.sablelife.mode_help")));
         last = -1; sync();
     }
