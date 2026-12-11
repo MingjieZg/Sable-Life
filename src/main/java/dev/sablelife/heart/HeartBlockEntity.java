@@ -543,10 +543,13 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         return uniqueCore&&(isControlCore()||health.state()==HeartState.ALIVE);
     }
     public void openDashboard(Player player) {
+        openDashboard(player, null);
+    }
+    public void openDashboard(Player player, dev.sablelife.module.HeartDashboardMenu.ConditionReturn conditionReturn) {
         if (!(level instanceof ServerLevel) || !canAccessEditor(player)) return;
         dev.sablelife.module.CoreEditorPosition.remember(this,player.getUUID(),dev.sablelife.module.CoreEditorPosition.Section.MODULES,0);
         player.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inventory, ignored) ->
-                new dev.sablelife.module.HeartDashboardMenu(id, inventory, this), Component.translatable("dashboard.sablelife.title")));
+                new dev.sablelife.module.HeartDashboardMenu(id, inventory, this, conditionReturn), Component.translatable("dashboard.sablelife.title")));
     }
     public HeartWireless wireless() { return wireless; }
     public void openWireless(Player player) { openWireless(player,0); }
@@ -896,20 +899,37 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         openSettings(player,dev.sablelife.module.CoreEditorPosition.get(this,player.getUUID()).page());
     }
     public void openLastEditor(Player player){
+        if (reopenLastPreview(player)) return;
         var position=dev.sablelife.module.CoreEditorPosition.get(this,player.getUUID());
         switch(position.section()){case SETTINGS->openSettings(player,position.page());case WIRELESS->openWireless(player);case LOOT->openDeathLootMenu(player);default->openDashboard(player);}
     }
+    public boolean reopenLastPreview(Player player) {
+        if (!(level instanceof ServerLevel) || !canAccessEditor(player) || !editorInRange(player, 64)) return false;
+        var preview = dev.sablelife.module.CoreEditorPosition.takePreview(this, player.getUUID());
+        if (preview == null) return false;
+        if (preview.conditions() != null) {
+            var destination = preview.conditions();
+            var table = modules().find(destination.tableId());
+            if (table == null || !table.type().equals("move_set") || table.moveSet().moves().stream()
+                    .noneMatch(move -> move.config().id().equals(destination.moveId()))) return false;
+            dev.sablelife.module.DashboardSelection.set(this, player.getUUID(), table.id());
+            openDashboard(player, destination);
+        } else {
+            openSettings(player, 5, true, null, preview.footArea());
+        }
+        return true;
+    }
     public void openSettings(Player player, int page) {
-        openSettings(player, page, null);
+        openSettings(player, page, false, null, null);
     }
     void openFootAreaSettings(Player player, UUID area) {
-        openSettings(player, 5, area);
+        openSettings(player, 5, true, area, null);
     }
-    private void openSettings(Player player, int page, UUID footAreaEditor) {
+    private void openSettings(Player player, int page, boolean footAreas, UUID footAreaEditor, UUID footAreaReveal) {
         if (!(level instanceof ServerLevel) || !canAccessEditor(player)) return;
         int initialPage = isControlCore() ? 0 : page;
         dev.sablelife.module.CoreEditorPosition.remember(this,player.getUUID(),dev.sablelife.module.CoreEditorPosition.Section.SETTINGS,initialPage);
-        player.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inventory, ignored) -> new HeartSettingsMenu(id, inventory, this, initialPage, footAreaEditor),
+        player.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inventory, ignored) -> new HeartSettingsMenu(id, inventory, this, initialPage, footAreas, footAreaEditor, footAreaReveal),
                 Component.translatable(isControlCore() ? "core.sablelife.redstone_settings" : canEdit(player) ? "menu.sablelife.heart"
                         : canToggleBreaking(player) ? "menu.sablelife.heart_live" : "menu.sablelife.heart_locked")));
     }

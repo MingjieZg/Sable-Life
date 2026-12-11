@@ -7,7 +7,7 @@ Changes since the 0.1.440 stable release.
 - Light Source and Entity Pass-Through join the Function category. Visual effects add Honeycomb Shield, Distortion Trail gains Wingtip Trail, and Block Interaction can draw blocks and dyes from inventory.
 - Core settings add Override protection, configurable floor protection areas, and channel-based collision breaking control. Survival Heart Cores can refuel with liquids, and Redstone Cores support targeting lists and factions.
 - Tool updates include the blueprint spawn command, Data Copier archive and restore, and 256-block module previews where applicable. The interface adds Russian localization.
-- Java addons can register Core Settings pages, query targets, use internal wireless signals, listen for core lifecycle events, and integrate with the Override Tool. API Demo 1.0.1 supports 0.1.470 and 0.1.500.
+- Java addons can register Core Settings pages and Move Set conditions, query targets, use internal wireless signals, listen for core lifecycle events, and integrate with the Override Tool. API Demo 1.0.1 supports 0.1.470 and 0.1.500.
 - Rendering and compatibility updates address Light Source lighting, structure health bars, and interaction with supported combat and blueprint mods.
 
 [English update list by feature](docs/UPDATE_0.1.320_TO_CURRENT_EN.md#01500) · [中文分类更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md#01500)

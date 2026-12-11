@@ -31,7 +31,9 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
     private final HeartBlockEntity heart;
     private final Player viewer;
     private final int initialPage;
+    private final boolean footAreas;
     private final @Nullable UUID footAreaEditor;
+    private final @Nullable UUID footAreaReveal;
     private final List<CoreSettingsPage> addonPages;
     private final ListTag addonPageIds = new ListTag();
     private @Nullable CoreSettingsPage addonPage;
@@ -50,11 +52,14 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         this(id, inventory, heart, 0);
     }
     public HeartSettingsMenu(int id, Inventory inventory, HeartBlockEntity heart, int page) {
-        this(id, inventory, heart, page, null);
+        this(id, inventory, heart, page, false, null, null);
     }
-    HeartSettingsMenu(int id, Inventory inventory, HeartBlockEntity heart, int page, @Nullable UUID footAreaEditor) {
+    HeartSettingsMenu(int id, Inventory inventory, HeartBlockEntity heart, int page, boolean footAreas,
+                      @Nullable UUID footAreaEditor, @Nullable UUID footAreaReveal) {
         super(SableLife.SETTINGS_MENU.get(), id); this.heart = heart; viewer = inventory.player;
         this.footAreaEditor = footAreaEditor;
+        this.footAreaReveal = footAreaReveal;
+        this.footAreas = footAreas;
         if (heart != null && heart.isControlCore()) initialPage = 0;
         else initialPage = page == HIT_EFFECT_PAGE ? page : Math.clamp(page, 0, heart != null && heart.isSurvivalCore() ? 2 : 6);
         addonPages = heart == null ? List.of() : CoreSettingsRegistry.pages(heart.addonSettingsCore());
@@ -71,7 +76,9 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         var tag = new CompoundTag();
         tag.putBoolean("Ready", true);
         tag.putInt("InitialPage", initialPage);
+        if (footAreas) tag.putBoolean("FootAreas", true);
         if (footAreaEditor != null) tag.putUUID("FootAreaEditor", footAreaEditor);
+        if (footAreaReveal != null) tag.putUUID("FootAreaReveal", footAreaReveal);
         tag.putString("ownerName", heart.relations().ownerName());
         tag.putString("RelationStatus", relationStatus);
         tag.putBoolean("Editable", heart.canEdit(viewer));

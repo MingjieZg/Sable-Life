@@ -87,6 +87,9 @@ public final class ModuleNetworking {
                             CoreRelations.MOB_RULE_TEXT_LIMIT;
                     default -> 80;
                 };
+                case "move_set" -> key.equals(MoveRules.ADDON_CONDITION)
+                        ? Integer.toString(MoveSet.LIMIT - 1).length() + 1
+                                + dev.sablelife.api.moveset.MoveSetConditionRegistry.MAX_ID_LENGTH : 80;
                 case "sound_timeline" -> 256;
                 case "wild_encounter" -> key.equals("conditions") || key.endsWith("_rule") ? 16000 : 80;
                 case GROUP_BATCH, GROUP_MEMBERS -> GROUP_BATCH_TEXT_LIMIT;

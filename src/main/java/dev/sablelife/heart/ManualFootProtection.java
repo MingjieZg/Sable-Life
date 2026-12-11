@@ -307,7 +307,7 @@ public final class ManualFootProtection {
     static boolean preview(ServerPlayer player, HeartBlockEntity heart, UUID id) {
         var area = heart.terrainSettings().footArea(id);
         if (area == null) return false;
-        return MarkingSessions.showGeometryPreview(player, heart, viewer -> {
+        boolean shown = MarkingSessions.showGeometryPreview(player, heart, viewer -> {
             if (heart.terrainSettings().footArea(id) != area || !attached(heart, List.of(area)).contains(area.first.bodyId()))
                 return false;
             var body = area.first.body(heart);
@@ -326,5 +326,8 @@ public final class ManualFootProtection {
                     pose::transformPosition));
             return true;
         });
+        if (shown) dev.sablelife.module.CoreEditorPosition.rememberPreview(heart, player.getUUID(),
+                new dev.sablelife.module.CoreEditorPosition.PreviewReturn(null, id));
+        return shown;
     }
 }

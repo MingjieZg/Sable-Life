@@ -116,6 +116,33 @@ var behavior = CoreSetting.choice("behavior", "core.exampleaddon.behavior", "gua
 
 In a `ModuleBehavior` callback, call `context.coreSetting(PAGE, "range")`. It reads the module's actual core, including on an assembled Sable body, and follows the same default and validation rules as `CoreSettingsRegistry.value`. Core-wide settings and the module's own `context.option(key)` values can be used together.
 
+## Move Set conditions
+
+Java addons can register conditions that appear as switches on extra pages of the Conditions editor. Each move saves its enabled conditions by resource ID. Register during addon initialization on both physical sides. Supply translation keys for the label and tooltip, and specify which core types offer the condition.
+
+```java
+import dev.sablelife.api.core.CoreStatusApi;
+import dev.sablelife.api.module.ModuleDefinition.Core;
+import dev.sablelife.api.moveset.MoveSetConditionRegistry;
+import java.util.Set;
+import net.minecraft.resources.ResourceLocation;
+
+MoveSetConditionRegistry.register(new MoveSetConditionRegistry.Definition(
+    ResourceLocation.fromNamespaceAndPath("example", "low_health"),
+    "condition.example.low_health",
+    "condition.example.low_health.help",
+    Set.of(Core.HEART, Core.SURVIVAL),
+    context -> {
+        var core = CoreStatusApi.read(context.level(), context.creatureId());
+        return core != null && core.health() <= core.maxHealth() * 0.3;
+    }
+));
+```
+
+The predicate runs on the logical server thread when the move is considered for selection or interruption. Return `true` when the condition passes. Keep the predicate fast and free of side effects, since it can be checked repeatedly while another move is running. The context includes the creature, Move Set and move IDs. All enabled conditions must pass. An addon condition can be the only reaction condition on a Priority move and use the existing interruption rules. A move can additionally require a target.
+
+Each move can enable up to 16 addon conditions. Use a stable, namespaced ID of at most 64 characters. A condition starts off on new and existing moves. If the addon is missing, a move with that condition enabled remains ineligible and keeps its saved ID. Restoring the addon makes it available again, and the editor lets players turn off unavailable conditions. Ignore conditions bypasses addon conditions together with the built-in conditions.
+
 ## Core status and target queries
 
 Use `CoreStatusApi.read(level, creatureId)` on the server thread, or `context.coreStatus()` during a module callback. The snapshot provides the core type, lifecycle state, health, maximum health, operational status, world position and effective faction. Redstone Cores report the `CONTROL` state and zero health. Unavailable cores return `null`.

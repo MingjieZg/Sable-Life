@@ -5,6 +5,7 @@ import java.util.List;
 /** Shared defaults and limits for current virtual modules. Scale converts ticks to UI seconds. */
 public final class ModuleFields {
     public static final int MAX_ATTACK_REACH = 256;
+    public static final int MOVE_TARGET_DISTANCE_MAX = 128;
     public static final String MELEE_DISABLE_SHIELD = "meleeDisableShield";
     public static final String MELEE_SHIELD_BREAK_SOUND = "meleeShieldBreakSound";
     public static final String MELEE_VANILLA_KNOCKBACK = "meleeVanillaKnockback";
@@ -113,7 +114,7 @@ public final class ModuleFields {
                 n("dispatchWeight", 1, 1000, 10), t("dispatchCooldown", 0, 12000, 100),
                 t("dispatchBusy", 1, 12000, 20), t("dispatchRest", 1, 12000, 20),
                 n("phaseUpper", 0, 100, 100), n("phaseLower", 0, 100, 0),
-                target(2), n("dispatchNear", 0, 128, 0), n("dispatchFar", .5, 128, 32),
+                target(2), n("dispatchNear", 0, MOVE_TARGET_DISTANCE_MAX, 0), n("dispatchFar", .5, MOVE_TARGET_DISTANCE_MAX, 32),
                 n("dispatchCone", 0, 360, 360), c("dispatchFront", "north", "south", "west", "east"),
                 c("lineOfSight", "off", "on"), t(SightMemory.FIELD, 0, 1200, 0),
                 new Field("inheritMoveTarget", 0, 1, 1, 1, List.of("off", "on")), c("dispatchRepeat", "avoid_repeat", "allow_repeat"),

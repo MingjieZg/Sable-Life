@@ -3,6 +3,8 @@ package dev.sablelife.testing;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.sablelife.SableLife;
+import dev.sablelife.api.module.ModuleDefinition.Core;
+import dev.sablelife.api.moveset.MoveSetConditionRegistry;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.module.HeartDashboardMenu;
 import dev.sablelife.module.HeartModules;
@@ -20,6 +22,8 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -30,6 +34,8 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @GameTestHolder("sablelife_control_tests")
 @PrefixGameTestTemplate(false)
@@ -40,6 +46,86 @@ public final class MoveSetDamageGameTests {
     private record Fixture(HeartBlockEntity core, ServerPlayer editor, VirtualModule table, BlockPos world) {
         void tick() { core.modules().tick(core); }
         boolean powered(VirtualModule output) { return HeartModules.triggered(output, core); }
+    }
+
+    @GameTest(template = "combat", batch = "moveset_addon_condition", timeoutTicks = 35)
+    public static void AddonConditionEnablesPriorityInterruptionOnlyForTheConfiguredMove(GameTestHelper h) {
+        var f = fixture(h);
+        var id = ResourceLocation.fromNamespaceAndPath("sablelife_test", "a".repeat(49));
+        h.assertTrue(id.toString().length() == MoveSetConditionRegistry.MAX_ID_LENGTH, "Incorrect boundary fixture");
+        var approved = new AtomicBoolean();
+        var seen = new AtomicBoolean();
+        var reaction = f.core().modules().add("wireless_redstone");
+        add(h, f, 0, reaction, 1, 0);
+        var move = f.table().moveSet().get(0);
+        MoveSetConditionRegistry.register(new MoveSetConditionRegistry.Definition(id, "test.condition", "",
+                Set.of(Core.HEART), context -> {
+                    if (context.level() != h.getLevel() || !context.creatureId().equals(f.core().creatureId())
+                            || !context.moveSetId().equals(f.table().id()) || !context.moveId().equals(move.config().id())
+                            || context.coreType() != Core.HEART) return false;
+                    seen.set(true);
+                    return approved.get();
+                }));
+        edit(h, f, MoveRules.ADDON_CONDITION, 1, "0|" + id);
+        h.assertTrue(!request(h, f, MoveRules.ADDON_CONDITION, 1, "0|" + id + "a")
+                        && !request(h, f, MoveRules.ADDON_CONDITION, 2, "0|" + id),
+                "Invalid addon condition edits were accepted");
+        h.assertTrue(!request(h, f, MoveRules.ADDON_CONDITION, 1, "31|" + id), "Missing move could be configured");
+        var oversized = new RegistryFriendlyByteBuf(Unpooled.buffer(), h.getLevel().registryAccess());
+        try {
+            ModuleNetworking.Action.CODEC.encode(oversized, new ModuleNetworking.Action(1, 0, f.table().id(),
+                    "move_set", MoveRules.ADDON_CONDITION, 1, "31|" + id + "a"));
+            h.fail("An oversized addon condition packet was encoded");
+        } catch (io.netty.handler.codec.EncoderException expected) {
+        } finally {
+            oversized.release();
+        }
+        h.assertTrue(MoveRules.load(move.config().save()).addonConditionEnabled(id), "Enabled condition was not saved");
+        edit(h, f, "selection_mode", 1, "0");
+        edit(h, f, INTERRUPT, 1, "0");
+        var normal = f.core().modules().add("wireless_redstone");
+        normalMove(h, f, 1, normal, 3, 0);
+        h.assertTrue(!f.table().moveSet().get(1).config().addonConditionEnabled(id), "Condition leaked to a different move");
+        start(h, f);
+        h.runAfterDelay(4, () -> {
+            h.assertTrue(seen.get() && f.powered(normal) && !f.powered(reaction), "False condition did not keep the ordinary move");
+            approved.set(true);
+            f.tick();
+            h.assertTrue(!f.powered(normal) && f.powered(reaction), "True condition did not interrupt the active move");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "combat", batch = "moveset_addon_missing")
+    public static void MissingAddonConditionSurvivesLoadingAndCanBeIgnoredOrRemoved(GameTestHelper h) {
+        var f = fixture(h);
+        var output = f.core().modules().add("wireless_redstone");
+        add(h, f, 0, output, 1, 0);
+        var saved = f.table().moveSet().save();
+        var id = ResourceLocation.fromNamespaceAndPath("missing_addon", "later");
+        var config = saved.getCompound(0).getCompound("Config");
+        h.assertTrue(MoveRules.load(config).addonConditions().isEmpty(), "Old configuration unexpectedly enabled an addon condition");
+        var ids = new ListTag();
+        ids.add(StringTag.valueOf(id.toString()));
+        config.put("AddonConditions", ids);
+        f.table().moveSet().load(saved);
+        h.assertTrue(f.table().moveSet().save().equals(saved), "Loading dropped the missing addon's ID");
+        f.table().edit("ignoreConditions", 1, "");
+        f.core().modules().changed();
+        h.assertTrue(!request(h, f, MoveRules.ADDON_CONDITION, 0, "0|" + id), "Ignore conditions did not lock the edit");
+        f.table().edit("ignoreConditions", 0, "");
+        f.core().modules().changed();
+        edit(h, f, MoveRules.ADDON_CONDITION, 0, "0|" + id);
+        h.assertTrue(f.table().moveSet().get(0).config().addonConditions().isEmpty(), "Missing addon condition could not be removed");
+        f.table().moveSet().load(saved);
+        f.core().modules().changed();
+        start(h, f);
+        h.assertTrue(!f.powered(output), "A move with a missing condition was allowed");
+        f.table().edit("ignoreConditions", 1, "");
+        f.core().modules().changed();
+        f.tick();
+        h.assertTrue(f.powered(output), "Ignore conditions did not bypass the addon condition");
+        h.succeed();
     }
 
     @GameTest(template = "combat", batch = "moveset_damage_flame", timeoutTicks = 45)

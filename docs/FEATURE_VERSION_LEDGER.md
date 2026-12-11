@@ -352,3 +352,5 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 179. 0.1.470 本地后续。Move Set 新增双列分页条件面板，以及频道状态／上升沿、上一招结果、标记子结构伤害、自身运动／着地、生命阶段限次。原配置保留，反应条件可以和目标条件搭配。手册修订 314。 / Local 0.1.470 follow-up. Move Set gains a paged two-column Conditions screen and rules for wireless signal levels and rising edges, previous move outcomes, marked-part damage, motion and ground contact, and uses per health phase. Existing rules keep their behavior, and reaction moves can require a target. Manual revision 314.
 
 第 171 项的界面调整。Move Set 将「允许打断当前招式」移到「时序」，与「连续重复同一招」相邻。手册修订 315。 / UI adjustment to entry 171. Move Set places Interrupt current move beside Consecutive repeats in Timing. Manual revision 315.
+
+180. 0.1.500。Java 附属可注册 Move Set 条件，按招式独立启用，服务端判定并支持优先打断。保存使用稳定的附属 ID。 / Java addons can register Move Set conditions with per-move toggles and server-side evaluation for selection and Priority interruption. Enabled conditions are saved by stable addon ID.

@@ -132,6 +132,8 @@ The 0.1.470 test build adds four ways for Java addons to integrate with cores.
 
 Try these interfaces together with the [API Demo addon](docs/MODULE_ADDON_API.md#try-the-01470-api-demo).
 
+**Move Set Conditions (0.1.500).** Register localized conditions that players can enable per move. The server checks them during selection and Priority interruption. [Move Set Conditions guide](docs/MODULE_ADDON_API.md#move-set-conditions)
+
 ## Server Module Configuration
 
 The server's `sablelife-server.toml` provides module switches under `[modules.heartCore]`, `[modules.survivalHeartCore]` and `[modules.redstoneCore]`. Supported Redstone Core modules are enabled by default. Setting a switch to `false` hides that type from the Add catalog and suspends existing modules without deleting their settings. Multiplayer clients follow the server's availability list.

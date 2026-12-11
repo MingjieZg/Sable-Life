@@ -99,7 +99,7 @@ public final class CoreRemoteItem extends Item {
         var oldMenu = player.containerMenu;
         MarkingSessions.cancel(player);
         SESSIONS.put(serverPlayer, new Session(core, hand));
-        core.openDashboard(player);
+        if (!core.reopenLastPreview(player)) core.openDashboard(player);
         if (player.containerMenu == oldMenu) {
             SESSIONS.remove(serverPlayer);
             return InteractionResultHolder.fail(stack);

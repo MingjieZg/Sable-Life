@@ -1,9 +1,12 @@
 package dev.sablelife.module;
 
 import dev.sablelife.SableLife;
+import dev.sablelife.api.moveset.MoveSetConditionRegistry;
 import dev.sablelife.heart.HeartBlockEntity;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -22,6 +25,9 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
     private static final int SNAPSHOT_BYTE_BUDGET = 1_600_000;
     private final HeartBlockEntity heart;
     private final Player viewer;
+    private final ConditionReturn conditionReturn;
+    public record ConditionReturn(UUID tableId, UUID moveId, String row) {}
+    private boolean conditionReturnRead;
     private net.minecraft.nbt.ListTag blueprintFiles=new net.minecraft.nbt.ListTag();
     private int inspectedChannel,connectionsRevision=Integer.MIN_VALUE;
     private String priorityStatus = "";
@@ -30,7 +36,11 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
     private final SimpleContainer snapshot = new SimpleContainer(1);
     public HeartDashboardMenu(int id, Inventory inventory) { this(id, inventory, null); }
     public HeartDashboardMenu(int id, Inventory inventory, HeartBlockEntity heart) {
+        this(id, inventory, heart, null);
+    }
+    public HeartDashboardMenu(int id, Inventory inventory, HeartBlockEntity heart, ConditionReturn conditionReturn) {
         super(SableLife.DASHBOARD_MENU.get(), id); this.heart = heart; viewer = inventory.player;
+        this.conditionReturn = conditionReturn;
         addSlot(new Slot(snapshot, 0, -10000, -10000) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
             @Override public boolean mayPickup(Player player) { return false; }
@@ -41,6 +51,11 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         return snapshot.getItem(0).getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY);
     }
     public CompoundTag snapshot() { return snapshotData().copyTag(); }
+    public boolean takeConditionReturn() {
+        if (conditionReturnRead || !snapshotData().getUnsafe().hasUUID("ConditionMove")) return false;
+        conditionReturnRead = true;
+        return true;
+    }
     public CompoundTag priorityTargetsSnapshot() {
         // Copy only the dedicated view. The dashboard can contain large unrelated module data.
         return snapshotData().getUnsafe().getCompound("PriorityTargets").copy();
@@ -59,6 +74,13 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         tag.putBoolean("GroupTools", true);
         tag.putInt("OutputFaceLimit",dev.sablelife.SableLifeServerConfig.maximumRedstoneOutputFaces());
         tag.putBoolean("GroupMemberEditing", true);
+        var selectedModule = heart.modules().find(selected);
+        if (selectedModule != null && selectedModule.type().equals("move_set")) {
+            var ids = new ListTag();
+            for (var condition : MoveSetConditionRegistry.conditions(ModuleMoveSet.conditionCoreType(heart)))
+                ids.add(StringTag.valueOf(condition.id().toString()));
+            if (!ids.isEmpty()) tag.put("MoveConditionIds", ids);
+        }
         if (heart.isControlCore()) {
             tag.putBoolean("OwnerSettings", true);
             var priority = new CompoundTag();
@@ -70,6 +92,10 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             tag.put("PriorityTargets", priority);
         }
         if (selected != null) tag.putUUID("Selected", selected);
+        if (conditionReturn != null && conditionReturn.tableId().equals(selected)) {
+            tag.putUUID("ConditionMove", conditionReturn.moveId());
+            tag.putString("ConditionRow", conditionReturn.row());
+        }
         if(connectionsRevision!=heart.modules().revision()){connections=ModuleConnections.links(modules);endpoints=ModuleConnections.endpoints(modules);connectionsRevision=heart.modules().revision();}
         tag.put("References",ModuleConnections.references(connections,selected));
         inspectedChannel=Math.clamp(inspectedChannel,0,Math.max(0,heart.wireless().size()-1));tag.put("ChannelDiagnostics",ChannelDiagnostics.snapshot(heart,inspectedChannel,endpoints));
@@ -308,7 +334,8 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
                     try { var target = heart.modules().find(UUID.fromString(text.split("\\|", 3)[1])); if (target != null && target.type().equals("command")) return false; }
                     catch (IllegalArgumentException | IndexOutOfBoundsException e) { return false; }
                 }
-                result = module != null && module.type().equals("move_set") && module.moveSet().edit(key, value, text, heart.modules());
+                result = module != null && module.type().equals("move_set") && (key.equals(MoveRules.ADDON_CONDITION)
+                        ? editAddonCondition(module, value, text) : module.moveSet().edit(key, value, text, heart.modules()));
                 if (result) heart.modules().changed();
             }
             case "gyro_calibrate" -> { result=ModuleGyroscope.calibrate(heart,module); if(result)heart.modules().changed(); }
@@ -353,7 +380,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         if (key.equals("obstacle_preview")) {
             return player instanceof net.minecraft.server.level.ServerPlayer server
                     && move.config().obstacleMark() != null
-                    && MarkingSessions.showGeometryPreview(server, heart, viewer -> {
+                    && previewMoveCondition(server, table, move, "obstacle_tools", viewer -> {
                         var region = move.config().obstacleRegion();
                         return heart.modules().find(table.id()) == table && table.moveSet().moves().contains(move)
                                 && !ModuleMoveSet.ignoresConditions(table) && region != null && region.preview(viewer, heart);
@@ -369,10 +396,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
                     heart.modules().changed();
                     heart.setChanged();
                     return true;
-                }, editor -> {
-                    DashboardSelection.set(heart, editor.getUUID(), table.id());
-                    heart.openDashboard(editor);
-                });
+                }, editor -> reopenMoveConditions(editor, table, move, "obstacle_tools"));
     }
 
     private boolean moveAnchorAction(Player player, VirtualModule table, String key, double value, String text) {
@@ -385,7 +409,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         if (key.endsWith("_preview")) {
             if (!(player instanceof net.minecraft.server.level.ServerPlayer viewer)) return false;
             var mark = damage ? rules.damageMark() : rules.groundMark();
-            return mark != null && MarkingSessions.showGeometryPreview(viewer, heart, editor -> {
+            return mark != null && previewMoveCondition(viewer, table, move, damage ? "damage_tools" : "ground_tools", editor -> {
                 if (heart.modules().find(table.id()) != table || !table.moveSet().moves().contains(move)
                         || ModuleMoveSet.ignoresConditions(table) || !(damage ? rules.watchesDamagePart() : rules.motion() >= 6)
                         || !mark.equals(damage ? rules.damageMark() : rules.groundMark())) return false;
@@ -402,10 +426,35 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
                     heart.modules().changed();
                     heart.setChanged();
                     return true;
-                }, editor -> {
-                    DashboardSelection.set(heart, editor.getUUID(), table.id());
-                    heart.openDashboard(editor);
-                });
+                }, editor -> reopenMoveConditions(editor, table, move, damage ? "damage_tools" : "ground_tools"));
+    }
+
+    private boolean editAddonCondition(VirtualModule table, double value, String text) {
+        if (value != 0 && value != 1) return false;
+        int separator = text.indexOf('|');
+        if (separator < 1 || separator > 2 || !text.substring(0, separator).matches("[0-9]{1,2}")) return false;
+        var move = table.moveSet().get(Integer.parseInt(text.substring(0, separator)));
+        var id = MoveRules.parseAddonCondition(text.substring(separator + 1));
+        if (move == null || id == null) return false;
+        if (value == 1) {
+            var definition = MoveSetConditionRegistry.find(id);
+            if (definition == null || !definition.cores().contains(ModuleMoveSet.conditionCoreType(heart))) return false;
+        }
+        return move.config().setAddonCondition(id, value == 1);
+    }
+
+    private void reopenMoveConditions(Player player, VirtualModule table, MoveSet.Move move, String row) {
+        DashboardSelection.set(heart, player.getUUID(), table.id());
+        heart.openDashboard(player, new ConditionReturn(table.id(), move.config().id(), row));
+    }
+
+    private boolean previewMoveCondition(net.minecraft.server.level.ServerPlayer player, VirtualModule table,
+                                         MoveSet.Move move, String row,
+                                         java.util.function.Predicate<net.minecraft.server.level.ServerPlayer> draw) {
+        if (!MarkingSessions.showGeometryPreview(player, heart, draw)) return false;
+        var destination = new ConditionReturn(table.id(), move.config().id(), row);
+        CoreEditorPosition.rememberPreview(heart, player.getUUID(), new CoreEditorPosition.PreviewReturn(destination, null));
+        return true;
     }
 
     private boolean previewMoveAnchor(net.minecraft.server.level.ServerPlayer player, ModuleAnchor mark, boolean wholeBody) {

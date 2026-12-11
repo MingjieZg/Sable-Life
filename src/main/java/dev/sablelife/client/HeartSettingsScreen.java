@@ -514,9 +514,12 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
         }
         sync();
         var data = menu.snapshot();
-        if (!footEditorOpened && page == 5 && data.getBoolean("Ready") && data.hasUUID("FootAreaEditor")) {
+        if (!footEditorOpened && page == 5 && data.getBoolean("Ready")
+                && (data.getBoolean("FootAreas") || data.hasUUID("FootAreaEditor"))) {
             footEditorOpened = true;
-            new FootProtectionScreen(this).openArea(data.getUUID("FootAreaEditor"));
+            var areas = new FootProtectionScreen(this);
+            if (data.hasUUID("FootAreaReveal")) areas.revealArea(data.getUUID("FootAreaReveal"));
+            if (!data.hasUUID("FootAreaEditor") || !areas.openArea(data.getUUID("FootAreaEditor"))) minecraft.setScreen(areas);
         }
     }
 

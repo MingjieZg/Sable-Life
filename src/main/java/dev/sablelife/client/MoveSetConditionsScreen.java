@@ -1,9 +1,11 @@
 package dev.sablelife.client;
 
+import dev.sablelife.api.moveset.MoveSetConditionRegistry;
 import dev.sablelife.module.HeartDashboardMenu;
 import dev.sablelife.module.ModuleFields;
 import dev.sablelife.module.ModuleMoveSet;
 import dev.sablelife.module.ModuleNetworking;
+import dev.sablelife.module.MoveRules;
 import dev.sablelife.module.MoveSet;
 import dev.sablelife.module.SightMemory;
 import dev.sablelife.module.VirtualModule;
@@ -12,8 +14,11 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -23,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 
 /** Conditions for one move. The dashboard menu remains open while editing or paging. */
@@ -34,6 +40,7 @@ final class MoveSetConditionsScreen extends AbstractContainerScreen<HeartDashboa
     private static final String MOTION_THRESHOLD = "dispatchMotionThreshold", RESULT = "dispatchResult";
     private static final Set<String> INTEGERS = Set.of("dispatchSignalChannel", "dispatchStageLimit");
     private static final Set<String> CONDITION_CHOICES = Set.of("dispatchSignalMode", RESULT, DAMAGE_SCOPE, MOTION);
+    private static final String ADDON_ROW = "addon:";
 
     private record Columns(List<String> left, List<String> right) {}
 
@@ -47,17 +54,21 @@ final class MoveSetConditionsScreen extends AbstractContainerScreen<HeartDashboa
 
     private record RuleRow(ModuleFields.Field field, int x, int y, int width, EditBox input, Button apply, Button choice) {}
     private record MarkRow(String kind, int x, int y, int width, Button mark, Button preview, Button clear) {}
+    private record AddonRow(ResourceLocation id, Component label, int x, int y, int width, Button toggle) {}
 
     private final MoveSetScreen parent;
     private final UUID tableId, moveId;
     private final Map<String, String> drafts = new HashMap<>();
     private final List<RuleRow> ruleRows = new ArrayList<>();
     private final List<MarkRow> markRows = new ArrayList<>();
+    private final List<AddonRow> addonRows = new ArrayList<>();
+    private Set<ResourceLocation> availableAddons = Set.of();
     private List<Columns> pages = List.of();
     private CompoundTag snapshot = new CompoundTag(), runtime = new CompoundTag();
     private VirtualModule table;
     private MoveSet.Move move;
     private int moveIndex = -1, page;
+    private String initialRow = "";
     private boolean refreshing;
     private Button previous, next;
 
@@ -76,12 +87,18 @@ final class MoveSetConditionsScreen extends AbstractContainerScreen<HeartDashboa
         return addRenderableWidget(LifeUiStyle.button(name, leftPos + x, topPos + y, width, height, action));
     }
 
+    void showRowOnOpen(String row) {
+        initialRow = row;
+    }
+
     @Override protected void init() {
         imageWidth = Math.min(540, width - 12);
         imageHeight = Math.min(330, height - 12);
         super.init();
         ruleRows.clear();
         markRows.clear();
+        addonRows.clear();
+        sync();
         button(tr("back"), imageWidth - PADDING - 55, 7, 55, 18, this::onClose);
 
         int footer = imageHeight - 24;
@@ -93,7 +110,24 @@ final class MoveSetConditionsScreen extends AbstractContainerScreen<HeartDashboa
                 available.add(new Columns(slice(group.left, start, rowsPerColumn), slice(group.right, start, rowsPerColumn)));
             }
         }
+        var addons = new TreeSet<>(availableAddons);
+        if (move != null) addons.addAll(move.config().addonConditions());
+        var addonKeys = addons.stream().map(id -> ADDON_ROW + id).toList();
+        for (int start = 0; start < addonKeys.size(); start += 2 * rowsPerColumn) {
+            int split = start + (Math.min(2 * rowsPerColumn, addonKeys.size() - start) + 1) / 2;
+            available.add(new Columns(addonKeys.subList(start, split), slice(addonKeys, split, rowsPerColumn)));
+        }
         pages = List.copyOf(available);
+        if (!initialRow.isEmpty()) {
+            for (int index = 0; index < pages.size(); index++) {
+                var columns = pages.get(index);
+                if (columns.left.contains(initialRow) || columns.right.contains(initialRow)) {
+                    page = index;
+                    break;
+                }
+            }
+            initialRow = "";
+        }
         page = Math.clamp(page, 0, pages.size() - 1);
         previous = button(Component.literal("‹"), PADDING, footer, 25, 18, () -> turn(-1));
         next = button(Component.literal("›"), imageWidth - PADDING - 25, footer, 25, 18, () -> turn(1));
@@ -120,6 +154,15 @@ final class MoveSetConditionsScreen extends AbstractContainerScreen<HeartDashboa
         for (int index = 0; index < keys.size(); index++) {
             String key = keys.get(index);
             int y = ROW_START + index * ROW_HEIGHT;
+            if (key.startsWith(ADDON_ROW)) {
+                var id = ResourceLocation.parse(key.substring(ADDON_ROW.length()));
+                var definition = MoveSetConditionRegistry.find(id);
+                var label = definition != null && I18n.exists(definition.titleKey())
+                        ? Component.translatable(definition.titleKey()) : Component.literal(id.toString());
+                var toggle = button(Component.empty(), x, y + INPUT_OFFSET, width, INPUT_HEIGHT, () -> toggleAddon(id));
+                addonRows.add(new AddonRow(id, label, x, y, width, toggle));
+                continue;
+            }
             if (key.endsWith("_tools")) {
                 initMarkRow(key.substring(0, key.length() - 6), x, y, width);
                 continue;
@@ -167,6 +210,17 @@ final class MoveSetConditionsScreen extends AbstractContainerScreen<HeartDashboa
 
     private void sync() {
         snapshot = menu.snapshot();
+        var advertised = snapshot.getList("MoveConditionIds", Tag.TAG_STRING);
+        if (advertised.isEmpty()) {
+            availableAddons = Set.of();
+        } else {
+            var ids = new java.util.HashSet<ResourceLocation>();
+            for (var entry : advertised) {
+                var id = ResourceLocation.tryParse(entry.getAsString());
+                if (id != null) ids.add(id);
+            }
+            availableAddons = ids;
+        }
         table = null;
         move = null;
         moveIndex = -1;
@@ -190,6 +244,29 @@ final class MoveSetConditionsScreen extends AbstractContainerScreen<HeartDashboa
         for (var row : ruleRows) syncRule(row);
         refreshing = false;
         for (var row : markRows) syncMark(row);
+        for (var row : addonRows) syncAddon(row);
+    }
+
+    private void syncAddon(AddonRow row) {
+        boolean enabled = move != null && move.config().addonConditionEnabled(row.id);
+        boolean available = availableAddons.contains(row.id);
+        row.toggle.active = canEdit(MoveRules.ADDON_CONDITION) && (enabled || available && move.config().canEnableAddonCondition());
+        row.toggle.setMessage(Component.translatable("dashboard.sablelife.choice_" + (enabled ? "on" : "off")));
+        var definition = MoveSetConditionRegistry.find(row.id);
+        Component help = !available ? tr("addon_condition_missing")
+                : !enabled && move != null && !move.config().canEnableAddonCondition() ? tr("addon_condition_limit")
+                : definition != null && I18n.exists(definition.helpKey()) ? Component.translatable(definition.helpKey())
+                : row.label;
+        row.toggle.setTooltip(Tooltip.create(help));
+        if (!row.toggle.active && getFocused() == row.toggle) setFocused(null);
+    }
+
+    private void toggleAddon(ResourceLocation id) {
+        if (moveIndex < 0 || !canEdit(MoveRules.ADDON_CONDITION)) return;
+        boolean enabled = move.config().addonConditionEnabled(id);
+        if (!enabled && (!availableAddons.contains(id) || !move.config().canEnableAddonCondition())) return;
+        PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId, snapshot.getInt("Revision"),
+                tableId, "move_set", MoveRules.ADDON_CONDITION, enabled ? 0 : 1, moveIndex + "|" + id));
     }
 
     private void syncRule(RuleRow row) {
@@ -272,6 +349,7 @@ final class MoveSetConditionsScreen extends AbstractContainerScreen<HeartDashboa
     }
 
     private Component label(String key) {
+        if (key.equals("dispatchFar")) return tr("rule_label_dispatchFar", ModuleFields.MOVE_TARGET_DISTANCE_MAX);
         // Angular speed has a different unit from translation, but uses the same saved field.
         if (key.equals(MOTION_THRESHOLD) && move != null
                 && ModuleFields.moveRules().stream().filter(field -> field.key().equals(MOTION)).findFirst()
@@ -319,6 +397,8 @@ final class MoveSetConditionsScreen extends AbstractContainerScreen<HeartDashboa
         }
         for (var row : markRows) text(graphics, tr(row.kind + "_tools"), row.x, row.y, row.width, INPUT_OFFSET,
                 row.mark.active || row.clear.active ? 0xE6D8EA : 0x908994);
+        for (var row : addonRows) text(graphics, row.label, row.x, row.y, row.width, INPUT_OFFSET,
+                row.toggle.active ? 0xE6D8EA : 0x908994);
         LifeUiStyle.drawPageNumber(graphics, font, Component.literal((page + 1) + " / " + pages.size()), previous, next, 0, 0);
     }
 

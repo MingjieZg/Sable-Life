@@ -1,15 +1,23 @@
 package dev.sablelife.module;
 
+import dev.sablelife.api.moveset.MoveSetConditionRegistry;
 import dev.sablelife.heart.HeartBlockEntity;
 import net.minecraft.world.entity.LivingEntity;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.ryanhcode.sable.Sable;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.jetbrains.annotations.Nullable;
 
 /** Move set owns these rules. Legacy setting keys remain stable for existing move saves. */
 public final class MoveRules {
@@ -18,6 +26,8 @@ public final class MoveRules {
     static final String DAMAGE_SCOPE = "dispatchDamageScope", CHANNEL = "dispatchSignalChannel", CHANNEL_MODE = "dispatchSignalMode";
     static final String RESULT = "dispatchResult", MOTION = "dispatchMotion", MOTION_THRESHOLD = "dispatchMotionThreshold";
     static final String STAGE_LIMIT = "dispatchStageLimit", TARGET_GATE = "dispatchTargetGate";
+    public static final String ADDON_CONDITION = "addon_condition";
+    private static final int MAX_ADDON_CONDITIONS = 16;
     public static final String DAMAGE_MARK = "DamageMark", GROUND_MARK = "GroundMark";
     private static final Set<String> TARGET_CONDITIONS = Set.of("target", "dispatchNear", "dispatchFar",
             "dispatchCone", "dispatchFront", "lineOfSight", SightMemory.FIELD, "inheritMoveTarget");
@@ -26,11 +36,13 @@ public final class MoveRules {
     private static final Set<String> DAMAGE_FIELDS = Set.of(DAMAGE, DAMAGE_THRESHOLD, DAMAGE_WINDOW, DAMAGE_SCOPE,
             "damage_mark", "damage_preview", "damage_clear");
     private static final Set<String> GROUND_ACTIONS = Set.of("ground_mark", "ground_preview", "ground_clear");
-    private static final Set<String> EXTRA_FIELDS = Set.of(CHANNEL, CHANNEL_MODE, RESULT, MOTION, MOTION_THRESHOLD, STAGE_LIMIT, TARGET_GATE);
+    private static final Set<String> EXTRA_FIELDS = Set.of(CHANNEL, CHANNEL_MODE, RESULT, MOTION, MOTION_THRESHOLD,
+            STAGE_LIMIT, TARGET_GATE, ADDON_CONDITION);
     private final UUID id;
     private String name="";
     private boolean enabled=true;
     private final CompoundTag settings=new CompoundTag();
+    private List<ResourceLocation> addonConditions = List.of();
     private MoveObstacle.Mark obstacleMark;
     private ModuleAnchor damageMark, groundMark;
     public MoveRules(){this(UUID.randomUUID());}
@@ -56,7 +68,28 @@ public final class MoveRules {
     int stageLimit() { return (int) value(STAGE_LIMIT); }
     boolean requiresTarget() { return !reactionEnabled() || value(TARGET_GATE) == 1; }
     boolean reactionEnabled() {
-        return obstacleEnabled() || damageEnabled() || signalChannel() >= 0 || outcome() != 0 || motion() != 0 || stageLimit() > 0;
+        return obstacleEnabled() || damageEnabled() || signalChannel() >= 0 || outcome() != 0 || motion() != 0
+                || stageLimit() > 0 || hasAddonConditions();
+    }
+    boolean hasAddonConditions() { return !addonConditions.isEmpty(); }
+    public List<ResourceLocation> addonConditions() { return addonConditions; }
+    public boolean addonConditionEnabled(ResourceLocation id) { return addonConditions.contains(id); }
+    public boolean canEnableAddonCondition() { return addonConditions.size() < MAX_ADDON_CONDITIONS; }
+
+    boolean setAddonCondition(ResourceLocation id, boolean enabled) {
+        if (enabled == addonConditionEnabled(id)) return true;
+        if (enabled && !canEnableAddonCondition()) return false;
+        var updated = new ArrayList<>(addonConditions);
+        if (enabled) updated.add(id);
+        else updated.remove(id);
+        addonConditions = List.copyOf(updated);
+        return true;
+    }
+
+    static @Nullable ResourceLocation parseAddonCondition(String value) {
+        if (value.length() > MoveSetConditionRegistry.MAX_ID_LENGTH) return null;
+        var id = ResourceLocation.tryParse(value);
+        return id != null && id.toString().equals(value) ? id : null;
     }
     static boolean targetCondition(String key) { return TARGET_CONDITIONS.contains(key); }
     public static boolean obstacleField(String key) { return OBSTACLE_FIELDS.contains(key); }
@@ -83,6 +116,11 @@ public final class MoveRules {
         if (obstacleMark != null) tag.put("ObstacleMark", obstacleMark.save());
         if (damageMark != null) tag.put(DAMAGE_MARK, damageMark.save());
         if (groundMark != null) tag.put(GROUND_MARK, groundMark.save());
+        if (hasAddonConditions()) {
+            var list = new ListTag();
+            addonConditions.forEach(id -> list.add(StringTag.valueOf(id.toString())));
+            tag.put("AddonConditions", list);
+        }
         return tag;
     }
     public static MoveRules load(CompoundTag tag){
@@ -94,6 +132,11 @@ public final class MoveRules {
         if (tag.contains("ObstacleMark")) rules.obstacleMark = MoveObstacle.Mark.load(tag.getCompound("ObstacleMark"));
         if (tag.contains(DAMAGE_MARK)) rules.damageMark = ModuleAnchor.load(tag.getCompound(DAMAGE_MARK));
         if (tag.contains(GROUND_MARK)) rules.groundMark = ModuleAnchor.load(tag.getCompound(GROUND_MARK));
+        for (var entry : tag.getList("AddonConditions", Tag.TAG_STRING)) {
+            var id = parseAddonCondition(entry.getAsString());
+            if (id != null) rules.setAddonCondition(id, true);
+            if (!rules.canEnableAddonCondition()) break;
+        }
         return rules;
     }
     public boolean targetPresent(HeartBlockEntity heart) { return select(heart, false) != null; }

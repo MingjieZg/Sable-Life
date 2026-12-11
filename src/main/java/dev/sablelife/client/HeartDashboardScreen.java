@@ -677,7 +677,35 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
     }
     private int tickCount;
     private int datapackRevision = -1;
-    @Override protected void containerTick() { super.containerTick(); tickCount++; sync();if(pendingJump!=null&&snapshot.hasUUID("Selected")&&snapshot.getUUID("Selected").equals(pendingJump)){var target=selected();if(pendingMove>=0&&target!=null&&target.type().equals("move_set")&&!target.moveSet().moves().isEmpty()){int move=pendingMove;pendingJump=null;pendingMove=-1;minecraft.setScreen(new MoveSetScreen(menu,minecraft.player.getInventory(),title,target.id(),move));}else{pendingJump=null;pendingMove=-1;}} }
+    @Override protected void containerTick() {
+        super.containerTick();
+        tickCount++;
+        sync();
+        if (menu.takeConditionReturn() && resumeMoveConditions()) return;
+        if (pendingJump != null && snapshot.hasUUID("Selected") && snapshot.getUUID("Selected").equals(pendingJump)) {
+            var target = selected();
+            int move = pendingMove;
+            pendingJump = null;
+            pendingMove = -1;
+            if (move >= 0 && target != null && target.type().equals("move_set") && !target.moveSet().moves().isEmpty())
+                minecraft.setScreen(new MoveSetScreen(menu, minecraft.player.getInventory(), title, target.id(), move));
+        }
+    }
+
+    private boolean resumeMoveConditions() {
+        if (!snapshot.hasUUID("ConditionMove") || minecraft.player == null) return false;
+        var table = selected();
+        if (table == null || !table.type().equals("move_set")) return false;
+        var id = snapshot.getUUID("ConditionMove");
+        var moves = table.moveSet().moves();
+        for (int index = 0; index < moves.size(); index++) {
+            if (!moves.get(index).config().id().equals(id)) continue;
+            new MoveSetScreen(menu, minecraft.player.getInventory(), title, table.id(), index)
+                    .openConditions(id, snapshot.getString("ConditionRow"));
+            return true;
+        }
+        return false;
+    }
     private void sync() {
         int previousRevision = snapshot.getInt("Revision");
         var data = menu.getSlot(0).getItem().getOrDefault(net.minecraft.core.component.DataComponents.CUSTOM_DATA, net.minecraft.world.item.component.CustomData.EMPTY);

@@ -8,6 +8,9 @@ Changes since the [0.1.440 stable release](releases/0.1.440_EN.md), including th
 
 #### Move Sets
 
+- The Add Module picker uses the same row height as the action list. Maximum target distance shows its input cap. Ground contact, damage-part and obstacle marking return to the same move's Conditions page.
+- Java addons can [register Move Set conditions](MODULE_ADDON_API.md#move-set-conditions). Enable them per move and combine them with built-in conditions for server-side selection and Priority interruption. Saved choices survive addon removal. Entry 180.
+
 - Open Conditions from a move to see its name above a paged, two-column editor. Priority mode, weight, cooldown and rest after the move are on the Timing tab. Conditions can check a wireless channel's power or rising edge, the previous move's hit, miss, interruption or completion, actual damage to a marked substructure, the core's motion or ground contact, and the number of uses in the current health phase. Existing moves keep their behavior. Enabled conditions must all pass, and a reaction move can also require a target. Entry 179.
 - Choose a wireless channel on this core, the required signal and an optional previous move result. Set the result to No requirement to use the channel alongside any other enabled conditions. Condition labels use consistent alignment and spacing.
 - Hit and Miss read confirmed outcomes from direct Flame, Melee, Pulse, Arrow, Gun, Mortar and Homing actions. In-flight attacks stay pending, and unresolved attacks stay unconfirmed. Completed and Interrupted follow the move timeline.
@@ -129,6 +132,8 @@ Changes since the [0.1.440 stable release](releases/0.1.440_EN.md), including th
 
 #### Terrain Collision and Floor Protection
 
+- Foot marking reopens the marked area's editor. Going back shows that area in the list, and canceling a new mark returns to the list.
+
 - Protect supporting floor now checks for landings during the same movement sweep used for collision breaking. For unusual feet, Core Settings lets you mark one or more protected foot zones that follow their respective parts. Entry 172.
 - Mark a foot protection area with a single click, then name it and set its X, Y and Z dimensions in the editor. Existing areas keep their bounds. Entry 173.
 - Each core supports up to 32 foot protection areas. Marked Substructure uses the actual collisions of the marked part. The X, Y and Z inputs are disabled in this mode, and the saved dimensions are available when switching back to a custom area. Terrain breaking uses the structure's actual scale, and floor protection can recognize landings from the preceding physics pose. Entry 174.
@@ -142,8 +147,7 @@ Changes since the [0.1.440 stable release](releases/0.1.440_EN.md), including th
 - Allow Override and the charge, duration and cooldown inputs are available below Detached limb cleanup on page 7 of Creative Heart Core settings. Turning Allow Override off disables those inputs and keeps the saved times. Manual revision 297.
 - Aim the Override Tool at an active creature to check its status from up to 64 blocks away with a clear view. Hold Use within interaction range to charge. Moving, taking attack damage, releasing Use or leaving range interrupts charging. Charge, control and cooldown default to 5, 15 and 45 seconds. The controlled core uses the operator's faction when available. A bound Command Wand can designate attack targets during control. Entry 148.
 - The Override Tool shows why a core cannot be overridden, including ownership, faction membership and the target whitelist. After enabling Allow Override, select one or more Protected modules on Core Settings page 7. An active trigger on any selected module prevents or interrupts charging. Entry 168.
-- Creative Heart Core settings add Override output channel on page 7. A successful takeover sends one strength-15, one-second pulse to the chosen enabled wireless channel (1–65535) in either Sequence mode. The default, 0, disables the output. A mechanical lock and amethyst chime confirm the takeover. The operator hears a private warning once with 3 seconds left, and a low sound marks the end. Entry 148, manual revision 301.
-- The Override Tool plays a low metallic click and a harp note together once per second while charging. The harp climbs the scale in distinct steps and grows louder as the charge progresses.
+- Creative Heart Core settings add Override output channel on page 7. A successful takeover sends one strength-15, one-second pulse to the chosen enabled wireless channel (1–65535) in either Sequence mode. The default, 0, disables the output. The operator hears a private warning once with 3 seconds left, and a low sound marks the end. Entry 148, manual revision 301.
 - The Override HUD stays visible as your aim grazes the creature’s edge or crosses a narrow gap within a margin of up to 0.8 blocks. Preview still requires a clear line of sight. Charging requires aiming directly at a valid body block within interaction reach.
 - The Override Tool sits lower and appears smaller in first person, leaving more of the view clear.
 - Factions administrators create from the core's faction page display Created by Server. The creature joins the new faction, and the administrator can join separately in Details. Existing player factions retain their owners. Entry 169.
@@ -185,6 +189,8 @@ Changes since the [0.1.440 stable release](releases/0.1.440_EN.md), including th
 - Existing Photomancy blueprints restore Item Display models with their module settings and remapped marks. Large Item Display snapshots are sent in parts to compatible clients, and queued full refreshes restore displays after an interruption.
 
 #### Interface and Manual
+
+- Fixed the Russian Sensor Mine Release sound label and restored the Complete Protection instructions to Core Troubleshooting.
 
 - The dashboard's module search field matches the width and edges of Core settings. The Module Manager button's left edge aligns with Wireless Channel.
 - The Add Module screen has a UI density control aligned with Functions, and Back aligns with Presets.

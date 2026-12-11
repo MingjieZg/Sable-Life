@@ -106,7 +106,7 @@ public final class CoreOverrideAudioGameTests {
             player.releaseUsingItem();
             h.assertTrue(CoreOverride.active(core) == null && operator.heard(SoundEvents.PISTON_EXTEND).isEmpty()
                             && operator.heard(SoundEvents.PISTON_CONTRACT).isEmpty()
-                            && operator.heard(SoundEvents.AMETHYST_BLOCK_CHIME).isEmpty(),
+                            && operator.heard(SoundEvents.BEACON_DEACTIVATE).isEmpty(),
                     "An early release made an override success or lease ending sound");
 
             var hitWorld = SableBodyProbe.toWorld(h.getLevel(), hit.getLocation());
@@ -125,12 +125,21 @@ public final class CoreOverrideAudioGameTests {
         });
     }
 
-    @GameTest(template = "combat", batch = "core_override_audio_charge", timeoutTicks = 85)
-    public static void HeldChargeTicksLayerAnAscendingNoteOnEachMetallicClick(GameTestHelper h) {
+    @GameTest(template = "combat", batch = "core_override_audio_charge", timeoutTicks = 115)
+    public static void FiveSecondChargePlaysThreeLayersAndConfirmsOnTheFinalBeat(GameTestHelper h) {
+        checkHeldCharge(h, 5);
+    }
+
+    @GameTest(template = "combat", batch = "core_override_audio_charge_cap", timeoutTicks = 360)
+    public static void LongChargeKeepsTheTwoRisingLayersAtPitchTwoAfterTheFifteenthBeat(GameTestHelper h) {
+        checkHeldCharge(h, 17);
+    }
+
+    private static void checkHeldCharge(GameTestHelper h, int seconds) {
         var core = core(h, 6).core();
         var author = TestActors.creative(h.getLevel());
         author.setPos(worldCore(core).add(0, 0, 3));
-        h.assertTrue(core.editCore(author, CoreOverrideSettings.CHARGE, 4, ""), "Could not configure a four-second charge");
+        h.assertTrue(core.editCore(author, CoreOverrideSettings.CHARGE, seconds, ""), "Could not configure charge time");
         var operator = new Listener(h, "OverClickOp", worldCore(core).add(0, 0, 3));
         var witness = new Listener(h, "OverClickView", worldCore(core).add(2, 0, 3));
         var player = operator.player;
@@ -150,35 +159,47 @@ public final class CoreOverrideAudioGameTests {
             long started = h.getLevel().getGameTime();
             h.assertTrue(player.gameMode.useItem(player, h.getLevel(), tool, InteractionHand.MAIN_HAND).consumesAction()
                             && player.isUsingItem(), "Could not begin charging for the click test");
-            h.runAfterDelay(19, () -> h.assertTrue(witness.heard(SoundEvents.IRON_TRAPDOOR_CLOSE).isEmpty()
-                            && witness.heard(SoundEvents.NOTE_BLOCK_HARP.value()).isEmpty(),
+            h.runAfterDelay(19, () -> h.assertTrue(witness.heard(SoundEvents.EXPERIENCE_ORB_PICKUP).isEmpty()
+                            && witness.heard(SoundEvents.IRON_DOOR_OPEN).isEmpty()
+                            && witness.heard(SoundEvents.BEACON_POWER_SELECT).isEmpty(),
                     "Charge audio played before one second"));
-            h.runAfterDelay(61, () -> {
-                h.assertTrue(player.isUsingItem() && CoreOverride.active(core) == null, "The four-second charge ended early");
+            long completionTick = seconds * 20L;
+            h.runAfterDelay(completionTick - 1, () -> h.assertTrue(player.isUsingItem()
+                            && CoreOverride.active(core) == null && witness.heard(SoundEvents.BEACON_DEACTIVATE).isEmpty(),
+                    "Charge ended or played its confirmation early"));
+            h.runAfterDelay(completionTick + 2, () -> {
+                h.assertTrue(!player.isUsingItem() && CoreOverride.active(core) != null, "Override did not complete");
                 for (var listener : List.of(operator, witness)) {
-                    var clicks = listener.packets(SoundEvents.IRON_TRAPDOOR_CLOSE);
-                    h.assertTrue(clicks.stream().map(click -> click.gameTime() - started).toList().equals(List.of(20L, 40L, 60L)),
-                            "Expected one charge click at ticks 20, 40 and 60, heard " + clicks);
-                    var notes = listener.packets(SoundEvents.NOTE_BLOCK_HARP.value());
-                    h.assertTrue(notes.size() == clicks.size(), "Expected one musical note for each charge click, heard " + notes);
-                    float[] expectedVolumes = {.20F, .28F, .36F};
-                    int[] expectedNotes = {6, 8, 10};
-                    for (int index = 0; index < clicks.size(); index++) {
-                        var click = clicks.get(index);
-                        var packet = click.packet();
-                        h.assertTrue(packet.getVolume() == .50F && packet.getPitch() == .75F && click.point().distanceTo(hitWorld) < .3,
-                                "Charge click did not keep the configured pitch, volume, and strike origin");
-                        var note = notes.get(index);
-                        float expectedPitch = (float) Math.pow(2.0, (expectedNotes[index] - 12) / 12.0);
-                        h.assertTrue(note.gameTime() == click.gameTime() && note.point().equals(click.point())
-                                        && Math.abs(note.packet().getPitch() - expectedPitch) < .0001F
-                                        && Math.abs(note.packet().getVolume() - expectedVolumes[index]) < .0001F,
-                                "Charge note did not match the click's timing and origin or its expected pitch and gain at tick "
-                                        + (click.gameTime() - started));
+                    var orbs = listener.packets(SoundEvents.EXPERIENCE_ORB_PICKUP);
+                    var doors = listener.packets(SoundEvents.IRON_DOOR_OPEN);
+                    var beacons = listener.packets(SoundEvents.BEACON_POWER_SELECT);
+                    h.assertTrue(orbs.size() == seconds && doors.size() == seconds && beacons.size() == seconds,
+                            "Expected all three charge layers once per second through completion");
+                    for (int index = 0; index < seconds; index++) {
+                        var orb = orbs.get(index);
+                        var door = doors.get(index);
+                        var beacon = beacons.get(index);
+                        float expectedPitch = Math.min(2, .6F + .1F * index);
+                        h.assertTrue(orb.gameTime() - started == 20L * (index + 1)
+                                        && door.gameTime() == orb.gameTime() && beacon.gameTime() == orb.gameTime()
+                                        && orb.point().distanceTo(hitWorld) < .3
+                                        && door.point().equals(orb.point()) && beacon.point().equals(orb.point())
+                                        && Math.abs(orb.packet().getPitch() - expectedPitch) < .0001F
+                                        && Math.abs(door.packet().getPitch() - expectedPitch) < .0001F
+                                        && beacon.packet().getPitch() == 1,
+                                "Incorrect charge beat timing, point, or pitch at second " + (index + 1));
                     }
-                    h.assertTrue(listener.heard(SoundEvents.NOTE_BLOCK_BIT.value()).isEmpty(), "Old charge notes still played");
+                    var confirmation = listener.packets(SoundEvents.BEACON_DEACTIVATE);
+                    h.assertTrue(confirmation.size() == 1 && confirmation.getFirst().gameTime() - started == completionTick
+                                    && confirmation.getFirst().packet().getPitch() == 1
+                                    && confirmation.getFirst().point().equals(orbs.getLast().point()),
+                            "The beacon confirmation did not play once on completion at pitch 1");
+                    h.assertTrue(listener.heard(SoundEvents.IRON_TRAPDOOR_CLOSE).isEmpty()
+                                    && listener.heard(SoundEvents.NOTE_BLOCK_HARP.value()).isEmpty()
+                                    && listener.heard(SoundEvents.AMETHYST_BLOCK_CHIME).isEmpty(),
+                            "The previous charge or confirmation sounds still played");
                 }
-                player.releaseUsingItem();
+                bothAt(h, operator, witness, SoundEvents.PISTON_EXTEND, hitWorld);
                 h.succeed();
             });
         });

@@ -57,8 +57,6 @@ public class OverrideToolItem extends Item {
     public static final double PREVIEW_RANGE = 64;
     private static final int HUD_INTERVAL = 5;
     private static final int TICKS_PER_SECOND = 20;
-    // Vanilla note block pitches for C, D, E, G, A and the next C.
-    private static final int[] CHARGE_NOTES = {6, 8, 10, 13, 15, 18};
     private static final int MAX_NAME_LENGTH = 64;
     private static final double MAX_CHARGE_RANGE = 16;
     private static final double MOVEMENT_TOLERANCE_SQUARED = .75 * .75;
@@ -184,8 +182,9 @@ public class OverrideToolItem extends Item {
         if (finished) {
             CHARGES.remove(player);
             if (CoreOverride.tryActivate(aim.core(), player, point)) {
-                server.playSound(null, point.x, point.y, point.z, SoundEvents.AMETHYST_BLOCK_CHIME,
-                        SoundSource.PLAYERS, 1, 1.35F);
+                playChargeBeat(server, point, ticks / TICKS_PER_SECOND);
+                server.playSound(null, point.x, point.y, point.z, SoundEvents.BEACON_DEACTIVATE,
+                        SoundSource.PLAYERS, 1, 1);
                 server.sendParticles(AMBER, point.x, point.y, point.z, 12, .14, .14, .14, 0);
             }
             player.stopUsingItem();
@@ -194,22 +193,20 @@ public class OverrideToolItem extends Item {
         }
 
         if (ticks > 0 && ticks % TICKS_PER_SECOND == 0) {
-            server.playSound(null, point.x, point.y, point.z, SoundEvents.IRON_TRAPDOOR_CLOSE,
-                    SoundSource.PLAYERS, .5F, .75F);
-            float chargeProgress = (float) ticks / charge.durationTicks();
-            server.playSound(null, point.x, point.y, point.z, SoundEvents.NOTE_BLOCK_HARP.value(),
-                    SoundSource.PLAYERS, .12F + .32F * chargeProgress, chargeNotePitch(ticks, charge.durationTicks()));
+            playChargeBeat(server, point, ticks / TICKS_PER_SECOND);
             server.sendParticles(AMBER, point.x, point.y, point.z, 2, .06, .06, .06, 0);
         }
         if (ticks % HUD_INTERVAL == 0) updateHud(player, progress(charge, ticks));
     }
 
-    private static float chargeNotePitch(int ticks, int durationTicks) {
-        int beatIndex = ticks / TICKS_PER_SECOND - 1;
-        int lastBeat = (durationTicks - 1) / TICKS_PER_SECOND - 1;
-        int lastStep = Math.min(lastBeat, CHARGE_NOTES.length - 1);
-        int step = beatIndex * lastStep / Math.max(1, lastBeat);
-        return (float) Math.pow(2.0, (CHARGE_NOTES[step] - 12) / 12.0);
+    private static void playChargeBeat(ServerLevel level, Vec3 point, int elapsedSeconds) {
+        float pitch = Math.min(5 + elapsedSeconds, 20) / 10F;
+        level.playSound(null, point.x, point.y, point.z, SoundEvents.EXPERIENCE_ORB_PICKUP,
+                SoundSource.PLAYERS, .65F, pitch);
+        level.playSound(null, point.x, point.y, point.z, SoundEvents.IRON_DOOR_OPEN,
+                SoundSource.PLAYERS, .35F, pitch);
+        level.playSound(null, point.x, point.y, point.z, SoundEvents.BEACON_POWER_SELECT,
+                SoundSource.PLAYERS, .25F, 1);
     }
 
     @Override

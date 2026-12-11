@@ -1,13 +1,19 @@
 package dev.sablelife.module;
 
+import com.mojang.logging.LogUtils;
+import dev.sablelife.api.module.ModuleDefinition.Core;
+import dev.sablelife.api.moveset.MoveSetConditionRegistry;
 import dev.sablelife.diagnostics.CoreProfiler;
 import dev.sablelife.heart.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import java.util.*;
 
 /** Move set owns conditions, weighted/priority selection and direct action timing. */
 public final class ModuleMoveSet {
+    private static final Set<ResourceLocation> LOGGED_ADDON_FAILURES = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private record Signal(WirelessChannel channel, boolean high, long tick, boolean rising) {}
     private record Finished(MoveOutcome.Run outcome, boolean interrupted) {}
     private static final class State {
@@ -436,9 +442,32 @@ public final class ModuleMoveSet {
         if (!extraConditionsReady(heart, state, rules, now)) return false;
         if (rules.reactionEnabled() && !ignore && !rules.withinHealthPhase(heart)) return false;
         if (rules.damageEnabled() && (damageProgress(state, rules, now) < rules.damageThreshold() || !partAvailable(heart, rules))) return false;
-        if (!rules.obstacleEnabled()) return true;
-        var region = table.obstacles().get(move);
-        return region != null && !state.consumedObstacles.contains(region) && obstacleResult(heart, region) == 1;
+        if (rules.obstacleEnabled()) {
+            var region = table.obstacles().get(move);
+            if (region == null || state.consumedObstacles.contains(region) || obstacleResult(heart, region) != 1) return false;
+        }
+        return !rules.hasAddonConditions() || addonConditionsReady(heart, table.module(), rules);
+    }
+
+    static Core conditionCoreType(HeartBlockEntity heart) {
+        return heart.isControlCore() ? Core.REDSTONE : heart.isSurvivalCore() ? Core.SURVIVAL : Core.HEART;
+    }
+
+    private static boolean addonConditionsReady(HeartBlockEntity heart, VirtualModule table, MoveRules rules) {
+        var coreType = conditionCoreType(heart);
+        var context = new MoveSetConditionRegistry.Context((ServerLevel) heart.getLevel(), heart.creatureId(),
+                coreType, table.id(), rules.id());
+        for (var id : rules.addonConditions()) {
+            var definition = MoveSetConditionRegistry.find(id);
+            if (definition == null || !definition.cores().contains(coreType)) return false;
+            try {
+                if (!definition.test().test(context)) return false;
+            } catch (RuntimeException failure) {
+                if (LOGGED_ADDON_FAILURES.add(id)) LogUtils.getLogger().warn("Move condition {} failed", id, failure);
+                return false;
+            }
+        }
+        return true;
     }
 
     private MoveSet.Move findInterrupt(HeartBlockEntity heart, MoveSetOrder.Table table, State state,

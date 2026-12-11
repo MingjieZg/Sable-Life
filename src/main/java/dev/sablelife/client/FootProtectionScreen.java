@@ -27,6 +27,7 @@ final class FootProtectionScreen extends Screen {
     private Button add, previous, next;
     private boolean editable;
     private int x, y, panelWidth, panelHeight, page, capacity;
+    private int areaToReveal = -1;
 
     FootProtectionScreen(HeartSettingsScreen parent) {
         super(tr("title"));
@@ -57,18 +58,30 @@ final class FootProtectionScreen extends Screen {
         return List.copyOf(result);
     }
 
-    void openArea(UUID id) {
+    boolean openArea(UUID id) {
         var entries = areas(menu.snapshot());
         for (int index = 0; index < entries.size(); index++) {
             var area = entries.get(index);
             if (area.id().equals(id)) {
+                areaToReveal = index;
                 Minecraft.getInstance().setScreen(new FootAreaEditor(this, area, index + 1));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    HeartSettingsMenu menu() { return menu; }
+
+    void revealArea(UUID id) {
+        var entries = areas(menu.snapshot());
+        for (int index = 0; index < entries.size(); index++) {
+            if (entries.get(index).id().equals(id)) {
+                areaToReveal = index;
                 return;
             }
         }
     }
-
-    HeartSettingsMenu menu() { return menu; }
 
     Area area(UUID id, CompoundTag snapshot) {
         return areas(snapshot).stream().filter(area -> area.id().equals(id)).findFirst().orElse(null);
@@ -78,6 +91,10 @@ final class FootProtectionScreen extends Screen {
         rowButtons.clear();
         panelWidth = Math.min(320, width - 20);
         capacity = Math.clamp((height - 105) / ROW_HEIGHT, 1, ManualFootProtection.LIMIT);
+        if (areaToReveal >= 0) {
+            page = areaToReveal / capacity;
+            areaToReveal = -1;
+        }
         panelHeight = ROW_TOP + capacity * ROW_HEIGHT + 34;
         x = (width - panelWidth) / 2;
         y = (height - panelHeight) / 2;

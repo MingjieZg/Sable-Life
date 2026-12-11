@@ -104,7 +104,7 @@ public final class ManualScreen extends Screen {
         sidebar=Math.min(165,Math.max(92,panelWidth/3));bodyX=x+sidebar+12;bodyY=y+88;bodyWidth=panelWidth-sidebar-20;bodyHeight=panelHeight-111;
         listRowHeight=Math.max(14,Math.round(21*textScale()));listSlots=Math.max(1,(panelHeight-87)/listRowHeight);listPage=Math.clamp(listPage,0,Math.max(0,(matches().size()-1)/listSlots));
         var language = categoryColumnButton(Component.translatable("language_picker.sablelife.button"),
-                "guides", y + 8, () -> minecraft.setScreen(new LanguagePickerScreen(this)));
+                "signal", y + 8, () -> minecraft.setScreen(new LanguagePickerScreen(this)));
         language.setTooltip(Tooltip.create(Component.translatable("language_picker.sablelife.help")));
         headerTitleWidth = language.getX() - x - 14;
         var density = categoryColumnButton(tr("density", Component.translatable("dashboard.sablelife.density_"+LifeUiStyle.density())),

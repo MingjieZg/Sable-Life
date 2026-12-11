@@ -15,6 +15,7 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
     private enum Tab { ACTIONS, TIMING }
 
     private static final int RULES_START_Y = 78, RULES_ROW_HEIGHT = 18;
+    private static final int ACTION_ROW_HEIGHT = 15, ACTION_ROW_SPACING = ACTION_ROW_HEIGHT + 2;
     private static final List<String> TIMING_RULES = List.of("dispatchWeight", "dispatchRepeat", "dispatchInterrupt",
             "dispatchCooldown", "dispatchBusy", "dispatchRest");
     private final UUID tableId;
@@ -74,15 +75,22 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
     }
 
     private void openConditions() {
-        if (current() == null || minecraft.player == null) return;
-        minecraft.setScreen(conditionPanels.computeIfAbsent(selected, id ->
-                new MoveSetConditionsScreen(this, menu, minecraft.player.getInventory(), tableId, id)));
+        if (current() != null) openConditions(selected, "");
+    }
+
+    void openConditions(UUID moveId, String initialRow) {
+        var client = net.minecraft.client.Minecraft.getInstance();
+        if (client.player == null) return;
+        var panel = conditionPanels.computeIfAbsent(moveId, id ->
+                new MoveSetConditionsScreen(this, menu, client.player.getInventory(), tableId, id));
+        if (!initialRow.isEmpty()) panel.showRowOnOpen(initialRow);
+        client.setScreen(panel);
     }
 
     @Override protected void init(){
         imageWidth=Math.min(540,width-12);imageHeight=Math.min(330,height-12);
         leftWidth=Math.max(110,imageWidth*26/100);rightX=leftWidth+18;rightWidth=imageWidth-rightX-10;
-        moveSlots=Math.max(3,(imageHeight-116)/15);actionSlots=Math.max(2,Math.min(12,(imageHeight-150)/17));timelineY=88+actionSlots*17;
+        moveSlots=Math.max(3,(imageHeight-116)/15);actionSlots=Math.max(2,Math.min(12,(imageHeight-150)/ACTION_ROW_SPACING));timelineY=88+actionSlots*ACTION_ROW_SPACING;
         ruleFields = ModuleFields.moveRules().stream().filter(field -> TIMING_RULES.contains(field.key()))
                 .sorted(Comparator.comparingInt(field -> TIMING_RULES.indexOf(field.key()))).toList();
         int visibleRuleRows = (imageHeight - 24 - RULES_START_Y) / RULES_ROW_HEIGHT;
@@ -117,8 +125,8 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
     }
     private void initActions(){
         int mw=rightWidth-168;
-        for(int i=0;i<actionSlots;i++){final int n=i;int y=87+i*17;
-            actionButtons.add(button(Component.empty(),rightX,y,mw,15,()->{}));
+        for(int i=0;i<actionSlots;i++){final int n=i;int y=87+i*ACTION_ROW_SPACING;
+            actionButtons.add(button(Component.empty(),rightX,y,mw,ACTION_ROW_HEIGHT,()->{}));
             var start=input(rightX+mw+3,y,36,6,tr("start"));start.setHeight(14);start.setFilter(s->s.matches("[0-9]{0,3}(\\.[0-9]{0,2})?"));starts.add(start);
             applyButtons.add(button(Component.literal("✓"),rightX+mw+41,y,13,15,()->applyAction(n,false)));
             var duration=input(rightX+mw+57,y,36,6,tr("duration"));duration.setHeight(14);duration.setFilter(s->s.matches("[0-9]{0,3}(\\.[0-9]{0,2})?"));durations.add(duration);
@@ -133,8 +141,9 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
     }
     private void initPicker(){
         pickerSearch=input(rightX,81,rightWidth-55,40,tr("find_module"));pickerSearch.setValue(pickerText);pickerSearch.setHint(tr("find_module"));pickerSearch.setResponder(s->{pickerText=s;pickerPage=0;});
-        button(tr("cancel"),imageWidth-60,80,50,18,()->{picking=false;rebuildWidgets();});int count=Math.max(2,(imageHeight-145)/23);
-        for(int i=0;i<count;i++){final int n=i;pickerButtons.add(button(Component.empty(),rightX,104+i*23,rightWidth,21,()->{var list=candidates();int at=pickerPage*count+n;if(at<list.size()){send("action_add",0,list.get(at).id().toString());picking=false;rebuildWidgets();}}));}
+        button(tr("cancel"),imageWidth-60,80,50,18,()->{picking=false;rebuildWidgets();});
+        int count=Math.max(1,(imageHeight-145)/ACTION_ROW_SPACING);
+        for(int i=0;i<count;i++){final int n=i;pickerButtons.add(button(Component.empty(),rightX,104+i*ACTION_ROW_SPACING,rightWidth,ACTION_ROW_HEIGHT,()->{var list=candidates();int at=pickerPage*count+n;if(at<list.size()){send("action_add",0,list.get(at).id().toString());picking=false;rebuildWidgets();}}));}
         button(Component.literal("‹"),rightX,imageHeight-37,25,17,()->pickerPage=Math.max(0,pickerPage-1));
         button(Component.literal("›"),imageWidth-35,imageHeight-37,25,17,()->pickerPage=Math.min(Math.max(0,(candidates().size()-1)/count),pickerPage+1));
     }
