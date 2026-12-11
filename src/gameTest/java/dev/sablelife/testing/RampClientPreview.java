@@ -70,7 +70,7 @@ public final class RampClientPreview {
     var preview = previews.get(row);
     var remove = removals.get(row);
     if (key.startsWith("__output_face_")) {
-     if (!key.equals("__output_face_" + faceCount++) || !remark.visible || !preview.visible || !remove.visible
+     if (!key.equals("__output_face_" + ++faceCount) || !remark.visible || !preview.visible || !remove.visible
        || !preview.active || remark.getY() != preview.getY() || preview.getY() != remove.getY()
        || remark.getX() + remark.getWidth() >= preview.getX() || preview.getX() + preview.getWidth() >= remove.getX())
       throw new AssertionError("Misaligned controls on " + key);
@@ -82,7 +82,7 @@ public final class RampClientPreview {
    next.onPress();
    sync.invoke(screen.panel);
   } while (true);
-  if (faceCount != 7 || !foundAdd || !previous.active)
+  if (faceCount != 6 || !foundAdd || !previous.active)
    throw new AssertionError("Output face pagination lost rows: " + faceCount + ", add=" + foundAdd);
  }
  private static Object member(String key)throws Exception{var f=HeartDashboardScreen.class.getDeclaredField(key);f.setAccessible(true);return f.get(screen.panel);}
@@ -90,6 +90,12 @@ public final class RampClientPreview {
   var keys=((List<ModuleFields.Field>)member("parameters")).stream().map(ModuleFields.Field::key).toList();
   var boxes=(List<EditBox>)member("fields");var end=(EditBox)member("rampEnd");var start=boxes.get(keys.indexOf("redstoneRampStart"));
   if(!end.visible||!end.active||start.getY()!=end.getY()||start.getX()+start.getWidth()>=end.getX())throw new AssertionError("Ramp endpoints overlap or are not adjacent/editable");
+  if (!start.getValue().equals("0") || !end.getValue().equals("15"))
+   throw new AssertionError("Ramp strengths must display whole numbers: " + start.getValue() + " / " + end.getValue());
+  var duration = boxes.get(keys.indexOf("redstoneRampTime"));
+  if (!duration.getValue().equals("3.00")) throw new AssertionError("Ramp duration lost its decimal precision");
+  start.setValue("0.5");
+  if (!start.getValue().equals("0")) throw new AssertionError("Ramp start accepted a fractional strength");
   var choices=(List<Button>)member("choices");for(String key:List.of("redstoneInvert","redstoneMode"))if(choices.get(keys.indexOf(key)).active)throw new AssertionError("Ramp exposed ignored control: "+key);
   if(keys.contains("redstonePower")||keys.contains("redstoneRampEnd"))throw new AssertionError("Duplicate endpoint/fixed-power row");
   start.setValue("4");end.setValue("12");end.setFocused(true);var sync=HeartDashboardScreen.class.getDeclaredMethod("sync");sync.setAccessible(true);sync.invoke(screen.panel);

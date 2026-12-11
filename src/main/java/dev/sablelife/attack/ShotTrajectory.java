@@ -3,7 +3,6 @@ package dev.sablelife.attack;
 import dev.sablelife.module.*;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.compat.sable.SableBodyProbe;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.server.level.*;
 import net.minecraft.world.level.ClipContext;
@@ -20,26 +19,52 @@ public final class ShotTrajectory {
     }
     /** One shell per eligible, reachable target; single mode retains nearest feasible targeting. */
     public static List<Vec3> firingVelocities(ServerLevel world, HeartBlockEntity heart, VirtualModule module) {
+        return firingVelocities(world, heart, module, true);
+    }
+
+    public static List<Vec3> previewVelocities(ServerLevel world, HeartBlockEntity heart, VirtualModule module) {
+        return firingVelocities(world, heart, module, false);
+    }
+
+    /** Aim one summoned shell at the weapon's selected target. The weapon has already checked sight. */
+    public static Vec3 summonedVelocity(ServerLevel world, HeartBlockEntity heart, VirtualModule module, UUID targetId) {
+        var target = ModuleTargets.resolve(world, targetId, heart.creatureId());
+        if (target == null || !ModuleTargets.matches(target, module)) return null;
+        var delta = ModuleTargets.attackFeet(world, heart, module, target, null).subtract(ModuleCombat.nozzle(heart, module));
+        double range = module.value("targetRange");
+        return delta.lengthSqr() <= range * range ? ballisticVelocity(delta.add(0, .05, 0), module.value("speed")) : null;
+    }
+
+    private static List<Vec3> firingVelocities(ServerLevel world, HeartBlockEntity heart, VirtualModule module, boolean remember) {
         if (module.value("aimMode") == 0) return List.of(velocity(heart, module));
         var start = ModuleCombat.nozzle(heart, module);
         double range = module.value("targetRange"), speed = module.value("speed");
-        boolean requireSight = module.value("lineOfSight") == 1;
         boolean multiple = module.value("targetMultiple") == 1;
-        return ModuleTargets.aimedResults(world, heart, new AABB(start, start).inflate(range),
-                e -> ModuleTargets.matches(e, module) && SableBodyProbe.toWorld(world, e.position()).distanceToSqr(start) <= range * range,
-                ModuleTargets.comparator(heart, e -> SableBodyProbe.toWorld(world, e.position()).distanceToSqr(start)),
-                e -> requireSight && !ModuleTargets.visible(world, heart.creatureId(), start, e) ? null
-                        : ballisticVelocity(SableBodyProbe.toWorld(world, e.position()).add(0, .05, 0).subtract(start), speed),
-                ModuleTargets.attackTarget(heart, module), multiple).limit(multiple ? 64 : 1).toList();
+        var bounds = new AABB(start, start).inflate(range);
+        var aim = ModuleTargets.attackAim(heart, module);
+        java.util.function.ToDoubleFunction<net.minecraft.world.entity.LivingEntity> distance = target ->
+                ModuleTargets.attackFeet(world, heart, module, target, aim).distanceToSqr(start);
+        java.util.function.Predicate<net.minecraft.world.entity.LivingEntity> eligible =
+                e -> ModuleTargets.matches(e, module) && distance.applyAsDouble(e) <= range * range;
+        var order = ModuleTargets.comparator(heart, distance);
+        java.util.function.Function<net.minecraft.world.entity.LivingEntity, Vec3> velocity = target -> {
+            if (!ModuleTargets.attackVisible(world, heart, module, start, target, aim)) return null;
+            var delta = ModuleTargets.attackFeet(world, heart, module, target, aim).subtract(start);
+            return delta.lengthSqr() <= range * range ? ballisticVelocity(delta.add(0, .05, 0), speed) : null;
+        };
+        var results = ModuleTargets.attackResults(world, heart, module, bounds, eligible, order, velocity, aim, multiple, remember);
+        return results.limit(multiple ? 64 : 1).toList();
     }
     private static Vec3 ballisticVelocity(Vec3 delta, double speed) {
-        Vec3 solution = null;
+        int duration = 0;
+        double speedSquared = speed * speed;
         // Last feasible duration gives the high arc. Integer duration lands exactly at the snapshot.
         for (int ticks = 1; ticks <= 600; ticks++) {
-            var velocity = new Vec3(delta.x / ticks, delta.y / ticks + GRAVITY * (ticks - 1) / 2, delta.z / ticks);
-            if (velocity.y > 0 && velocity.lengthSqr() <= speed * speed) solution = velocity;
+            double x = delta.x / ticks, y = delta.y / ticks + GRAVITY * (ticks - 1) / 2, z = delta.z / ticks;
+            if (y > 0 && x * x + y * y + z * z <= speedSquared) duration = ticks;
         }
-        return solution;
+        return duration == 0 ? null : new Vec3(delta.x / duration,
+                delta.y / duration + GRAVITY * (duration - 1) / 2, delta.z / duration);
     }
     public static Vec3 velocity(HeartBlockEntity heart, VirtualModule module) {
         var forward = ModuleCombat.direction(heart, module).multiply(1, 0, 1);
@@ -51,7 +76,7 @@ public final class ShotTrajectory {
         var points = new ArrayList<Vec3>(); points.add(start);
         for (int i = 0; i < 600; i++) {
             var end = start.add(velocity);
-            if (!world.hasChunkAt(BlockPos.containing(end)) || end.y < world.getMinBuildHeight() - 16) break;
+            if (end.y < world.getMinBuildHeight() - 16 || !ModuleShot.loadedProjectilePath(world, start, end, 0)) break;
             var hit = world.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
             if (hit.getType() != HitResult.Type.MISS) {
                 var landing = SableBodyProbe.toWorld(world, hit.getLocation()); points.add(landing); return new Flight(points, landing);

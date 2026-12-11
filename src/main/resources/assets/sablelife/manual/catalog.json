@@ -1,5 +1,5 @@
 {
-  "revision": 253,
+  "revision": 317,
   "entries": [
     {
       "id": "getting_started",
@@ -43,7 +43,8 @@
           "manual.sablelife.core.example"
         ],
         "troubleshooting": [
-          "manual.sablelife.core.troubleshooting"
+          "manual.sablelife.core.troubleshooting",
+          "manual.sablelife.core.blueprint_factions"
         ]
       }
     },
@@ -473,6 +474,22 @@
       "module": "mortar"
     },
     {
+      "id": "sensor_mine",
+      "title": "dashboard.sablelife.type_sensor_mine",
+      "sections": {
+        "usage": [
+          "manual.sablelife.sensor_mine.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.sensor_mine.brief_example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.sensor_mine.brief_troubleshooting"
+        ]
+      },
+      "module": "sensor_mine"
+    },
+    {
       "id": "surface_field",
       "module": "surface_field",
       "title": "manual.sablelife.chapter.surface_field",
@@ -697,6 +714,22 @@
       "module": "armor"
     },
     {
+      "id": "entity_pass_through",
+      "title": "dashboard.sablelife.type_entity_pass_through",
+      "sections": {
+        "usage": [
+          "manual.sablelife.entity_pass_through.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.entity_pass_through.brief_example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.entity_pass_through.brief_troubleshooting"
+        ]
+      },
+      "module": "entity_pass_through"
+    },
+    {
       "id": "linear_movement",
       "title": "dashboard.sablelife.type_linear_movement",
       "sections": {
@@ -775,6 +808,22 @@
         ]
       },
       "module": "particles"
+    },
+    {
+      "id": "light_source",
+      "title": "dashboard.sablelife.type_light_source",
+      "sections": {
+        "usage": [
+          "manual.sablelife.light_source.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.light_source.brief_example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.light_source.brief_troubleshooting"
+        ]
+      },
+      "module": "light_source"
     },
     {
       "id": "health_bar",

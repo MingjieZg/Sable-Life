@@ -1,0 +1,237 @@
+package dev.sablelife.client;
+
+import com.mojang.logging.LogUtils;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.sublevel.ClientSubLevel;
+import dev.sablelife.SableLife;
+import dev.sablelife.module.LightSourceState;
+import foundry.veil.api.client.render.VeilLevelPerspectiveRenderer;
+import foundry.veil.api.client.render.VeilRenderSystem;
+import foundry.veil.api.client.render.light.data.PointLightData;
+import foundry.veil.api.client.render.light.renderer.LightRenderHandle;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+
+@EventBusSubscriber(modid = SableLife.MOD_ID, value = Dist.CLIENT)
+public final class LightSourceClient {
+    private static final int MAX_TRACKED_LIGHTS = 512;
+    private static final int MAX_RENDERED_LIGHTS = 24;
+    private static final int EXPIRY_TICKS = 60;
+    private static final double RENDER_DISTANCE = 64;
+    private static final int BLINK = 1;
+    private static final int GRADIENT = 2;
+    private static final Map<UUID, TrackedLight> TRACKED = new LinkedHashMap<>(16, 0.75F, true);
+    private static final ArrayList<VisibleLight> VISIBLE = new ArrayList<>();
+    private static final Comparator<VisibleLight> DISTANCE_ORDER = Comparator.comparingDouble(VisibleLight::distanceSquared)
+            .thenComparing(light -> light.state().id());
+    private static ClientLevel world;
+    private static VeilLights lights;
+    private static boolean unavailable;
+
+    private LightSourceClient() {}
+
+    private record TrackedLight(LightSourceState state, long lastSeen) {}
+    record VisibleLight(LightSourceState state, Vec3 position, double distanceSquared) {
+        private double age(double time) {
+            return Math.max(0, time - state.startTick());
+        }
+
+        int color(double time) {
+            return state.mode() == GRADIENT ? state.timeline().colorAt(age(time), state.loop()) : state.color();
+        }
+
+        float brightness(double time) {
+            int period = state.blinkTicks();
+            if (state.mode() == BLINK && age(time) % period >= period / 2.0) return 0;
+            return state.brightness() / 15F;
+        }
+    }
+
+    public static void receive(LightSourceState state) {
+        var level = syncWorld();
+        if (unavailable || level == null || !level.dimension().location().equals(state.dimension())) return;
+        if (state.brightness() == 0) {
+            TRACKED.remove(state.id());
+            return;
+        }
+        TRACKED.put(state.id(), new TrackedLight(state, level.getGameTime()));
+        if (TRACKED.size() > MAX_TRACKED_LIGHTS) TRACKED.remove(TRACKED.keySet().iterator().next());
+    }
+
+    @SubscribeEvent
+    public static void tick(ClientTickEvent.Post event) {
+        var level = syncWorld();
+        if (level == null || TRACKED.isEmpty()) return;
+        long tick = level.getGameTime();
+        TRACKED.values().removeIf(light -> tick - light.lastSeen() > EXPIRY_TICKS);
+    }
+
+    @SubscribeEvent
+    public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        clear();
+        world = null;
+    }
+
+    @SubscribeEvent
+    public static void render(RenderLevelStageEvent event) {
+        var stage = event.getStage();
+        if (unavailable || (stage != RenderLevelStageEvent.Stage.AFTER_ENTITIES
+                && stage != RenderLevelStageEvent.Stage.AFTER_LEVEL)) return;
+        var level = syncWorld();
+        if (level == null || (TRACKED.isEmpty() && lights == null && !LightSourceDepthRenderer.hasDepthCopy())) return;
+        try {
+            if (VeilLights.renderingAlternateView()) return;
+            boolean depthFallback = LightSourceDepthRenderer.useFallback();
+            if (stage != (depthFallback ? RenderLevelStageEvent.Stage.AFTER_LEVEL
+                    : RenderLevelStageEvent.Stage.AFTER_ENTITIES)) return;
+            if (!depthFallback) LightSourceDepthRenderer.release();
+            if (depthFallback || TRACKED.isEmpty()) releaseVeilLights();
+            if (TRACKED.isEmpty()) {
+                LightSourceDepthRenderer.release();
+                return;
+            }
+            var camera = event.getCamera().getPosition();
+            float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+            var container = SubLevelContainer.getContainer(level);
+            VISIBLE.clear();
+            for (var tracked : TRACKED.values()) {
+                var state = tracked.state();
+                Vec3 position = state.position();
+                if (state.bodyId() != null) {
+                    if (container == null || !(container.getSubLevel(state.bodyId()) instanceof ClientSubLevel body)
+                            || body.isRemoved()) continue;
+                    position = body.renderPose(partial).transformPosition(position);
+                }
+                double distanceSquared = camera.distanceToSqr(position);
+                double range = RENDER_DISTANCE + state.radius();
+                if (distanceSquared <= range * range) VISIBLE.add(new VisibleLight(state, position, distanceSquared));
+            }
+            if (VISIBLE.size() > MAX_RENDERED_LIGHTS) VISIBLE.sort(DISTANCE_ORDER);
+            double time = level.getGameTime() + (double) partial;
+            int count = Math.min(MAX_RENDERED_LIGHTS, VISIBLE.size());
+            if (depthFallback) {
+                LightSourceDepthRenderer.render(event, VISIBLE, count, time);
+            } else {
+                if (lights == null) lights = new VeilLights();
+                lights.update(count, time);
+            }
+        } catch (LinkageError | RuntimeException unsupportedRenderer) {
+            disable(unsupportedRenderer);
+        } finally {
+            VISIBLE.clear();
+        }
+    }
+
+    private static ClientLevel syncWorld() {
+        var level = Minecraft.getInstance().level;
+        if (world != level) {
+            clear();
+            world = level;
+        }
+        return level;
+    }
+
+    private static void clear() {
+        TRACKED.clear();
+        VISIBLE.clear();
+        LightSourceDepthRenderer.release();
+        try {
+            releaseVeilLights();
+        } catch (LinkageError | RuntimeException unsupportedRenderer) {
+            disable(unsupportedRenderer);
+        }
+    }
+
+    private static void releaseVeilLights() {
+        if (lights == null) return;
+        lights.clear();
+        lights = null;
+    }
+
+    private static void disable(Throwable failure) {
+        if (lights != null) {
+            try {
+                lights.clear();
+            } catch (LinkageError | RuntimeException cleanupFailure) {
+                if (failure != cleanupFailure) failure.addSuppressed(cleanupFailure);
+            }
+        }
+        lights = null;
+        unavailable = true;
+        TRACKED.clear();
+        LogUtils.getLogger().warn("Sable Life light sources are unavailable with the current client renderer", failure);
+    }
+
+    /** Veil references stay behind the client-only rendering and cleanup guards. */
+    private static final class VeilLights {
+        private final Map<UUID, Lamp> handles = new HashMap<>();
+        private final HashSet<UUID> active = new HashSet<>();
+
+        private record Lamp(LightRenderHandle<PointLightData> handle, PointLightData data) {
+            void release() {
+                if (handle.isValid()) handle.free();
+            }
+        }
+
+        private static boolean renderingAlternateView() {
+            return VeilLevelPerspectiveRenderer.isRenderingPerspective();
+        }
+
+        void update(int count, double time) {
+            var renderer = VeilRenderSystem.renderer();
+            if (renderer == null) return;
+            var lightRenderer = renderer.getLightRenderer();
+            active.clear();
+            for (int index = 0; index < count; index++) active.add(VISIBLE.get(index).state().id());
+            handles.entrySet().removeIf(entry -> {
+                if (active.contains(entry.getKey())) return false;
+                entry.getValue().release();
+                return true;
+            });
+            for (int index = 0; index < count; index++) {
+                var visible = VISIBLE.get(index);
+                var state = visible.state();
+                var lamp = handles.get(state.id());
+                int rgb = visible.color(time);
+                float brightness = visible.brightness(time);
+                var pos = visible.position();
+
+                if (lamp != null && lamp.handle().isValid()) {
+                    var data = lamp.data();
+                    var old = data.getPosition();
+                    if (old.x() != pos.x || old.y() != pos.y || old.z() != pos.z) data.setPosition(pos.x, pos.y, pos.z);
+                    if (data.getRadius() != state.radius()) data.setRadius(state.radius());
+                    if (data.getBrightness() != brightness) data.setBrightness(brightness);
+                    if ((data.getColor().rgb() & 0xFFFFFF) != rgb) data.setColor(rgb);
+                } else {
+                    var data = new PointLightData().setPosition(pos.x, pos.y, pos.z).setRadius(state.radius())
+                            .setBrightness(brightness).setColor(rgb);
+                    handles.put(state.id(), new Lamp(lightRenderer.addLight(data), data));
+                }
+            }
+        }
+
+        void clear() {
+            try {
+                for (var lamp : handles.values()) lamp.release();
+            } finally {
+                handles.clear();
+            }
+        }
+    }
+}

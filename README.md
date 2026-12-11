@@ -6,11 +6,11 @@ Downloads, screenshots and the full gameplay description are available on [Curse
 
 ## Current Source Version
 
-**0.1.450**
+**0.1.500**
 
-[中文更新清单](docs/releases/0.1.450.md) · [English changelog](docs/releases/0.1.450_EN.md) · [Stress-test results](docs/TEST_REPORTS.md)
+[0.1.440 至 0.1.500 中文更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md#01500) · [English changelog from 0.1.440 to 0.1.500](docs/UPDATE_0.1.320_TO_CURRENT_EN.md#01500) · [Stress-test results](docs/TEST_REPORTS.md)
 
-Latest published release: [0.1.440](https://github.com/MingjieZg/Sable-Life/releases/tag/v0.1.440). Version 0.1.450 is the current source and local test candidate.
+The latest GitHub stable release is [0.1.440](https://github.com/MingjieZg/Sable-Life/releases/tag/v0.1.440). The previous candidate source is available at [v0.1.452-review.3](https://github.com/MingjieZg/Sable-Life/tree/v0.1.452-review.3).
 
 Minecraft **1.21.1** · **NeoForge** · **Java 21**
 
@@ -53,17 +53,17 @@ Combat integration versions:
 
 | Integration | Version / scope |
 | --- | --- |
-| Epic Fight | **21.17.3.1**; its bridge is enabled only for this exact version. |
-| Iron's Spells 'n Spellbooks | **1.21.1-3.16.3**; its bridge is enabled only for this exact version. |
+| Epic Fight | **21.17.3.1** baseline. Newer builds can use the bridge when the relevant native classes match verified bytecode. |
+| Iron's Spells 'n Spellbooks | **1.21.1-3.16.3 / 3.16.4** verified. Newer builds use the same native bytecode check. |
 | TaCZ | Pinned test artifact: **NeoForge 1.1.8-hotfix-r7**, an unofficial Minecraft 1.21.1 port. |
 | Create Big Cannons (CBC) | Pinned test version: **5.11.7**, with Ritchie's Projectile Library **2.1.2**. |
 | Create: Gunsmithing | Tested damage integration with **1.4.9** and **NTGL 3.2.0**. |
-| Scorched Guns 2 | Available on the [0.1.458 test branch](https://github.com/MingjieZg/Sable-Life/tree/release/0.1.458). Optional weapon damage integration for Body, Entity Hitbox, and Hybrid modes. Tested with **Unofficial Port 1.1.6.1** and **Neoforged 1.5**. Newer versions are checked per damage hook. |
+| Scorched Guns 2 | Optional weapon damage integration for Body, Entity Hitbox, and Hybrid modes. Tested with **Unofficial Port 1.1.6.1** and **Neoforged 1.5**. Newer versions are checked per damage hook. |
 | TaCZ Tactical Breaching | Tested with **1.0.5 / 1.0.7** and TaCZ **1.1.8-hotfix-r7 / 1.2.0**. Restores canceled structure-hit damage while retaining Breaching's penetration and destruction handling. |
-| Let it Walk! | Optional **0.1.5** attached-part damage integration for attached legs and arms, with per-core projectile/explosion deduplication. Child parts serve as damage receivers; this does not make them independent module-marking targets. |
-| LittleTiles | Optional client mesh recovery for **1.6.0-pre235 / pre239**, CreativeCore **2.13.54**, and Sable **2.0.5 / 2.0.6**. Covers identified mesh-loss paths; version/interface mismatches skip the adapter. |
+| Let it Walk! | Optional damage integration for attached Walker legs and arms from **0.1.5**, with per-core projectile and explosion deduplication. Newer builds must retain the Walker attachment fields. |
+| LittleTiles | Optional client mesh recovery from LittleTiles **1.6.0-pre235**, CreativeCore **2.13.54**, and Sable **2.0.5**. Newer builds must retain the required rendering interfaces. |
 
-The exact-version gates above apply to Epic Fight and Iron's Spells. The TaCZ/CBC entries describe the pinned test environment, not an assertion that every other version works.
+Each optional mixin checks its required method, field or injection point before loading. Epic Fight and Iron’s Spells also verify the bytecode of classes used by the bridge. The game log identifies the hook or class that failed verification.
 
 ### LittleTiles rendering
 
@@ -71,9 +71,13 @@ The built-in client adapter recovers identified LittleTiles mesh-loss and upload
 
 ### Claim permissions and Core Remote
 
-Core Remote checks **AeroClaims 0.9.5** permissions through its supported API. Supported permission denials and failed checks continue to block access.
+Core Remote checks **AeroClaims 0.9.5 and newer** permissions when the required permission API is compatible. Supported permission denials and failed checks continue to block access.
 
 Other detected claim integrations, including FTB Chunks and Open Parties and Claims, are not covered by that permission adapter. New world/server configurations default `allowCoreRemoteWithUnsupportedClaims` to `true`, allowing Core Remote and remote Inspection Tool access when a supported claim interface is unavailable. Existing saved values remain unchanged. Server owners can set it to `false` in the current world's `serverconfig/sablelife-server.toml` to reject access with unsupported integrations. Core editing eligibility, binding reach, dimension, loading and world protection checks still apply; supported AeroClaims permissions remain enforced. This setting is not native FTB Chunks or Open Parties and Claims permission integration.
+
+### Structure removal
+
+Toolgun structure removal supports **0.3.6 and newer** when its removal API matches. Sable handles removal when the optional coordinator is unavailable.
 
 ### CBC addon coverage
 
@@ -97,17 +101,38 @@ Other mods using standard Minecraft damage or block interaction mechanics may wo
 
 `BodyCombatApi` lets addons forward projectile impacts (`projectile`), timed contact (`contact`), and radial damage (`sphere`) from their own server-side attack callbacks.
 
-The 0.1.458 test branch adds `beginMeleePhase` for melee attacks. Body blocks and overlapping Entity Hitboxes count as one target per Heart Core within each phase. Addons supply their own damage and timing and start a new phase for each distinct damage stage.
+Since 0.1.458, `beginMeleePhase` supports melee attacks. Body blocks and overlapping Entity Hitboxes count as one target per Heart Core within each phase. Addons supply their own damage and timing and start a new phase for each distinct damage stage.
 
 The public API uses Sable Life and Minecraft types. Built-in weapon adapters are optional and enable only when their required hooks pass validation.
 
-[Combat API guide](docs/COMBAT_API.md) · [Melee API and example on the 0.1.458 test branch](https://github.com/MingjieZg/Sable-Life/blob/release/0.1.458/docs/COMBAT_API.md#native-melee-phase)
+[Combat API guide and examples](docs/COMBAT_API.md) · [Melee phase example](docs/COMBAT_API.md#native-melee-phase)
+
+### Heart Core Override API for Java addons
+
+Extend `OverrideToolItem` to give a custom item the built-in charge, takeover and HUD. For a custom HUD, use `CoreOverrideClientApi` to read the same display state on the client.
+
+Addon tools can query the settings and status of an eligible Creative Heart Core and start a validated temporary override through `CoreOverrideApi`. Each core shares its control timer and cooldown across all tools.
+
+[Override API guide](docs/MODULE_ADDON_API.md#heart-core-override)
 
 ## Custom Modules
 
 - **Java addons** can register custom modules with the public module API. See the [API guide](docs/MODULE_ADDON_API.md) and the [Marker Chime example](examples/module-addon/).
 - **Datapacks** can define modules in JSON using supported actions. The initial format supports a sound action when the module starts. See the [datapack guide](docs/DATAPACK_MODULES.md) and the [Alarm example](examples/datapack-alarm/).
-- The original Marker Chime and Alarm example downloads remain available from the [0.1.404 GitHub release](https://github.com/MingjieZg/Sable-Life/releases/tag/v0.1.404). The module API and Datapack format retain compatibility with those examples.
+- Download the API Demo, Marker Chime and Alarm examples from the [0.1.500 GitHub release](https://github.com/MingjieZg/Sable-Life/releases/tag/v0.1.500).
+
+### New Java addon APIs
+
+The 0.1.470 test build adds four ways for Java addons to integrate with cores.
+
+- **Core Settings.** Register localized settings pages for Heart, Survival Heart and Redstone Cores. Addon modules can read the values saved on their core. [Core Settings guide](docs/MODULE_ADDON_API.md#core-settings-pages)
+- **Core status and targeting.** Read the status and faction of a loaded core, check target eligibility, read a Target Sensor's selection, or search by range, target type and line of sight. [Status and target queries](docs/MODULE_ADDON_API.md#core-status-and-target-queries)
+- **Internal wireless channels.** Read effective signal strength, hold an output from an addon module, or send a timed pulse to an enabled Sequence / internal channel. [Internal wireless channel guide](docs/MODULE_ADDON_API.md#internal-wireless-channels)
+- **Core lifecycle events.** Listen on the server for core activation, release, death and successful override. [Activation, release and override events](docs/MODULE_ADDON_API.md#other-core-lifecycle-notifications) · [Death events](docs/MODULE_ADDON_API.md#core-death-notification)
+
+Try these interfaces together with the [API Demo addon](docs/MODULE_ADDON_API.md#try-the-01470-api-demo).
+
+**Move Set Conditions (0.1.500).** Register localized conditions that players can enable per move. The server checks them during selection and Priority interruption. [Move Set Conditions guide](docs/MODULE_ADDON_API.md#move-set-conditions)
 
 ## Server Module Configuration
 

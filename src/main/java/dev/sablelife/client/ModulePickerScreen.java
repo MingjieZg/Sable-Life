@@ -2,6 +2,7 @@ package dev.sablelife.client;
 
 import dev.sablelife.module.*;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -10,6 +11,7 @@ import java.util.*;
 
 /** Column-major catalog: fill rows downward, then continue in the next column. */
 public final class ModulePickerScreen extends Screen {
+    private static final List<String> CATEGORIES = List.of("all", "signal", "weapon", "function", "preset");
     private final HeartDashboardScreen parent;
     private List<String> types;
     private int datapackRevision;
@@ -20,21 +22,47 @@ public final class ModulePickerScreen extends Screen {
     private record Choice(String type,String name,ModulePresetLibrary.Entry preset){}
     private Choice selected;
     private int page,x,y,w,h,ticks,deleteUntil;
+    private int categoryX, categoryWidth, headerTitleWidth;
     private long lastClick;
     private net.minecraft.client.gui.components.Button load,delete;
     private Component error=Component.empty();
     public ModulePickerScreen(HeartDashboardScreen parent,List<String> types){super(Component.translatable("dashboard.sablelife.choose_type"));this.parent=parent;this.types=List.copyOf(types);}
     private Component tr(String key){return Component.translatable("module_picker.sablelife."+key);}
+    private Button categoryColumnButton(Component label, String column, int top, Runnable action) {
+        int index = CATEGORIES.indexOf(column);
+        int start = categoryWidth * index / CATEGORIES.size();
+        int end = categoryWidth * (index + 1) / CATEGORIES.size();
+        int gap = index + 1 < CATEGORIES.size() ? 3 : 0;
+        return addRenderableWidget(LifeUiStyle.button(label, categoryX + start, top, end - start - gap, 18, action));
+    }
+    private void changeDensity(int direction) {
+        LifeUiStyle.cycle(direction);
+        rebuildWidgets();
+    }
     @Override protected void init(){
         datapackRevision = DatapackModules.clientRevision();
         w=Math.min(620,width-12);h=Math.min(370,height-12);x=(width-w)/2;y=(height-h)/2;
-        addRenderableWidget(LifeUiStyle.button(tr("back"),x+w-66,y+8,58,18,this::onClose));
         if(english.isEmpty())try(var reader=minecraft.getResourceManager().openAsReader(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("sablelife","lang/en_us.json"))){com.google.gson.JsonParser.parseReader(reader).getAsJsonObject().entrySet().forEach(e->english.put(e.getKey(),e.getValue().getAsString()));}catch(java.io.IOException ignored){}
         int searchWidth=Math.min(170,Math.max(95,(w-16)/3));
+        categoryX = x + 16 + searchWidth;
+        categoryWidth = w - 24 - searchWidth;
+        var density = categoryColumnButton(Component.translatable("manual.sablelife.density",
+                Component.translatable("dashboard.sablelife.density_" + LifeUiStyle.density())),
+                "function", y + 8, () -> changeDensity(1));
+        headerTitleWidth = density.getX() - x - 14;
+        LifeUiStyle.reverse(density, () -> changeDensity(-1));
+        density.setTooltip(Tooltip.create(Component.translatable("dashboard.sablelife.density_help")));
+        categoryColumnButton(tr("back"), "preset", y + 8, this::onClose);
         search=addRenderableWidget(new EditBox(font,x+8,y+34,searchWidth,18,tr("search")));search.setMaxLength(80);search.setHint(tr("search"));search.setValue(query);
         search.setResponder(value->{query=value;page=0;selected=null;deleteUntil=0;lastClick=0;rebuildWidgets();setFocused(search);search.setFocused(true);});
-        String[] categories={"all","signal","weapon","function","preset"};int categoryWidth=w-24-searchWidth;
-        for(int i=0;i<categories.length;i++){var key=categories[i];int start=categoryWidth*i/categories.length,end=categoryWidth*(i+1)/categories.length;var b=addRenderableWidget(LifeUiStyle.button(tr(key),x+16+searchWidth+start,y+34,end-start-(i+1<categories.length?3:0),18,()->{category=key;page=0;selected=null;deleteUntil=0;rebuildWidgets();}));b.active=!category.equals(key);if(List.of("signal","weapon","function").contains(key))LifeUiStyle.bookmark(b,ModuleCategory.valueOf(key.toUpperCase(Locale.ROOT)).color);}
+        for (String key : CATEGORIES) {
+            var b = categoryColumnButton(tr(key), key, y + 34, () -> {
+                category=key;page=0;selected=null;deleteUntil=0;rebuildWidgets();
+            });
+            b.active = !category.equals(key);
+            if (List.of("signal","weapon","function").contains(key))
+                LifeUiStyle.bookmark(b, ModuleCategory.valueOf(key.toUpperCase(Locale.ROOT)).color);
+        }
         var choices=new ArrayList<Choice>();
         if(category.equals("preset")){for(var preset:ModulePresetLibrary.load())if(types.contains(preset.module().getString("Type")))choices.add(new Choice(preset.module().getString("Type"),preset.name(),preset));}
         else {
@@ -78,14 +106,21 @@ public final class ModulePickerScreen extends Screen {
 
     }
     private static int catalogOrder(String type){
-        // Keep contact detection beside target detection rather than after newer functions.
-        int index=VirtualModule.AVAILABLE_TYPES.indexOf(type.equals("contact_sensor")?"sensor":type);
-        return index<0?Integer.MAX_VALUE:index*2+(type.equals("contact_sensor")?1:0);
+        // Keep related modules together without changing their capability bits.
+        String neighbor = switch (type) {
+            case "contact_sensor" -> "sensor";
+            case VirtualModule.SENSOR_MINE -> "mortar";
+            case VirtualModule.ENTITY_PASS_THROUGH -> "armor";
+            case VirtualModule.LIGHT_SOURCE -> "particles";
+            default -> type;
+        };
+        int index = VirtualModule.AVAILABLE_TYPES.indexOf(neighbor);
+        return index < 0 ? Integer.MAX_VALUE : index * 2 + (type.equals(neighbor) ? 0 : 1);
     }
     private void sortPreset(String neighbor){if(selected==null||selected.preset==null)return;try{ModulePresetLibrary.moveRelative(selected.name,neighbor);deleteUntil=0;lastClick=0;followSorted=true;rebuildWidgets();}catch(java.io.IOException e){error=tr("failed");}}
     private void loadSelected(){if(selected==null||!parent.canAddModule())return;if(selected.preset==null)parent.addType(selected.type);else parent.addPreset(selected.preset.module());onClose();}
     @Override public void tick(){if(!types.equals(parent.availableTypes())||datapackRevision!=DatapackModules.clientRevision()){types=List.copyOf(parent.availableTypes());selected=null;rebuildWidgets();}ticks++;if(deleteUntil!=0&&deleteUntil<=ticks){deleteUntil=0;delete.setMessage(tr("delete"));}if(minecraft.player==null||minecraft.player.containerMenu!=parent.getMenu())minecraft.setScreen(null);}
     @Override public boolean isPauseScreen(){return false;}
     @Override public void onClose(){minecraft.setScreen(parent);}
-    @Override public void renderBackground(GuiGraphics g,int mx,int my,float partial){super.renderBackground(g,mx,my,partial);g.fill(x-2,y-2,x+w+2,y+h+2,0xFF9B614E);g.fill(x,y,x+w,y+h,0xFF242632);g.drawString(font,font.plainSubstrByWidth(title.getString(),w-80),x+8,y+12,0xFFE6D8EA,false);if(!error.getString().isEmpty())g.drawString(font,error,x+8,y+h-39,0xFFFF7777,false);}
+    @Override public void renderBackground(GuiGraphics g,int mx,int my,float partial){super.renderBackground(g,mx,my,partial);g.fill(x-2,y-2,x+w+2,y+h+2,0xFF9B614E);g.fill(x,y,x+w,y+h,0xFF242632);g.drawString(font,font.plainSubstrByWidth(title.getString(),headerTitleWidth),x+8,y+12,0xFFE6D8EA,false);if(!error.getString().isEmpty())g.drawString(font,error,x+8,y+h-39,0xFFFF7777,false);}
 }

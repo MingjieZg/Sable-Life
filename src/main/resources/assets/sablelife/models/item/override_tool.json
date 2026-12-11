@@ -1,0 +1,30 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "sablelife:item/override_tool"
+  },
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [0, 90, 45],
+      "translation": [0, 0.5, 1],
+      "scale": [1.41421356, 1.41421356, 1.41421356]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [0, 90, -45],
+      "translation": [0, 0.5, 1],
+      "scale": [1.41421356, 1.41421356, 1.41421356]
+    },
+    "firstperson_righthand": {
+      "rotation": [0, -35, 18],
+      "right_rotation": [0, 148, 45],
+      "translation": [1.5, 3.25, -1.75],
+      "scale": [0.82, 0.82, 0.82]
+    },
+    "firstperson_lefthand": {
+      "rotation": [0, 35, -18],
+      "right_rotation": [0, -148, -45],
+      "translation": [1.5, 3.25, -1.75],
+      "scale": [0.82, 0.82, 0.82]
+    }
+  }
+}

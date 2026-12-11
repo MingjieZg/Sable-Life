@@ -80,6 +80,14 @@ public final class WirelessChannel {
     public boolean receiving() { return mode == 1; }
     public boolean programmed() { return mode >= 3; }
     public boolean transmitting() { return mode == 2 || mode == 4; }
+    public boolean cycleMode(int direction) {
+        return (direction == -1 || direction == 1) && set(6, Math.floorMod(mode + direction, 5));
+    }
+    /** Deletion already stopped the entire network; remapping must not notify each channel again. */
+    void channelRemoved(int index) {
+        if (resetChannel == index + 1) resetChannel = 0;
+        else if (resetChannel > index + 1) resetChannel--;
+    }
     private int delay, on = 20, off = 20, strength = 15;
     public ItemStack first() { return first.copy(); }
     public ItemStack second() { return second.copy(); }
@@ -88,6 +96,7 @@ public final class WirelessChannel {
             case 3 -> off; case 4 -> strength; case 5 -> loop ? 1 : 0; case 6 -> mode; case 7 -> latch ? 1 : 0; case 8 -> resetChannel; default -> 0; };
     }
     public boolean set(int field, int value) {
+        int previous = value(field);
         switch (field) {
             case 0 -> enabled = value != 0;
             case 1 -> delay = Math.clamp(value, 0, MAX_TIME);
@@ -100,9 +109,11 @@ public final class WirelessChannel {
             case 8 -> resetChannel = Math.clamp(value,0,HeartWireless.CHANNELS);
             default -> { return false; }
         }
-        changed.run(); return true;
+        if (value(field) != previous) changed.run();
+        return true;
     }
     public void frequency(boolean blue, ItemStack sample) {
+        if (ItemStack.isSameItemSameComponents(blue ? second : first, sample)) return;
         ItemStack copy = sample.isEmpty() ? ItemStack.EMPTY : sample.copyWithCount(1);
         if (blue) second = copy; else first = copy;
         changed.run();

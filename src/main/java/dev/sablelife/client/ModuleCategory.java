@@ -10,7 +10,7 @@ public enum ModuleCategory {
         var addon = dev.sablelife.module.ModuleTypes.find(type);
         if (addon != null) return valueOf(addon.category().name());
         return switch (type) {
-            case "summoned_weapon", "surface_field", "sphere_blast", "slash", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "ground_strike", "quake", "pull", "freeze", "grab", "pulse" -> WEAPON;
+            case "summoned_weapon", "surface_field", "sensor_mine", "sphere_blast", "slash", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "ground_strike", "quake", "pull", "freeze", "grab", "pulse" -> WEAPON;
             case "move_set", "health_phase","signal_logic","combat_event", "hit_counter", "damage_accumulation", "sequence", "wireless_redstone", "command", "sensor", "navigation", "contact_sensor" -> SIGNAL;
             default -> FUNCTION;
         };

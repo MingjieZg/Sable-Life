@@ -1,6 +1,7 @@
 package dev.sablelife.module;
 
 import dev.sablelife.compat.sable.SableBodyProbe;
+import dev.sablelife.diagnostics.CoreProfiler;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.heart.HeartState;
 import net.minecraft.server.level.ServerLevel;
@@ -12,6 +13,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import java.util.*;
+import java.util.function.Predicate;
 
 /** Event state belongs to each core/module, never to a template or physical marker. */
 public final class ModuleEvents {
@@ -32,24 +34,38 @@ public final class ModuleEvents {
     private long emitted;
     private final Set<UUID> sensorOutputIds=new HashSet<>();
     private final Set<UUID> sensorTargets=new HashSet<>();
-    private final Set<UUID> sensorPowered=new HashSet<>();
-    private record SensorSelection(long tick, int revision, LivingEntity target) {}
+    private final Map<UUID, Integer> sensorSignals = new HashMap<>();
+    private record SensorSelection(long tick, int revision, SightMemory.Target target) {}
+    private static final class SensorLock {
+        final SightMemory sight = new SightMemory();
+        boolean damageRanked;
+    }
+    private final Map<UUID, SensorLock> sensorMemory = new HashMap<>();
+    private int sensorRevision;
     private final Map<UUID, SensorSelection> sensorSelections = new HashMap<>();
     public boolean sensorDetected(UUID id){return sensorTargets.contains(id);}
-    public boolean sensorPowered(UUID id){return sensorPowered.contains(id);}
+    public boolean sensorPowered(UUID id){return sensorSignal(id) > 0;}
+    public int sensorSignal(UUID id) { return sensorSignals.getOrDefault(id, 0); }
     public long emittedSounds() { return emitted; }
+    void forgetSensorTargets() {
+        sensorTargets.clear();
+        sensorMemory.clear();
+        sensorSelections.clear();
+    }
     public void clear() {
         if (owner != null) { sounds.forEach((id, state) -> stopAudio(owner, id, state)); ModuleSignals.clear(owner); owner.wireless().programOutputs("sensor",Map.of());owner.wireless().programOutputs("navigation",Map.of());owner.wireless().clearModuleFrequencies(sensorOutputIds); }
-        sensorOutputIds.clear();sensorTargets.clear();sensorPowered.clear();sensorSelections.clear(); sounds.clear(); redstone.clear(); navigation.clear(); owner = null;
+        sensorOutputIds.clear();sensorTargets.clear();sensorSignals.clear();sensorSelections.clear(); sensorMemory.clear(); sounds.clear(); redstone.clear(); navigation.clear(); owner = null;
     }
     public static boolean supported(String type) { return type.equals("sensor") || type.equals("sound") || type.equals("trigger_sound") || type.equals("bgm") || type.equals("navigation"); }
     public void tick(HeartBlockEntity heart) {
         owner = heart;
         if (!(heart.getLevel() instanceof ServerLevel level)) return;
         var weakFaces = new HashMap<ModuleSignals.Face, Integer>();
+        var markedFaces = new HashMap<ModuleSignals.Face, Integer>();
         var activeSounds = new HashSet<UUID>();
         var activeNavigation = new HashSet<UUID>();
-        sensorTargets.clear();sensorPowered.clear();
+        var activeSensors = new HashSet<UUID>();
+        sensorTargets.clear();sensorSignals.clear();
         var faceSignals = new HashMap<ModuleSignals.Face, Integer>();
         var navigationChannels=new HashMap<Integer,Integer>();var trace=new HashMap<UUID,Map<Integer,Integer>>();
         sensorOutputIds.clear();
@@ -81,14 +97,8 @@ public final class ModuleEvents {
                 continue;
             }
             if (module.type().equals("sensor")) {
-                boolean detected=detect(level,heart,module);if(detected)sensorTargets.add(module.id());
-                if (detected!=(module.value("sensorInvert")==1)) {
-                    sensorPowered.add(module.id());
-                    var anchor = module.anchors().getFirst();
-                    // Supply weak power into the marked block through its selected face,
-                    // like Wireless redstone surface mode; the marker is a receiver, not an emitter.
-                    weakFaces.merge(new ModuleSignals.Face(anchor.position(anchor.body(heart)).relative(anchor.face()), anchor.face().getOpposite()), 15, Math::max);
-                }
+                activeSensors.add(module.id());
+                tickSensor(level, heart, module, weakFaces);
             } else {
                 activeSounds.add(module.id());
                 var state = sounds.computeIfAbsent(module.id(), ignored -> new State());
@@ -116,15 +126,62 @@ public final class ModuleEvents {
         var iterator = sounds.entrySet().iterator();
         while (iterator.hasNext()) { var entry = iterator.next(); if (!activeSounds.contains(entry.getKey())) { stopAudio(heart, entry.getKey(), entry.getValue()); iterator.remove(); } }
         heart.wireless().programOutputs("navigation",navigationChannels,trace);
-        redstone.tick(heart, weakFaces,sensorPowered);
-        heart.wireless().collectOutputFaces(weakFaces);
-        ModuleSignals.updateWeakFaces(heart, weakFaces);
+        redstone.tickOutputs(heart, weakFaces, markedFaces, this::wirelessSensorSignal);
+        heart.wireless().collectOutputFaces(markedFaces);
+        ModuleSignals.updateWeakFaces(heart, weakFaces, markedFaces);
         ModuleSignals.update(heart, Map.of());
         navigation.retain(activeNavigation);
+        sensorMemory.keySet().retainAll(activeSensors);
         sensorSelections.entrySet().removeIf(entry -> entry.getValue().tick() != level.getGameTime()
-                || !sensorOutputIds.contains(entry.getKey()));
+                || !activeSensors.contains(entry.getKey()));
         ModuleSignals.updateFaces(heart, faceSignals);
     }
+
+    private void tickSensor(ServerLevel level, HeartBlockEntity heart, VirtualModule module,
+                            Map<ModuleSignals.Face, Integer> weakFaces) {
+        var anchor = module.anchors().getFirst();
+        boolean distanceOutput = ModuleFields.sensorDistanceOutput(module);
+        var aim = distanceOutput ? sensorAim(heart, module.id()) : null;
+        boolean detected = distanceOutput ? aim != null : detect(level, heart, module);
+        if (detected) sensorTargets.add(module.id());
+        int strength = distanceOutput ? distanceSignal(module, anchor, heart, aim)
+                : (detected != (module.value("sensorInvert") == 1) ? 15 : 0);
+        if (strength == 0) return;
+
+        sensorSignals.put(module.id(), strength);
+        // Weak power enters the marked block through the selected face.
+        var face = new ModuleSignals.Face(anchor.position(anchor.body(heart)).relative(anchor.face()), anchor.face().getOpposite());
+        weakFaces.merge(face, strength, Math::max);
+    }
+
+    private int wirelessSensorSignal(VirtualModule module) {
+        int markSignal = sensorSignal(module.id());
+        return markSignal > 0 && !ModuleFields.sensorDistanceOutput(module)
+                ? (int) module.value("sensorPower") : markSignal;
+    }
+
+    private static int distanceSignal(VirtualModule module, ModuleAnchor anchor, HeartBlockEntity heart, SightMemory.Target aim) {
+        if (aim == null) return 0;
+        var center = anchor.world(heart, false);
+        if (center == null) return 0;
+        double distance = center.distanceTo(aim.point());
+        if (!Double.isFinite(distance)) return 0;
+
+        double outer = module.value("radius");
+        if (!Double.isFinite(outer) || outer <= 0) return 0;
+        double inner = module.value("shape") == 0 ? module.value("innerRadius") : 0;
+        inner = Double.isFinite(inner) ? Math.clamp(inner, 0, Math.max(0, outer - 1)) : 0;
+        double near = module.value(ModuleFields.SENSOR_DISTANCE_MIN);
+        double far = module.value(ModuleFields.SENSOR_DISTANCE_MAX);
+        if (near == 0) near = inner;
+        if (far == 0) far = outer;
+        if (!Double.isFinite(near) || !Double.isFinite(far) || near >= far) {
+            near = inner;
+            far = outer;
+        }
+        return 1 + (int) Math.round(14 * Math.clamp((far - distance) / (far - near), 0, 1));
+    }
+
     private void triggerSound(ServerLevel level, HeartBlockEntity heart, VirtualModule module, State state, boolean powered) {
         boolean repeat = module.value("soundMode") == 1;
         long now = level.getGameTime();
@@ -220,60 +277,218 @@ public final class ModuleEvents {
         emitted++;
     }
     public static boolean withinShape(HeartBlockEntity heart, VirtualModule module, Vec3 delta) {
-        if (module.value("shape") == 0) {
-            double distance = delta.lengthSqr();
-            return distance <= Math.pow(module.value("radius"), 2) && distance >= Math.pow(module.value("innerRadius"), 2);
+        return SensorShape.capture(heart, module).contains(delta);
+    }
+
+    private record SensorShape(double range, double innerRadius, Vec3 forward, double frontRadius) {
+        private static final double REAR_RADIUS = .5;
+
+        static SensorShape capture(HeartBlockEntity heart, VirtualModule module) {
+            double range = module.value("radius");
+            if (module.value("shape") == 0) return new SensorShape(range, module.value("innerRadius"), null, 0);
+            return new SensorShape(range, 0, ModuleCombat.direction(heart, module), module.value("frontWidth"));
         }
-        var forward = ModuleCombat.direction(heart, module); double along = delta.dot(forward);
-        double width = .5 + (module.value("frontWidth") - .5) * along / module.value("radius");
-        return along >= 0 && along <= module.value("radius") && delta.subtract(forward.scale(along)).lengthSqr() <= width * width;
+
+        boolean contains(Vec3 delta) {
+            if (forward == null) {
+                double distance = delta.lengthSqr();
+                return distance <= range * range && distance >= innerRadius * innerRadius;
+            }
+            double along = delta.dot(forward);
+            if (along < 0 || along > range) return false;
+            double width = REAR_RADIUS + (frontRadius - REAR_RADIUS) * along / range;
+            return delta.subtract(forward.scale(along)).lengthSqr() <= width * width;
+        }
+
+        AABB bounds(Vec3 center) {
+            if (forward == null) return new AABB(center, center).inflate(range + 2);
+            // Both the disk center and its radius vary linearly, so the endpoint disks bound the cone.
+            var radialExtent = new Vec3(radialExtent(forward.x), radialExtent(forward.y), radialExtent(forward.z));
+            var rear = diskBounds(center, radialExtent.scale(REAR_RADIUS));
+            var front = diskBounds(center.add(forward.scale(range)), radialExtent.scale(frontRadius));
+            return rear.minmax(front).inflate(1e-6);
+        }
+
+        private static double radialExtent(double axis) {
+            return Math.sqrt(Math.max(0, 1 - axis * axis));
+        }
+
+        private static AABB diskBounds(Vec3 center, Vec3 extent) {
+            return new AABB(center.subtract(extent), center.add(extent));
+        }
     }
     private boolean detect(ServerLevel level, HeartBlockEntity heart, VirtualModule module) {
         var selection = sensorSelections.get(module.id());
-        if (selection != null && selection.tick() == level.getGameTime() && selection.revision() == heart.modules().revision())
-            return selection.target() != null && selection.target().isAlive() && !selection.target().isRemoved();
-        return sensorCandidates(level, heart, module).findAny().isPresent();
-    }
-
-    /** Resolve one shared target per sensor and tick, including when several facing controllers use it. */
-    public LivingEntity sensorTarget(HeartBlockEntity heart, UUID id) {
-        if (id == null || !(heart.getLevel() instanceof ServerLevel level)
-                || !heart.operational() || !heart.wireless().master()) return null;
-        var sensor = heart.modules().find(id);
-        if (sensor == null || !sensor.type().equals("sensor") || !HeartModules.triggered(sensor, heart)) return null;
-        var selection = sensorSelections.get(id);
-        if (selection == null || selection.tick() != level.getGameTime() || selection.revision() != heart.modules().revision()) {
-            var center = sensor.anchors().getFirst().world(heart, false);
-            var target = sensorCandidates(level, heart, sensor)
-                    .min(ModuleTargets.comparator(heart, entity -> SableBodyProbe.toWorld(level,
-                            entity.getBoundingBox().getCenter()).distanceToSqr(center))
-                            .thenComparing(entity -> entity.getUUID().toString())).orElse(null);
-            selection = new SensorSelection(level.getGameTime(), heart.modules().revision(), target);
-            sensorSelections.put(id, selection);
-        }
-        var target = selection.target();
-        return target == null || !target.isAlive() || target.isRemoved() || target.isSpectator() ? null : target;
-    }
-
-    private java.util.stream.Stream<LivingEntity> sensorCandidates(ServerLevel level, HeartBlockEntity heart, VirtualModule module) {
+        if (SightMemory.ticks(module) > 0 || selection != null && selection.tick() == level.getGameTime())
+            return sensorAim(heart, module.id()) != null;
+        sensorMemory.remove(module.id());
         var center = module.anchors().getFirst().world(heart, false);
-        return ModuleTargets.queryForModule(level, heart, module, new AABB(center, center).inflate(module.value("radius") + 2),
-                target -> target.isAlive() && !target.isSpectator()
-                        && !(target instanceof Player player && player.isCreative() && module.value("target") != 4))
-                .stream().filter(target -> ModuleTargets.matches(target, module)).filter(target -> {
-                    var point = SableBodyProbe.toWorld(level, target.getBoundingBox().getCenter());
-                    var delta = point.subtract(center);
-                    if (!withinShape(heart, module, delta)) return false;
-                    if (module.value("lineOfSight") != 0 || delta.lengthSqr() <= .0001) return true;
-                    var orientation = new org.joml.Quaterniond(module.anchors().getFirst().body(heart).logicalPose().orientation());
-                    var start = dev.sablelife.sense.SensorGeometry.sightStart(center, delta, orientation);
-                    return ModuleTargets.visible(level, heart.creatureId(), start, target);
-                });
+        var shape = SensorShape.capture(heart, module);
+        return findSensorTarget(level, heart, module, center, shape, sight(level, heart, module, center), false) != null;
     }
-    /** A life detector inside its own body must still see out; external walls remain opaque. */
-    private boolean clearSight(ServerLevel level, HeartBlockEntity heart, VirtualModule module, Vec3 center, Vec3 point) {
-        var start = dev.sablelife.sense.SensorGeometry.sightStart(center, point.subtract(center),
-                new org.joml.Quaterniond(module.anchors().getFirst().body(heart).logicalPose().orientation()));
-        return dev.sablelife.sense.SensorGeometry.visible(level, heart.creatureId(), start, point);
+
+    public LivingEntity sensorTarget(HeartBlockEntity heart, UUID id) {
+        var aim = sensorAim(heart, id);
+        var sensor = heart.modules().find(id);
+        return aim == null || sensor == null ? null : ModuleTargets.resolveForModule((ServerLevel) heart.getLevel(), aim.id(), heart, sensor);
+    }
+
+    /** One target and last visible point per sensor and tick, shared by its consumers. */
+    public SightMemory.Target sensorAim(HeartBlockEntity heart, UUID id) {
+        return sensorAim(heart, id, true);
+    }
+
+    /** Read the current sample without starting a search or changing another consumer's lock. */
+    public SightMemory.Target cachedSensorAim(HeartBlockEntity heart, UUID id) {
+        var selection = sensorSelections.get(id);
+        return selection != null && heart.getLevel() instanceof ServerLevel level
+                && selection.tick() == level.getGameTime() && selection.revision() == heart.modules().revision()
+                ? selection.target() : null;
+    }
+
+    SightMemory.Target previewSensorAim(HeartBlockEntity heart, UUID id) {
+        return sensorAim(heart, id, false);
+    }
+
+    private SightMemory.Target sensorAim(HeartBlockEntity heart, UUID id, boolean update) {
+        if (id == null || !(heart.getLevel() instanceof ServerLevel level)) return null;
+        var sensor = heart.modules().find(id);
+        if (sensor == null || !sensor.type().equals("sensor") || !HeartModules.triggered(sensor, heart)) {
+            if (update) {
+                sensorSelections.remove(id);
+                sensorMemory.remove(id);
+            }
+            return null;
+        }
+        long now = level.getGameTime();
+        int revision = heart.modules().revision();
+        if (update && sensorRevision != revision) {
+            sensorMemory.clear();
+            sensorRevision = revision;
+        }
+        var selection = sensorSelections.get(id);
+        if (selection != null && selection.tick() == now && selection.revision() == revision) {
+            var target = selection.target();
+            if (target == null || ModuleTargets.matchesTrackingTarget(heart, sensor,
+                    ModuleTargets.resolveForModule(level, target.id(), heart, sensor))) return target;
+        }
+        var center = sensor.anchors().getFirst().world(heart, false);
+        var shape = SensorShape.capture(heart, sensor);
+        var sees = sight(level, heart, sensor, center);
+        int ticks = SightMemory.ticks(sensor);
+        var lock = ticks > 0 && sensorRevision == revision ? sensorMemory.get(id) : null;
+        boolean damagePriority = heart.relations().targetDamagePriority();
+        boolean damageRanked = false;
+        SightMemory.Target selected = null;
+        if (lock != null) {
+            var memory = lock.sight;
+            var last = memory.aimAt(now);
+            if (last != null) {
+                var old = ModuleTargets.resolveForModule(level, last.id(), heart, sensor);
+                if (ModuleTargets.matchesTrackingTarget(heart, sensor, old)) {
+                    var point = targetCenter(level, old);
+                    boolean withinCurrent = shape.contains(point.subtract(center));
+                    boolean withinLast = shape.contains(last.point().subtract(center));
+                    if (withinCurrent || withinLast) {
+                        if (SightMemory.canRecheck(center, point) && sees.test(old)) {
+                            if (withinCurrent) selected = new SightMemory.Target(last.id(), point, true);
+                        } else if (withinLast) {
+                            selected = update ? memory.remember(now, ticks) : new SightMemory.Target(last.id(), last.point(), false);
+                        }
+                    }
+                }
+            }
+            if (update && !damagePriority) lock.damageRanked = false;
+            if (selected == null) {
+                if (update) {
+                    lock.damageRanked = false;
+                    memory.clear();
+                }
+            } else if (update && damagePriority) {
+                if (lock.damageRanked && heart.damagePriorityCooldown(now) > 0) {
+                    lock.damageRanked = false;
+                    var fallback = findSensorTarget(level, heart, sensor, center, shape, sees, true);
+                    if (fallback != null) selected = fallback;
+                } else if (Math.floorMod(now, 5) == Math.floorMod(id.hashCode(), 5)) {
+                    var challengers = ModuleTargets.damageChallengers(level, heart, selected.id(), sensor);
+                    var challenger = selectSensorTarget(heart, sensor, level, center, shape, sees, true, challengers, true);
+                    if (challenger != null) {
+                        selected = challenger;
+                        damageRanked = true;
+                    }
+                }
+            }
+        }
+        if (selected == null) {
+            selected = findSensorTarget(level, heart, sensor, center, shape, sees, true);
+            damageRanked = update && ticks > 0 && damagePriority && selected != null
+                    && heart.targetDamageScore(selected.id(), now) > 0;
+        }
+        if (update) {
+            if (ticks == 0 || selected == null) {
+                sensorMemory.remove(id);
+            } else if (selected.visible()) {
+                var currentLock = sensorMemory.computeIfAbsent(id, ignored -> new SensorLock());
+                currentLock.sight.see(selected.id(), selected.point());
+                currentLock.damageRanked |= damageRanked;
+            }
+            sensorSelections.put(id, new SensorSelection(now, revision, selected));
+        }
+        return selected;
+    }
+
+    private static Vec3 targetCenter(ServerLevel level, LivingEntity target) {
+        return SableBodyProbe.toWorld(level, target.getBoundingBox().getCenter());
+    }
+
+    private static Predicate<LivingEntity> sight(ServerLevel level, HeartBlockEntity heart, VirtualModule module, Vec3 center) {
+        if (!SightMemory.enabled(module)) return ignored -> true;
+        var orientation = new org.joml.Quaterniond(module.anchors().getFirst().body(heart).logicalPose().orientation());
+        var bodies = heart.isControlCore() ? new HashSet<>(SableBodyProbe.inspect(level, heart.getBlockPos()).connectedBodies()) : Set.<UUID>of();
+        return target -> ModuleTargets.sensed(level, heart, center, orientation, target, bodies);
+    }
+
+    private static SightMemory.Target findSensorTarget(ServerLevel level, HeartBlockEntity heart, VirtualModule sensor,
+                                                        Vec3 center, SensorShape shape, Predicate<LivingEntity> sees,
+                                                        boolean chooseBest) {
+        if (sensor.value("priorityOnly") == 1 && !heart.relations().hasPriorityMobs()) return null;
+        long started = CoreProfiler.begin(level.getServer());
+        var candidates = ModuleTargets.queryForModule(level, heart, sensor, shape.bounds(center),
+                target -> ModuleTargets.matchesTrackingTarget(heart, sensor, target));
+        var best = selectSensorTarget(heart, sensor, level, center, shape, sees, chooseBest, candidates, false);
+        if (started != 0) CoreProfiler.endWork(heart, CoreProfiler.Work.SENSOR_SCAN, started, 1);
+        return best;
+    }
+
+    private static SightMemory.Target selectSensorTarget(HeartBlockEntity heart, VirtualModule sensor, ServerLevel level,
+                                                          Vec3 center, SensorShape shape, Predicate<LivingEntity> sees,
+                                                          boolean chooseBest, List<LivingEntity> candidates,
+                                                          boolean checkTracking) {
+        SightMemory.Target best = null;
+        int bestRank = Integer.MAX_VALUE;
+        double bestDamage = 0;
+        double bestDistance = Double.POSITIVE_INFINITY;
+        boolean damagePriority = chooseBest && heart.relations().targetDamagePriority();
+        long now = damagePriority ? level.getGameTime() : 0;
+        for (var entity : candidates) {
+            if (checkTracking && !ModuleTargets.matchesTrackingTarget(heart, sensor, entity)) continue;
+            var point = targetCenter(level, entity);
+            var delta = point.subtract(center);
+            if (!shape.contains(delta)) continue;
+            var id = entity.getUUID();
+            double damage = damagePriority ? heart.targetDamageScore(id, now) : 0;
+            if (damage < bestDamage) continue;
+            int rank = chooseBest ? ModuleTargets.rank(heart, entity) : 0;
+            double distance = delta.lengthSqr();
+            if (best != null && damage == bestDamage && (rank > bestRank || rank == bestRank
+                    && (distance > bestDistance || distance == bestDistance && id.compareTo(best.id()) >= 0))) continue;
+            if (!sees.test(entity)) continue;
+            best = new SightMemory.Target(id, point, true);
+            if (!chooseBest) break;
+            bestDamage = damage;
+            bestRank = rank;
+            bestDistance = distance;
+        }
+        return best;
     }
 }

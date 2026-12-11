@@ -15,9 +15,11 @@
 - LittleTiles 网格恢复纳入本体时仍作为可选客户端兼容修复，不新增功能编号；保留配置开关、版本与接口检查及外置包优先处理。 / Integrating the optional client recovery adapter is a compatibility fix, with configuration and dependency guards, not a new feature count.
 - 箭矢碰撞查询的世界／结构坐标统一属于修复，不新增功能编号或改变存档格式。 / Normalizing arrow collision query coordinates is a fix and does not change the feature count or save format.
 
-## 已登记的 127 个功能点
+## 已登记的功能点
 
-推进与运动阻尼登记为第117、118项；推进世界方向为第119项，观察工具的生存合成获取为第120项。后续新增项继续登记至第127项，当前源码版本为0.1.450；纯修复不重复计入功能数量。 / Entries now run through127, with source version0.1.450. Follow-up fixes do not count as additional features.
+0.1.470 的本地术语维护统一无线频道输出模式与当前操作说明，手册修订 280；仅调整名称、帮助和配置说明，不新增功能编号。 / Local terminology maintenance for 0.1.470 aligns Wireless Channel output modes and current instructions in manual revision 280. Names, help and configuration descriptions do not add a feature entry.
+
+推进与运动阻尼登记为第 117、118 项，推进世界方向为第 119 项，观察工具的生存合成为第 120 项。0.1.452 包含第 128、129 项。0.1.456 合入第 130–133 项。0.1.457 登记蜂巢护盾为第 134 项。0.1.458 登记无线红石断电渐降为第 135 项。生存生命核心的液体燃料、目标对准的侦测内半径、优先目标和方形场地边界分别登记为第 136–139 项，待发布。 / Version 0.1.452 adds entries 128 and 129. Version 0.1.456 includes entries 130–133. Honeycomb Shield is entry 134 in 0.1.457. Wireless Redstone release ramp is entry 135 in 0.1.458. Survival Heart Core liquid fuel, the Target Alignment detection inner radius, Priority Targets, and the square arena boundary are unreleased as entries 136–139.
 
 1. 核心玩家名字白名单，支持离线名字、忽略大小写及 All 目标。
 2. 每核心目标优先级排序。
@@ -70,6 +72,7 @@
 49. 蓝图实际模型投影预览。
 50. 服务器可配置的蓝图投影规模上限。
 51. 自然生成管理工具及逐模板规则。
+    - 0.1.470 测试版补充。野外蓝图生成工具第三人称使用与指挥棒等长的薄立体模型，保留原有第一人称握姿与物品栏图标。 / The 0.1.470 test build gives the Wild Encounter Tool a thin third-person model matching the Command Wand's held length. It keeps its first-person pose and inventory icon.
 52. 自然生成可选择是否激活核心，支持无核心普通结构。
 53. 群系双面板选择、搜索及主世界群系集合（海洋类除外，海洋可单独添加）。
 54. 自然生成的地表定位及离地间距。
@@ -146,6 +149,7 @@
 95. 模块列表支持多选和批量分组。右键分组标题可在原列表勾选要加入的模块、取消勾选要移出的成员，确认后一次保存。
 96. 直线移动新增标记世界位置模式，按核心位置对齐终点，可由信号或招式触发。属性栏只显示当前移动和目标方式适用的设置。
 97. 指挥棒可绑定一个核心，临时指定生物或世界坐标，供自动朝向、目标对准及直线移动使用。继续沿用模块自身的触发方式。最远可瞄准 128 格内已追踪的生物或已加载的地形，准星指向的已追踪生物可在原版实体渲染距离外显示光灵描边，地形绿框会被方块遮挡。左键可点中其他已激活生命体的结构方块。手动指令跳过模块索敌距离，目标对准的索敌上限提高到 256 格，与自动朝向和直线移动一致。操作手册说明临时目标和模块执行顺序。工作台配方沿右上至左下依次放入红石粉、紫水晶碎片和木棍。
+    - 0.1.470 测试版补充。指挥棒第三人称使用保留原贴图的薄立体模型，与篡夺工具等长。第一人称沿用原来视角。 / Follow-up in the 0.1.470 test build. The Command Wand keeps its original pixel art and first-person pose. Its third-person model has the same held length as the Override Tool.
 98. 迫击炮的目标位置模式支持独立的视线遮挡开关，发射和预览使用同一筛选，旧模块默认关闭。
 99. 统一内置攻击模块的索敌视线选项。箭矢、枪武器、斩击、激光、落地雷、地震波、球形爆破、范围冻结、冲击波、抓取／束缚和召唤武装新增开关。新建模块默认开启，已有设置和旧存档的索敌行为保留。开启时，激光目标移入遮挡后，已发射的光束沿最后的方向持续到本轮结束。
 100. 招式新增「沿用选招目标」，直接安排的瞄准型攻击优先使用选招目标，多目标仍可补足其余名额。新招式默认开启，旧招式缺少设置时沿用关闭。手册修订 211。
@@ -169,6 +173,7 @@
 118. 独立运动阻尼模块：世界或标记面六方向独立强度和速度阈值，重心制动，信号或定时生效。 / Motion Damping: six directional braking settings with world/local frames and timed or signal activation.
 119. 推进可选择标记面或固定世界方向，世界模式提供北、南、东、西、上、下及角度偏移。旧设置默认沿用标记面，普通预览和观察工具保持一致。 / Propulsion supports marked-face or fixed world directions, with six world axes and angle offsets; existing settings retain marked-face behavior.
 120. 观察工具可用1个望远镜和1个红石粉无序合成，获得望远镜后解锁配方书，并补充中英文手册获取与绑定步骤。 / The Inspection Tool is craftable with one spyglass and one redstone dust, shapeless, with recipe-book unlocking and bilingual crafting/binding instructions.
+     - 0.1.470 测试版补充。观察工具的「模块预览」支持按名称即时搜索，保留已勾选的模块。手册修订 298。 / The 0.1.470 test build adds live name search to the Inspection Tool's Module previews. Active selections remain checked when the list is filtered. Manual revision 298.
 
 每个核心的默认模块上限提高至 256，服务器配置范围为 16–1024。大型核心按需同步模块详情，数据复制器压缩较大的配置。手册修订 230。
 
@@ -224,3 +229,130 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 127. 0.1.450：自动朝向的自身局部左右、上下小数瞄准偏移，默认0、滚轮0.1格；新模块碰撞检查默认关闭，旧设置与传感器绑定保留。无线红石缓冲滚轮调整属于配套修复，不另计功能编号。手册253。 / Decimal local left/up Auto Facing aim-origin offsets, default0 with a 0.1-block wheel step. New modules default collision Off while old settings and sensor bindings remain intact. Buffer scrolling is an accompanying fix, not a new feature entry. Manual253.
 
 0.1.450 配套调整：近战破坏设置置于属性末尾，提供独立碎块／掉落开关与背包保护名单样本；扩展现有近战地形功能，不重复计入新增功能数。 / Melee breaking controls move to the end, with independent debris/drop switches and inventory protection samples; these extend existing terrain breaking without a separate feature count.
+
+128. 0.1.452：生存生命核心的模块地形破坏可由服主统一关闭，涵盖近战、激光与爆破。 / Server owners can disable terrain damage from Survival Heart Core melee, lasers, and blasts.
+
+129. 0.1.452：可设置失去视线后的目标保留时间，Target Alignment 和 Move Set 可以共用目标传感器的目标记录。 / Configurable target retention after losing sight, with shared Target Sensor records for Target Alignment and Move Set.
+
+130. 0.1.452-review.4：Photomancy 蓝图携带阵营设置和直接盟友引用。玩家可在目标地图绑定、另建或跳过，确认的映射随目标存档保存。 / Photomancy blueprints carry faction settings and direct ally references, with permission-checked assignment and saved mappings in the destination world.
+
+131. 实体穿透测试版：按标记或全身范围，为已触发的生命体关闭玩家和生物的移动碰撞。手册修订 256。 / Entity Pass-Through lets players and mobs move through a marked substructure or the whole connected body while triggered. Manual revision 256.
+
+132. 近战破盾测试版：玩家成功格挡启用破盾的近战攻击后，盾牌进入原版 5 秒冷却。可选音效从被破盾玩家的位置播放给附近其他玩家。手册修订 258。 / Melee shield disabling applies the vanilla five-second cooldown when a player blocks a hit. An optional positional sound plays for nearby players when the shield is disabled. Manual revision 258.
+
+133. 近战击退控制。额外击退为 0 时可编辑「原版受伤击退」，默认开启。额外击退大于 0 时原版击退同时生效，归零后恢复保存的选择。手册修订 259。 / Melee can disable Vanilla hurt knockback when Extra knockback is zero. It defaults to On. Positive Extra knockback enables both, and returning to zero restores the saved choice. Manual revision 259.
+
+134. 0.1.457：视觉特效新增「蜂巢护盾」。平面蜂巢从标记面中心展开，在触发期间保持，触发结束后向中心收拢。手册修订 262。 / Honeycomb Shield reveals a flat honeycomb from the center of the marked face, holds while triggered, and closes inward afterward. Manual revision 262.
+
+135. 0.1.458：无线红石渐变新增关闭时长，触发结束后从当前输出渐变至 0，回落途中再次触发时从当前强度继续。默认 0 秒，沿用输出缓冲。手册修订 263。 / Wireless Redstone Ramp adds a release duration. Output ramps to zero when the trigger ends and resumes from its current strength when retriggered mid-release. The default of 0 seconds keeps Output buffer behavior. Manual revision 263.
+
+136. 待发布。生存生命核心新增 40,000 mB 单液体储槽，支持容器和兼容流体管道注入，可用空桶取液，清空需点击两次确认。服主可按流体 ID 或标签定价，熔岩默认每桶兑换 60 能量。手动兑换支持不足一桶的用量，自动补充能源每 8 tick 可兑换一整桶。 / The Survival Heart Core gains a 40,000 mB single-fluid tank with container and compatible pipe input, bucket withdrawal, and two-click dumping. Servers can price fluids by ID or tag, with lava defaulting to 60 Energy per bucket. Manual conversion accepts partial buckets, and Auto Refuel can convert one full bucket every eight ticks. Unreleased.
+
+137. 待发布。目标对准可按距标记方块的侦测内半径排除过近的目标，适用于自行索敌、关联的目标感应和自定义动作抽选提供的目标。默认 0，预览显示两个生效的半径，指挥棒明确指定的目标或目的地仍可跳过距离限制。手册修订 265。 / Target Alignment gains a detection inner radius measured from the marked block. It applies to its own search, a linked Target Sensor, and Move Set targets. It defaults to zero, preview shows the active radii, and explicit Command Wand targets and destinations still bypass the distance limits. Unreleased, manual revision 265.
+
+138. 待发布。核心可按生物类型或整个模组设置优先目标，红石核心可在「核心设置」的「目标白名单与阵营」中编辑。通过白名单和阵营规则等筛选后，自动索敌优先选取符合条件的名单目标，已有的有效锁定会保留。目标感应和目标对准可选择仅锁定名单内的目标。 / The core’s Priority Targets list accepts individual mob types or all mobs from a mod. For Redstone Cores, open this list from Core settings > Target Whitelist & Factions. Eligible listed mobs come first during automatic acquisition after whitelist and faction checks. Existing valid locks stay in place. Target Sensor and Target Alignment can filter to the list. Unreleased.
+
+139. 待发布。场地边界可设为方形，以标记点为中心并沿世界 X、Z 轴对齐。越界判定、阶段继承、召唤和预览按选定形状运行。原有场地沿用圆形，玩家警告范围独立设置。 / Arena boundary can use a square aligned with the world's X and Z axes around the marked center. Boundary checks, inherited stages, summons, and preview use the selected shape. Existing arenas retain Circle and the player warning range remains separate. Unreleased.
+
+140. 待发布。管理员可短时采样核心的服务端耗时和模块执行频率，按排行找出热点，并查询真实世界中的峰值位置、现位或卸载前的最后记录。 / Operators can briefly profile core tick times and module activity, rank cores, and look up peak, current, and last recorded world positions. Unreleased.
+
+141. 待发布。「扭曲拖尾」新增「翼尖尾迹」。每个标记翼尖可在移动时留下白色细线，尾迹留在生成位置并逐渐淡去。可调节部件局部 X、Y、Z 偏移、线宽、不透明度和寿命，已有模块沿用折射带。手册修订 268。 / Distortion trail gains a Wingtip trail style. Each moving marked wingtip can leave a thin white line that stays in place and fades. Local X, Y, and Z offsets, line width, opacity, and lifetime are adjustable. Existing modules keep Refraction ribbon. Unreleased, manual revision 268.
+     - 0.1.470 本地后续。「翼尖尾迹」新增预设和自定义 RGB 颜色，默认白色。每段尾迹沿用生成时的颜色直至淡出。手册修订 296。 / Local 0.1.470 follow-up. Wingtip trail supports preset and custom RGB colors, with white as the default. Each segment keeps the color it was emitted with as it fades. Manual revision 296.
+
+142. 待发布。「目标对准」可用独立于正面的世界标记持续对准指定地点。沿用六方向信号，指挥棒指令结束后恢复该地点，蓝图复制时重映射地点。手册修订 269。 / Target Alignment can aim at a specified world location with a mark separate from its front mark. It uses the six directional signals, returns to the saved location after Command Wand orders, and remaps it on blueprint placement. Unreleased, manual revision 269.
+
+143. 待发布。生命核心设置增加目标优先级面板及默认关闭的「近期伤害优先」。反击期间使用最近 5 秒实际受到的伤害，冷却期间按所选策略索敌。两段时长可独立设置为 1–30 秒，默认各 3 秒。 / Heart Core settings add a priority panel with optional, default-off recent damage ranking. Counterattacks use actual damage the core took over the last five seconds, and cooldown uses the selected strategy. Each duration can be set from 1 to 30 seconds and defaults to 3 seconds. Unreleased.
+
+144. 待发布。目标感应可将当前目标的距离映射为 1–15 的红石信号，失去目标时归 0，支持标记面、内部频道和外部频率。固定强度仍为默认。手册修订 270。 / Target Sensor can map the current target’s distance to a 1–15 redstone signal through its marked face, internal channel, and external frequency. With no target, the output is 0. Fixed power remains the default. Unreleased, manual revision 270.
+
+145. 待发布，测试包沿用 0.1.458 基线。新增 Java 附属近战阶段接口，结构方块和实体受击框共享同一核心的命中记录。附属可提交实际方块命中或世界坐标碰撞箱，并保留原生攻击节奏。 / Java addons can opt into a melee phase that shares one strike claim per Heart Core across body blocks and Entity Hitboxes, with support for validated block contacts and world-space collision boxes. The addon controls native attack timing. Unreleased, with a test build based on 0.1.458.
+
+146. 待发布。红石核心的「核心设置」可填写或清空 Owner 用户名，供支持「主人（Owner）」目标的模块使用。放置和编辑权限会单独检查。手册修订 271。 / Redstone Core settings can set or clear an Owner username for modules with an Owner target option. Placement and editing permissions are checked separately. Unreleased, manual revision 271.
+
+147. 待发布。红石核心可编辑本核心的玩家及生物白名单，绑定有权使用的现有阵营或清除归属，并可处理本核心待绑定的蓝图阵营。阵营筛选用于同阵营和直接盟友的 Sable Life 结构。手册修订 272。 / Redstone Cores can edit their own player and mob target whitelists and assign or clear a permitted existing faction, including a pending blueprint affiliation. Faction filtering covers same-faction and directly allied Sable Life structures. Unreleased, manual revision 272.
+
+148. 0.1.469 分支测试版。创造生命核心可开启「允许篡夺」，并分别设置蓄力、控制时长和冷却。手持篡夺工具指向机身即可预览时长，按住使用键蓄力，受到攻击时打断。篡夺期间按临时阵营筛选目标，指挥棒可指定攻击目标。 / Creative Heart Cores can enable Override with charge, control and cooldown settings. Aim at the body with the Override Tool to preview the duration and hold Use to charge. Incoming attack damage interrupts the charge. While overridden, targeting uses the temporary allegiance and the Command Wand can designate an attack target. Branch test build 0.1.469.
+     - 0.1.470 本地后续。「允许篡夺」和三个时长可直接在核心设置第 7 页编辑。关闭篡夺时输入框停用，并保留已有时长。手册修订 297。 / Local 0.1.470 follow-up. Allow Override and the three timers can be edited on page 7 of Core settings. Turning Override off disables the inputs and keeps the saved timings. Manual revision 297.
+     - 0.1.470 本地后续。篡夺工具可在已加载且无遮挡的视线内，从最远 64 格处查看已激活组装生命体的篡夺状态。开始及维持蓄力仍要求进入交互距离。手册修订 299。 / Local 0.1.470 follow-up. The Override Tool shows an active, assembled creature’s Override status from up to 64 blocks away in loaded terrain with clear line of sight. Starting and holding a charge requires interaction range. Manual revision 299.
+     - 0.1.470 本地后续。成功篡夺可向指定无线频道输出一次强度 15、持续 1 秒的脉冲，频道默认 0 关闭。新增成功机械锁扣声和紫水晶铃声、接管者专属的 3 秒预警与低沉的解除音。手册修订 301。 / Local 0.1.470 follow-up. Successful Override can send one strength-15 pulse lasting 1 second to a configured wireless channel, off at 0 by default. Adds a mechanical lock and amethyst confirmation, a private 3-second warning for the operator, and a low disengagement cue. Manual revision 301.
+     - 0.1.470 本地后续。篡夺 HUD 在机体边缘和狭窄缝隙旁最多有 0.8 格预览容差，仍需无遮挡视线。蓄力仍须在交互距离内直接瞄准有效的机体方块。 / Local 0.1.470 follow-up. The Override HUD tolerates up to 0.8 blocks near edges and narrow gaps with clear line of sight. Charging still requires a direct hit on a valid body block within interaction reach.
+     - 0.1.470 本地后续。Java 附属可继承 `OverrideToolItem` 从而沿用本体的蓄力与接管，并通过 `CoreOverrideClientApi` 获取 HUD 状态以绘制自定义 HUD。 / Local 0.1.470 follow-up. Java addons can extend `OverrideToolItem` to inherit charging and takeover, and read HUD state through `CoreOverrideClientApi` to draw their own HUD.
+
+149. 0.1.469 分支测试版。激光新增默认关闭的「可被盾牌格挡」。迎着光束举起的盾牌会截停该束激光、光效和地形切割，盾牌耐久按原版规则在配置的伤害间隔结算。手册修订 273。 / Laser adds Shield can block, Off by default. A raised shield facing the incoming beam stops that beam, its visuals and its terrain cutting. Shield wear follows vanilla rules at the configured damage interval. Branch test build 0.1.469, manual revision 273.
+
+150. 0.1.470 分支测试版。方块交互新增「使用物品」开关和单槽。支持 Create: Lightworks 灯具和 Create Aeronautics 激光指示器染色、方块标签扩展和按标记面放置。创造生命核心使用可重复使用的样品，生存生命核心和红石核心使用持久库存。默认沿用空手右键。手册修订 275。 / Block Interaction gains a Use item toggle and one slot. Supports dyeing Create: Lightworks lamps and the Create Aeronautics Laser Pointer, adding dye targets through a block tag, and placing blocks using the marked face. Creative Heart Cores use a reusable sample, while Survival Heart Cores and Redstone Cores use persistent stock. Defaults to empty-hand right-click. Branch test build 0.1.470, manual revision 275.
+
+151. 0.1.470 分支测试版。部位伤害修正新增「弱点」范围，默认覆盖标记方块的任一面。可以缩到单面或面内圆形，也可以用两个对角标记框选最多 32×32 格的扩展矩形。命中弱点时按匹配的弱点规则优先结算。 / Part Damage Modifier adds a Weak point scope that defaults to any side of the marked block. It also supports a single face, a circle on that face, and an extended rectangle of up to 32×32 blocks selected by two corner marks. Matching weak point rules take precedence on a precise surface hit. Branch test build 0.1.470, manual revision 278.
+
+152. 0.1.470 分支测试版。感应地雷可在加载的地面成批部署，支持定点、直线、矩形、圆环、间距和自定义外观。布防后按阵营和目标名单感应，可触发无线脉冲和可选的持续范围伤害。同一模块的重叠区域共享持续伤害间隔。 / Sensor Mine deploys batches on loaded ground with point, line, rectangle and ring layouts, spacing and a custom appearance. Armed mines use faction and target filters and can trigger a wireless pulse and a linked Surface Field. Overlapping fields from the same module share the sustained damage interval. Branch test build 0.1.470, manual revision 279.
+     - 0.1.470 本地后续。直线模式可绕部署中心旋转，预览同步。手册修订 281。 / Local 0.1.470 follow-up. Line mode rotates around the deployment center and the preview follows the angle. Manual revision 281.
+     - 0.1.470 本地后续。可选弧线抛射或特效后生成。触发时确定落点，抛射穿过自身机体并支持自选尾迹。环形可设置圈内布置的数量，爆炸可配置击退。手册修订 282。 / Local 0.1.470 follow-up. Optional arc or particle-first deployment fixes its sites on activation. The arc passes through the deploying build with a customizable trail. Ring interior count and blast knockback are adjustable. Manual revision 282.
+     - 0.1.470 本地后续。「垂直击飞」独立于爆炸击退，爆炸伤害为 0 时也可向上弹起目标。手册修订 283。 / Local 0.1.470 follow-up. Vertical launch works independently of Blast knockback and can launch targets upward at zero blast damage. Manual revision 283.
+     - 0.1.470 本地后续。「垂直击飞」的上限提高到 32 格，已有设置保留。手册修订 300。 / Local 0.1.470 follow-up. Vertical launch now supports up to 32 blocks. Existing values are preserved. Manual revision 300.
+     - 0.1.470 本地后续。触雷音效可单独设置，爆炸粒子可自选扩散样式，附加效果可在零爆炸伤害时对符合条件的目标生效。手册修订 284。 / Local 0.1.470 follow-up. Separately configurable trigger sound, custom blast particle patterns, and attached effects for eligible targets, including at zero blast damage. Manual revision 284.
+     - 0.1.470 本地后续。「目标脚下」可在触发时以符合条件的目标为中心，在下方已加载的地面布雷。旧配置和生存生命核心使用标记点。手册修订 285。 / Local 0.1.470 follow-up. At target's feet deploys mines on loaded ground around an eligible target's position at trigger time. Existing configurations and Survival Heart Cores use Marked point. Manual revision 285.
+     - 0.1.470 本地后续。感应地雷预览用红圈显示准星附近最多三枚地雷的爆炸半径。手册修订 286。 / Local 0.1.470 follow-up. Sensor Mine previews show red blast radius rings for up to three mines near the crosshair. Manual revision 286.
+     - 0.1.470 本地后续。红圈对应的落点也会显示地雷的物品外观。新建地雷的默认压力板约宽 0.3 格，已有地雷沿用设定的大小。手册修订 287。 / Local 0.1.470 follow-up. Blast ring previews also show the configured mine item. The default pressure plate on new mines is about 0.3 blocks across. Existing mines keep their saved size. Manual revision 287.
+     - 0.1.470 本地后续。新地雷默认弧线抛射，侦测半径为 0.75 格。弧线抛射和特效后生成的「释放音效」每批播放一次，新地雷默认为发射器空射声。手册修订 291。 / Local 0.1.470 follow-up. New mines default to Arc toss and a 0.75-block detection radius. Release sound plays once per batch for Arc toss and Effect then deploy. New mines use a dispenser's empty click. Manual revision 291.
+
+153. 0.1.470 本地后续。召唤武装新增迫击炮、球形爆破、感应地雷和悬浮追踪弹四种攻击模板。武装到期时取消自己的待发爆破和追踪弹，已部署地雷沿用独立计时与每核心 64 枚的共享上限。手册修订 288。 / Local 0.1.470 follow-up. Summoned Weapon gains Mortar, Sphere Blast, Sensor Mine and Hovering Homing Salvo templates. A weapon's expiry cancels its pending sphere blast and homing shots. Mines keep their timers and share the core's 64-mine limit. Manual revision 288.
+
+154. 0.1.470 本地后续。召唤追踪弹与其他投射物共享 `maximumProjectilesPerCreature`（默认每核心 2048 枚）和 `maximumProjectilesPerWorld`（默认每维度 8192 枚）。齐射会等到两项额度都足以容纳整轮。手册修订 289。 / Local 0.1.470 follow-up. Summoned homing projectiles share `maximumProjectilesPerCreature` (2048 per core by default) and `maximumProjectilesPerWorld` (8192 per dimension by default) with other projectiles. A salvo waits for enough room under both limits. Manual revision 289.
+
+155. 0.1.470 本地后续。核心设置的「死亡瞬间」可沿世界 Y 轴从相连机体中心偏移粒子与音效，范围 −64 至 64 格，默认 0。预览应用偏移，「恢复默认」将其归零。手册修订 297。 / Local 0.1.470 follow-up. Core settings can move the Death instant particles and sound vertically from the center of the connected body by −64 to 64 blocks. Defaults to 0. Preview uses the offset, and Restore resets it. Manual revision 297.
+
+156. 0.1.470 本地后续。地震波新增「反向推进」，圆环从外缘向中心收拢，直线从远端向释放点推进。区域模式同时生效。地震波击飞高度上限提高到 32 格。新建使用通用「目标类型」的内置攻击模块默认选择「全部」，抓取与范围冻结默认选择「玩家和生物」。已有设置保留。手册修订 300。 / Local 0.1.470 follow-up. Earthquake wave adds Reverse wave for rings that close inward and lines that travel back from their far ends. Area takes effect all at once. Launch height now supports up to 32 blocks. Newly added built-in attack modules with the shared Target type setting default to All. Grab and Movement Freeze default to Players and mobs. Existing settings are preserved. Manual revision 300.
+
+待发布，修正第 111 项的 Let it Walk! 兼容。脱落肢体清理保留关节仍连接的 Walker 腿段，并重新检查等待清理的腿段。 / Unreleased fix to entry 111. Detached Limb Cleanup checks Walker joints before removing queued segments and keeps segments that are still attached.
+
+157. 0.1.470 本地后续。新增「光源」模块，从标记面发出随结构移动的彩色光，亮度和半径独立设置。支持常亮、闪烁和最多 12 种颜色的渐变，可调整每种颜色的停留、过渡时长，选择循环或保持末色。手册修订 303。 / Local 0.1.470 follow-up. Light Source casts colored light from a marked face as the structure moves, with separate brightness and radius controls. Choose Steady, Flashing, or Color gradient. A gradient supports up to 12 colors, each with hold and transition times, and can loop or keep its final color. Manual revision 303.
+
+158. 0.1.470 本地后续。Java 附属可按核心类型注册核心设置页。普通生命核心的附属页从第 8 页开始，开关、整数和小数按页面及字段 ID 单独保存。 / Local 0.1.470 follow-up. Java addons can register Core Settings pages by core type. Addon pages start at page 8 for a Heart Core. Toggles, integers and decimals are saved by page and field ID.
+
+159. 0.1.470 本地后续。Java 附属模块可读取所属核心的设置，附属可订阅核心死亡事件，并读取或输出内部频道信号。模块持续输出和定时脉冲按来源独立退出。 / Local 0.1.470 follow-up. Java addons can read the module's core settings, receive core death events, and read or drive internal channels. Module holds and timed pulses expire by source.
+
+160. 0.1.470 本地后续。附属设置可添加本地化说明和以独立 ID 保存的下拉选项。附属可读取已加载核心的状态、阵营和目标传感器已记录的目标，并查询已知目标是否符合通用规则。 / Local 0.1.470 follow-up. Addon settings gain localized descriptions and stable-ID choices. Addons can query loaded core status, factions, cached sensor targets, and shared eligibility for known targets.
+
+161. 0.1.470 本地后续。Java 附属可使用核心规则按距离、类别及视线主动索敌，同 tick 相同查询共享结果。服务端新增激活、解除生命化和篡夺成功事件。 / Local 0.1.470 follow-up. Java addons can search by range, target category and line of sight under the core's targeting rules. Identical requests within a tick share a result. Server events report core activation, release and override success.
+
+162. 0.1.470 独立演示附属。一个普通生命核心设置页与信号模块串联目标查询、内部频道脉冲与持续输出，聊天显示附近的核心生命周期事件。 / A separate 0.1.470 demo addon links a Heart Core settings page and signal module to target search, internal pulses and held output. Nearby core lifecycle events are shown in chat.
+
+163. 0.1.470 本地后续。可编程脉冲序列的复位改为只填写频道号码，按频道模式取信号。旧绑定在重新确认频道前沿用原信号来源。手册修订 304。 / Local 0.1.470 follow-up. Programmable Pulse Sequence resets use a channel number and follow its mode. Existing bindings keep their original input until the channel number is confirmed again. Manual revision 304.
+
+164. 0.1.470 本地后续。安装已验证的 Iris 时，光影包开关均支持光源照明。客户端根据画面深度为可见表面叠加彩光。手册修订 304。 / Local 0.1.470 follow-up. Light Source works with shader packs enabled or disabled on the verified Iris version. The client uses scene depth to illuminate visible surfaces. Manual revision 304.
+
+165. 0.1.470 本地后续。三种核心的方块交互均可使用 9 列 3 行库存，上方只读槽显示实际使用的物品。库存按从左到右、从上到下取用。普通生命核心可继续使用旧样品，放入实际库存物品后永久切换为库存。每成功放置一次消耗一个物品，染料由目标决定是否消耗。模块设置与已保存样品可复制，实际库存随世界存档保存。手册修订 306。 / Local 0.1.470 follow-up. Block Interaction on all three cores has a 9 × 3 stock grid and a read-only preview of the item in use. Stock is used left to right, top to bottom. A Heart Core can keep using a legacy sample until real stock is loaded. Loading stock makes the switch permanent. Each successful placement spends one item, and dye use follows the target's rules. Copies keep module settings and any saved sample. Actual stock stays in the world save. Manual revision 306.
+
+166. 0.1.470 本地后续。方块交互的世界模式可悬空放置到预览白框位置。结构模式仍需刚体上的支撑方块。服务端 `[modules]` 下的 `allowBlockInteractionPlacement` 默认开启。关闭后，两种模式及三种核心的放置功能暂停，染色、空手交互和手动取回库存方块仍可用。手册修订 307。 / Local 0.1.470 follow-up. World-mode Block Interaction supports midair placement in Preview’s white cell. Structure mode still needs a support block in the marked rigid body. The server option `allowBlockInteractionPlacement` under `[modules]` defaults to `true`. Turning it off disables placement in both modes on all three core types. Dye, empty-hand interactions and withdrawal of stored blocks stay available. Manual revision 307.
+
+167. 0.1.470 本地后续。远程攻击的射程或投放距离上限扩至 256 格，模块预览按有效标记或相关机体部件的位置判断 256 格观看范围。 / Local 0.1.470 follow-up. Ranged attacks support up to 256 blocks of reach or deployment distance. Module previews measure their 256-block viewing range from a valid marker or relevant body part.
+
+168. 0.1.470 本地后续。篡夺工具会显示无法篡夺的原因。核心设置可以多选保护模块，任一所选模块触发时会阻止或中断篡夺蓄力。 / Local 0.1.470 follow-up. The Override Tool shows why a core cannot be overridden. Select protected modules in Core Settings. While any selected module is triggered, Override charging is blocked or interrupted.
+
+169. 0.1.470 本地后续。管理员从核心阵营页创建的阵营由服务器管理。当前生命体加入新阵营，管理员仍可另行加入。 / Local 0.1.470 follow-up. Factions created by administrators from a core's faction page are managed by the server. The edited creature joins the new faction. Administrators can join separately.
+
+170. 0.1.470 本地后续。光源最大照明半径为 48 格，与玩家接收光源的距离一致。原设置和默认半径 8 格兼容，旧客户端仍可显示到 16 格。 / Local 0.1.470 follow-up. Light Source supports a radius of up to 48 blocks, matching the player's tracking distance. Existing settings and the 8-block default are retained. Older clients render up to 16 blocks.
+
+171. 0.1.470 本地后续。Move Set 增加可独立标记和预览的地形障碍框，设置距离、宽度和高度。优先招式可选择打断当前招式，旧招式默认沿用原逻辑。手册修订 308。 / Local 0.1.470 follow-up. Move Sets gain individually marked and previewable terrain obstacle boxes with configurable distance, width and height. Priority moves can opt in to interruption. Existing moves retain their defaults. Manual revision 308.
+
+172. 0.1.470 本地后续。脚底保护可在移动预测中识别即将接触的支撑面。核心设置允许为异形脚标记随部件移动的保护区。手册修订 308。 / Local 0.1.470 follow-up. Floor protection recognizes upcoming landings during a movement sweep. Core Settings supports marking additional part-relative protection zones for unusual feet. Manual revision 308.
+
+173. 0.1.470 本地后续。脚底保护区支持单点标记、重命名和独立设置 X、Y、Z 尺寸。双角创建的旧保护区沿用原位置和尺寸。手册修订 309。 / Local 0.1.470 follow-up. Foot protection areas support a single anchor, custom names and independent X, Y and Z dimensions. Existing two-corner areas retain their positions and dimensions. Manual revision 309.
+
+174. 0.1.470 本地后续。脚底保护区上限提高到 32，新增按标记所属子结构实际碰撞保护的模式，旧自定义范围仍可使用。碰撞破坏按实际姿态与缩放计算。手册修订 310。 / Local 0.1.470 follow-up. Each core supports up to 32 foot protection areas, with an optional mode that follows the marked substructure's collision shapes. Existing custom areas remain available. Terrain breaking uses the part's actual pose and scale. Manual revision 310.
+
+175. 0.1.470 本地后续。核心可在指定频道通电期间暂停碰撞破坏。断电后按原设置重新计时。模块独立的破坏配置继续生效。手册修订 310。 / Local 0.1.470 follow-up. A powered channel can pause core collision terrain breaking. Break delays start again after it clears. Modules continue to use their own terrain-breaking settings. Manual revision 310.
+
+176. 0.1.470 本地后续。脚底保护区的「完全保护」可跳过标记点子结构造成的核心碰撞破坏，包括植物。关闭自动脚底保护时仍然生效，关闭「标记点子结构」会同时关闭「完全保护」。手册修订 311。 / Local 0.1.470 follow-up. Complete Protection skips core collision terrain breaking caused by the marked substructure, including plant destruction. It works with automatic floor protection off. Turning off Marked Substructure also clears Complete Protection. Manual revision 311.
+
+177. 0.1.470 本地后续。Move Set 新增默认关闭的伤害侦测，按实际损失的生命值在可调时间窗口内累计，默认 80 HP／4 秒。优先招式可在满足条件时打断当前招式。同一个抽选器共用伤害记录，伤害招式开始时清空，并在招式运行与冷却期间暂停累计。手册修订 312。 / Local 0.1.470 follow-up. Move Set gains opt-in damage detection based on actual HP lost in a configurable window, with defaults of 80 HP and 4 seconds. Eligible Priority moves can interrupt the current move. Each Move Set shares one damage history, clears it when a damage-triggered move starts, and pauses tracking while that move runs or cools down. Manual revision 312.
+
+178. 0.1.470 本地后续。Move Set 的「忽略条件参与抽选」开启时跳过所有选招条件，灰化相关设置、障碍标记操作和条件打断。原配置保留，伤害累计和障碍运行状态清空，优先／权重、冷却、时序及动作有效性照常生效。手册修订 313。 / Local 0.1.470 follow-up. The explicit Ignore conditions switch bypasses all Move Set conditions and dims the condition controls, obstacle marking actions and conditional interruption. Saved settings are kept, accumulated damage and obstacle state clear, and priority, weight, cooldown, timing and action validity still apply. Manual revision 313.
+
+179. 0.1.470 本地后续。Move Set 新增双列分页条件面板，以及频道状态／上升沿、上一招结果、标记子结构伤害、自身运动／着地、生命阶段限次。原配置保留，反应条件可以和目标条件搭配。手册修订 314。 / Local 0.1.470 follow-up. Move Set gains a paged two-column Conditions screen and rules for wireless signal levels and rising edges, previous move outcomes, marked-part damage, motion and ground contact, and uses per health phase. Existing rules keep their behavior, and reaction moves can require a target. Manual revision 314.
+
+第 171 项的界面调整。Move Set 将「允许打断当前招式」移到「时序」，与「连续重复同一招」相邻。手册修订 315。 / UI adjustment to entry 171. Move Set places Interrupt current move beside Consecutive repeats in Timing. Manual revision 315.
+
+180. 0.1.500。Java 附属可注册 Move Set 条件，按招式独立启用，服务端判定并支持优先打断。保存使用稳定的附属 ID。 / Java addons can register Move Set conditions with per-move toggles and server-side evaluation for selection and Priority interruption. Enabled conditions are saved by stable addon ID.
+
+第 173 项的界面调整。脚底保护区自动保存设置，编辑页预览后打开核心可回到同一保护区的编辑页。手册修订 317。 / UI adjustment to entry 173. Foot protection areas save automatically. Previewing from the editor returns to that area's editor when the core is reopened. Manual revision 317.

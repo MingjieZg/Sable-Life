@@ -6,7 +6,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
-import net.minecraft.world.SimpleMenuProvider;
+import dev.sablelife.module.SableLifeMenuProvider;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -23,7 +23,7 @@ public final class WildEncounterToolItem extends Item {
                 server.displayClientMessage(Component.translatable("wild.sablelife.server_disabled"), true);
                 return InteractionResultHolder.fail(tool);
             }
-            player.openMenu(new SimpleMenuProvider((id, inventory, ignored) -> new WildEncounterMenu(id, inventory, server),
+            player.openMenu(new SableLifeMenuProvider((id, inventory, ignored) -> new WildEncounterMenu(id, inventory, server),
                     Component.translatable("item.sablelife.wild_encounter_tool")));
         }
         return InteractionResultHolder.sidedSuccess(tool, level.isClientSide);

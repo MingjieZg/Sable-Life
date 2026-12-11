@@ -6,7 +6,12 @@ public final class QuakeGeometry {
                                   double previous, double current, double width, double range) {
         double distance = ring ? radial : along;
         return distance >= 0 && distance <= range && (ring || Math.abs(across) <= width / 2)
-                && distance >= previous - width / 2 && distance <= current + width / 2;
+                && distance >= Math.min(previous, current) - width / 2
+                && distance <= Math.max(previous, current) + width / 2;
+    }
+    static double frontDistance(double traveled, double range, boolean reverse) {
+        double distance = Math.clamp(traveled, 0, range);
+        return reverse ? range - distance : distance;
     }
     /** Vanilla 0.08 gravity, 0.98 vertical drag; calibrates the configured height without a potion. */
     public static double launchSpeed(double height) {

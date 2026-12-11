@@ -5,6 +5,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 public final class HeartModules {
@@ -37,6 +38,14 @@ public final class HeartModules {
     private final ModuleArena arena = new ModuleArena();
     private final ModuleGroundStrike groundStrike = new ModuleGroundStrike();
     private final ModuleHoming homing = new ModuleHoming();
+    private final ModuleSensorMine sensorMine = new ModuleSensorMine();
+    public ModuleSensorMine sensorMine() { return sensorMine; }
+    private List<VirtualModule> sensorMineModules;
+    List<VirtualModule> sensorMineModules() {
+        if (sensorMineModules == null)
+            sensorMineModules = modules.stream().filter(m -> m.type().equals(VirtualModule.SENSOR_MINE)).toList();
+        return sensorMineModules;
+    }
     private final ModuleQuake quake = new ModuleQuake();
     private final ModulePull pull = new ModulePull();
     private final ModuleFreeze freeze = new ModuleFreeze();
@@ -51,7 +60,18 @@ public final class HeartModules {
     private final ModuleHealthAdjustment healthAdjustment=new ModuleHealthAdjustment();
     public void movementTurned(HeartBlockEntity heart,net.minecraft.world.phys.Vec3 pivot,org.joml.Quaterniond turn){linearMovement.turned(heart,pivot,turn);}
     public long moveActivation(UUID id){return moveSets.activation(id);}
+    public MoveOutcome.Run moveOutcome(UUID id) { return moveSets.outcome(id); }
+    public void recordMoveDamage(HeartBlockEntity heart, long now, double loss) { moveSets.recordDamage(heart, null, now, loss); }
+    public void recordMoveDamage(HeartBlockEntity heart, net.minecraft.core.BlockPos hit, long now, double loss) {
+        moveSets.recordDamage(heart, hit, now, loss);
+    }
+    void clearMoveReactions(UUID id) { moveSets.clearReactions(id); }
+    public boolean moveAimLimited(UUID id){return moveSets.aimLimited(id);}
+    public ModuleMoveSet.ActionIdentity moveAction(UUID id){return moveSets.action(id);}
     public UUID moveTarget(UUID moduleId) { return moveSets.target(moduleId); }
+    private final WeaponSight weaponSight = new WeaponSight();
+    public WeaponSight weaponSight() { return weaponSight; }
+    public SightMemory.Target moveAim(UUID moduleId) { return moveSets.aim(moduleId); }
     public final ModuleContactSensor contactSensor=new ModuleContactSensor();
     private List<VirtualModule> contactModules;
     private void tickContactSensors(HeartBlockEntity heart) {
@@ -63,8 +83,12 @@ public final class HeartModules {
     private final ModuleHealthPhase healthPhase = new ModuleHealthPhase();
     private final ModuleSequence sequence = new ModuleSequence();
     private final ModuleDistortionTrail distortionTrail=new ModuleDistortionTrail();
+    private List<VirtualModule> lightModules;
+    private ModuleLightSource lights;
     private final ModuleShockwave shockwave=new ModuleShockwave();
     private final ModuleHoverAnchor hoverAnchor = new ModuleHoverAnchor();
+    private final ModuleEntityPassThrough entityPassThrough = new ModuleEntityPassThrough();
+    private List<VirtualModule> passThroughModules;
     private final ModuleGyroscope gyroscope = new ModuleGyroscope();
     private final ModuleSignalTurn signalTurn=new ModuleSignalTurn();
     private final ModuleAutoFacing autoFacing = new ModuleAutoFacing();
@@ -101,7 +125,7 @@ public final class HeartModules {
         }
         if (heart.isControlCore()) {
             audioLifecycle(heart); moveSets.tick(heart); signalLogic.tick(heart); sequence.tick(heart);
-            tickMotion(heart); tickContactSensors(heart); events.tick(heart); combat.tick(heart); itemDisplays.tick(heart);
+            tickMotion(heart); tickContactSensors(heart); events.tick(heart); weaponSight.tick(heart); combat.tick(heart); itemDisplays.tick(heart);
             shockwave.tick(heart); distortionTrail.tick(heart);
         } else {
             audioLifecycle(heart); damageBoxes.tick(heart); dev.sablelife.ownership.BlueprintSpawns.tickCore(heart);
@@ -110,11 +134,23 @@ public final class HeartModules {
             healthAdjustment.tick(heart); commands.tick(heart); tickMotion(heart); ModuleLoot.tick(heart);
             if (messageModules == null) messageModules = modules.stream().filter(m -> m.type().equals("message_display")).toList();
             messageDisplay.tick(heart, messageModules);
-            tickContactSensors(heart); events.tick(heart); combat.tick(heart); summonedWeapons.tick(heart); surfaceFields.tick(heart);
+            tickContactSensors(heart); sensorMine.tick(heart); events.tick(heart); weaponSight.tick(heart);
+            combat.tick(heart); summonedWeapons.tick(heart); surfaceFields.tick(heart);
             arena.tick(heart); groundStrike.tick(heart); sphereBlast.tick(heart); slash.tick(heart);
             laser.tick(heart); pull.tick(heart); freeze.tick(heart); grab.tick(heart); quake.tick(heart);
             homing.tick(heart); itemDisplays.tick(heart); healthBars.tick(heart); shockwave.tick(heart); distortionTrail.tick(heart);
         }
+        if (lightModules == null) {
+            lightModules = modules.stream().filter(module -> VirtualModule.LIGHT_SOURCE.equals(module.type())).toList();
+            if (lights != null) lights.retain(lightModules);
+        }
+        if (!lightModules.isEmpty()) {
+            if (lights == null) lights = new ModuleLightSource();
+            lights.tick(heart, lightModules);
+        }
+        if (passThroughModules == null)
+            passThroughModules = modules.stream().filter(module -> VirtualModule.ENTITY_PASS_THROUGH.equals(module.type())).toList();
+        entityPassThrough.tick(heart, passThroughModules);
         if (addonModules != null || ModuleTypes.hasExtensions()) {
             if (addonModules == null) addonModules = new AddonModuleRuntime();
             addonModules.tick(heart, modules, revision);
@@ -134,11 +170,18 @@ public final class HeartModules {
         propulsion.tick(heart);
         motionDamping.tick(heart);
     }
-    public void clearRuntime() { contactSensor.clear(); propulsion.clear(); motionDamping.clear(); if (addonModules != null) addonModules.clear(); armorBilling.clear(); blockInteraction.clear(); damageBoxes.clear(); summonedWeapons.clear(); signalLogic.clear();combatEvents.clear(); surfaceFields.clear(); distortionTrail.clear(); shockwave.clear(); hitCounter.clear();healthAdjustment.clear(); hoverAnchor.clear(); if(audioLevel!=null)audioModules.forEach(id->ModuleAudio.stop(audioLevel,id));audioModules.clear();audioLevel=null; commandTarget.clear(); linearMovement.clear(); gyroscope.clear(); signalTurn.clear(); autoFacing.clear(); commands.clear(); messageDisplay.clear(); hurtTriggers.clear(); combat.clear(); events.clear(); arena.clear(); groundStrike.clear(); sphereBlast.clear(); slash.clear(); laser.clear(); pull.clear();freeze.clear();grab.clear(); quake.clear(); homing.clear(); moveSets.clear(); sequence.clear(); healthPhase.clear(); damageAccumulation.clear(); partBreak.clear(); }
+    public void clearRuntime() { if (lights != null) lights.clear(); entityPassThrough.clear(); weaponSight.clear(); contactSensor.clear(); propulsion.clear(); motionDamping.clear(); if (addonModules != null) addonModules.clear(); armorBilling.clear(); blockInteraction.clear(); damageBoxes.clear(); summonedWeapons.clear(); signalLogic.clear();combatEvents.clear(); surfaceFields.clear(); distortionTrail.clear(); shockwave.clear(); hitCounter.clear();healthAdjustment.clear(); hoverAnchor.clear(); if(audioLevel!=null)audioModules.forEach(id->ModuleAudio.stop(audioLevel,id));audioModules.clear();audioLevel=null; commandTarget.clear(); linearMovement.clear(); gyroscope.clear(); signalTurn.clear(); autoFacing.clear(); commands.clear(); messageDisplay.clear(); hurtTriggers.clear(); combat.clear(); events.clear(); arena.clear(); groundStrike.clear(); sphereBlast.clear(); slash.clear(); laser.clear(); pull.clear();freeze.clear();grab.clear(); quake.clear(); homing.clear(); sensorMine.clear(); moveSets.clear(); sequence.clear(); healthPhase.clear(); damageAccumulation.clear(); partBreak.clear(); }
+    void resetOverrideTargets() {
+        commandTarget.clear();
+        moveSets.forgetTargets();
+        events.forgetSensorTargets();
+        autoFacing.clear();
+        weaponSight.clear();
+    }
     public List<VirtualModule> all() { return List.copyOf(modules); }
     public VirtualModule find(UUID id) { return modules.stream().filter(m -> m.id().equals(id)).findFirst().orElse(null); }
     public int revision() { return revision; }
-    public void changed() { contactModules=null; revision++; partBreakModules = null; messageModules = null; }
+    public void changed() { lightModules = null; contactModules=null; passThroughModules = null; sensorMineModules = null; revision++; partBreakModules = null; messageModules = null; }
 
     boolean assignGroups(String group, String encodedIds, boolean replaceGroup) {
         if (!ModuleFolders.valid(group) || encodedIds.length() > ModuleNetworking.Action.GROUP_BATCH_TEXT_LIMIT) return false;
@@ -187,10 +230,17 @@ public final class HeartModules {
         var tag=original.save();tag.putUUID("Id",UUID.randomUUID());var duplicate=VirtualModule.load(tag);
         modules.add(modules.indexOf(original)+1,duplicate);changed();return duplicate;
     }
-    public boolean remove(UUID id) {
-        boolean removed=modules.removeIf(m->m.id().equals(id));
-        if(removed){messageDisplay.reset(id);changed();if(owner!=null)reconcileTemplates(owner);}
-        return removed;
+    public boolean remove(UUID id) { return remove(id, null); }
+    public boolean remove(UUID id, @org.jetbrains.annotations.Nullable net.minecraft.world.entity.player.Player refundTo) {
+        if (!modules.removeIf(module -> module.id().equals(id))) return false;
+        messageDisplay.reset(id);
+        changed();
+        if (owner != null) {
+            owner.interactionStock().refundRemoved(id, refundTo);
+            owner.overrideModuleRemoved(id);
+            reconcileTemplates(owner);
+        }
+        return true;
     }
     public boolean reorder(UUID id,int direction){
         if(Math.abs(direction)!=1)return false;
@@ -224,7 +274,7 @@ public final class HeartModules {
             var module = modules.get(i);
             if(module.type().equals("melee"))module.meleeProtection(heart);
             boolean detailed = !compact || module.id().equals(selected);
-            var row = detailed ? module.save() : module.dashboardHeader();
+            var row = detailed ? module.dashboardDetails(heart.getLevel().registryAccess()) : module.dashboardHeader();
             row.putString("Status", status(module, heart));
             list.add(row);
             if (!detailed) continue;
@@ -245,7 +295,8 @@ public final class HeartModules {
             }
             if(module.type().equals("damage_accumulation"))list.getCompound(i).put("AccumulationRuntime",damageAccumulation.snapshot(module,heart));
             if(module.type().equals("summoned_weapon"))list.getCompound(i).put("SummonRuntime",summonedWeapons.snapshot(module.id(),heart));
-            if(module.type().equals("item_display"))list.getCompound(i).putBoolean("ItemDisplayVisible",ModuleItemDisplay.showing(heart,module));
+            if (module.type().equals("item_display")) row.putBoolean("ItemDisplayVisible",
+                    !row.getBoolean(VirtualModule.DISPLAY_MODEL_OMITTED) && ModuleItemDisplay.showing(heart, module));
             if (module.type().equals("move_set")) list.getCompound(i).put("MoveSetRuntime", moveSets.snapshot(module, heart));
             if (module.type().equals("command")) list.getCompound(i).put("CommandRuntime", commands.snapshot(module.id()));
             if(module.type().equals("gyroscope")) { var data=list.getCompound(i); data.putBoolean("GyroCalibrated",module.gyroDown()!=null); data.putString("GyroState",gyroscope.state(module.id())); double tilt=ModuleGyroscope.tilt(ModuleGyroscope.down(heart,module)); if(Double.isFinite(tilt)) data.putDouble("GyroTilt",tilt); }
@@ -259,8 +310,10 @@ public final class HeartModules {
             if (module.type().equals("laser")) list.getCompound(i).putString("LaserPhase", laser.phase(module.id()));
             if (module.type().equals("sequence")) list.getCompound(i).put("SequenceRuntime", sequence.snapshot(module.id()));
             if (module.type().equals("arena")) {
-                list.getCompound(i).putBoolean("ArenaWarning", arena.warning(module.id()));
-                list.getCompound(i).putDouble("ArenaDistance", module.arenaCenter() == null ? 0 : ModuleArena.horizontalDistance(ModuleArena.corePosition(heart), module.arenaCenter()));
+                row.putBoolean("ArenaWarning", arena.warning(module.id()));
+                if (module.arenaCenter() != null && heart.getLevel().dimension().location().toString().equals(module.arenaDimension())) {
+                    row.putDouble("ArenaDistance", ModuleArena.boundaryDistance(module, ModuleArena.corePosition(heart), module.arenaCenter()));
+                }
             }
             if (module.type().equals("pulse")) list.getCompound(i).putBoolean("PulseTargetPresent", combat.pulseTarget(module.id()));
             if (module.type().equals("navigation")) {
@@ -271,10 +324,11 @@ public final class HeartModules {
                 list.getCompound(i).putInt("NavigationDown", events.navigation().down(module.id()));
             }
             if (module.type().equals("contact_sensor")) list.getCompound(i).put("ContactRuntime", contactSensor.snapshot(module.id()));
-            if (module.type().equals("sensor") && !module.anchors().isEmpty() && heart.getLevel() instanceof net.minecraft.server.level.ServerLevel server) {
-                var anchor = module.anchors().getFirst(); var body = anchor.body(heart);
-                list.getCompound(i).putBoolean("SensorPowered", events.sensorPowered(module.id()));
-                list.getCompound(i).putBoolean("SensorDetected",events.sensorDetected(module.id()));
+            if (module.type().equals("sensor") && !module.anchors().isEmpty() && heart.getLevel() instanceof net.minecraft.server.level.ServerLevel) {
+                var sensor = list.getCompound(i);
+                sensor.putBoolean("SensorPowered", events.sensorPowered(module.id()));
+                sensor.putBoolean("SensorDetected", events.sensorDetected(module.id()));
+                if (ModuleFields.sensorDistanceOutput(module)) sensor.putInt("SensorSignal", events.sensorSignal(module.id()));
             }
         }
         return tag;
@@ -297,8 +351,12 @@ public final class HeartModules {
         if(SignalRules.supported(module.type()))return module.enabled()?"valid":"disabled";
         if(module.type().equals("surface_field"))return module.enabled()?"valid":"disabled";
         if(TargetCastOrigin.targeted(module))return module.enabled()?"valid":"disabled";
-        // Whole-creature protection has no dependency on its retained per-part Mark.
+        // A whole-body scope has no dependency on its retained per-part Mark.
         if(module.type().equals("armor")&&module.value("armorWholeBody")==1)return module.enabled()?"valid":"disabled";
+        if (VirtualModule.ENTITY_PASS_THROUGH.equals(module.type())) {
+            if (ModuleEntityPassThrough.wholeBody(module)) return module.enabled() ? "valid" : "disabled";
+            if (module.anchors().size() != 1) return "unmarked";
+        }
         if (ModuleLinearMovement.worldDestination(module)) {
             if (heart.modules().linearMovement.hasActiveWorldPlan(module.id())
                     || heart.getLevel() instanceof net.minecraft.server.level.ServerLevel level
@@ -325,7 +383,7 @@ public final class HeartModules {
             String mark = ModuleRedstone.markStatus(heart, module);
             return mark.equals("valid") && !module.enabled() ? "disabled" : mark;
         }
-        if (List.of("propulsion","motion_damping","contact_sensor").contains(module.type()) && module.anchors().size()!=1) return "unmarked";
+        if (List.of("propulsion","motion_damping","contact_sensor", VirtualModule.LIGHT_SOURCE).contains(module.type()) && module.anchors().size()!=1) return "unmarked";
         if (module.anchors().isEmpty() || module.area() && module.anchors().size() != 2) return "unmarked";
         if (module.type().equals("part_break") && !ModulePartBreak.validSelection(module, module.anchors())) return "unmarked";
         var addon = ModuleTypes.find(module.type());
@@ -333,7 +391,15 @@ public final class HeartModules {
                 && module.anchors().size() != 1) return "unmarked";
         if (module.type().equals("particles") && !module.area() && module.anchors().size() != 1) return "unmarked";
         if (module.area() && !module.anchors().getFirst().bodyId().equals(module.anchors().get(1).bodyId())) return "disconnected";
+        if (ArmorWeakPoint.rectangle(module)
+                && !ArmorWeakPoint.validRectangle(module.anchors().getFirst(), module.anchors().get(1)))
+            return "unmarked";
         for (var anchor : module.anchors()) { String state = anchor.status(heart); if (!state.equals("valid")) return state; }
+        if (TargetNavigation.worldPoint(module) && !TargetNavigation.hasWorldPoint(heart, module)
+                && !(heart.getLevel() instanceof net.minecraft.server.level.ServerLevel level
+                    && heart.modules().commandTarget.current(level, CommandTarget.TARGET_ALIGNMENT) != null)) {
+            return module.arenaCenter() == null ? "unmarked" : "unloaded";
+        }
         if (module.area()) {
             var half = ModuleCombat.halfSize(heart, module);
             if (half.x > 16 || half.y > 16 || half.z > 16) return "unmarked";
@@ -345,6 +411,14 @@ public final class HeartModules {
         return order != null && order.destination() != null;
     }
     /** Existing wireless channels remain the source of truth for virtual abilities. */
+    public boolean anyTriggered(Set<UUID> candidates, HeartBlockEntity heart) {
+        if (candidates.isEmpty()) return false;
+        for (var module : modules) {
+            if (candidates.contains(module.id()) && triggered(module, heart)) return true;
+        }
+        return false;
+    }
+
     public static boolean triggered(VirtualModule module, HeartBlockEntity heart) {
         if (!(heart.getLevel() instanceof net.minecraft.server.level.ServerLevel server)
                 || !heart.operational() || heart.isControlCore()&&!heart.wireless().master() || !status(module, heart).equals("valid")) return false;
@@ -370,7 +444,7 @@ public final class HeartModules {
     public void load(CompoundTag tag) {
         clearRuntime();
         templateRevision=Integer.MIN_VALUE;templateCreature=null;
-        modules.clear(); contactModules=null; partBreakModules = null; messageModules = null; revision = tag.getInt("Revision"); var list = tag.getList("Modules", 10);
+        modules.clear(); lightModules = null; contactModules=null; passThroughModules = null; sensorMineModules = null; partBreakModules = null; messageModules = null; revision = tag.getInt("Revision"); var list = tag.getList("Modules", 10);
         var loadedIds = new java.util.HashSet<UUID>();
         for (int i = 0; i < Math.min(LIMIT, list.size()); i++) {
             if(list.getCompound(i).getString("Type").equals("dispatch"))continue; // Removed standalone scheduler, not a move row.

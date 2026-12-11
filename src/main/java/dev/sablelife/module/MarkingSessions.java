@@ -17,17 +17,110 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import java.util.*;
+import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 public final class MarkingSessions {
+    public static final String NAVIGATION_POINT = "facingPoint";
+    public static final int PREVIEW_RANGE = 256;
     private record Session(HeartBlockEntity heart, UUID module, int revision, long expires, List<ModuleAnchor> points,
-                           boolean watchedPart, boolean remote, int outputFace, ChannelFace channelFace) {}
+                           boolean watchedPart, boolean remote, int outputFace, ChannelFace channelFace,
+                           boolean navigationPoint) {}
     private record ChannelFace(int channel, dev.sablelife.heart.WirelessChannel identity, List<ModuleAnchor> faces) {}
     private static final Map<UUID, Session> sessions = new HashMap<>();
-    private record Preview(HeartBlockEntity heart, UUID module, long expires, int outputFace, int revision) {}
+    private record Preview(HeartBlockEntity heart, UUID module, long expires, int outputFace, int revision, boolean remote,
+                           MineSpread.ItemPreview mineItems) {}
     private static final Map<UUID, Preview> previews = new HashMap<>();
-    private record ChannelPreview(HeartBlockEntity heart, ChannelFace channel, int index, long expires) {}
+    private record ChannelPreview(HeartBlockEntity heart, ChannelFace channel, int index, long expires, boolean remote) {}
     private static final Map<UUID,ChannelPreview> channelPreviews = new HashMap<>();
+    private record GeometrySession(HeartBlockEntity heart, int count, String promptPrefix, long expires, boolean remote,
+                                   Predicate<Player> mayEdit, BiFunction<BlockPos, Direction, ModuleAnchor> resolve,
+                                   BiPredicate<Player, List<ModuleAnchor>> save, Consumer<Player> reopen,
+                                   List<ModuleAnchor> points) {}
+    private record GeometryPreview(HeartBlockEntity heart, long expires, boolean remote, Predicate<ServerPlayer> draw) {}
+    private static final Map<UUID, GeometrySession> geometrySessions = new HashMap<>();
+    private static final Map<UUID, GeometryPreview> geometryPreviews = new HashMap<>();
+
+    public static boolean startGeometry(Player player, HeartBlockEntity heart, int points, String promptPrefix,
+                                        Predicate<Player> mayEdit, BiPredicate<Player, List<ModuleAnchor>> save,
+                                        Consumer<Player> reopen) {
+        return startGeometry(player, heart, points, promptPrefix, mayEdit, save, reopen,
+                (pos, face) -> ModuleAnchor.create(heart, pos, face));
+    }
+
+    public static boolean startGeometry(Player player, HeartBlockEntity heart, int points, String promptPrefix,
+                                        Predicate<Player> mayEdit, BiPredicate<Player, List<ModuleAnchor>> save,
+                                        Consumer<Player> reopen, BiFunction<BlockPos, Direction, ModuleAnchor> resolve) {
+        if (!(player instanceof ServerPlayer server) || points < 1 || points > 2 || !mayEdit.test(player)
+                || !heart.canAccessEditor(player) || !heart.editorInRange(player, 64)) return false;
+        UUID id = player.getUUID();
+        sessions.remove(id);
+        previews.remove(id);
+        channelPreviews.remove(id);
+        geometryPreviews.remove(id);
+        var session = new GeometrySession(heart, points, promptPrefix, player.level().getGameTime() + 2400,
+                CoreRemoteItem.isRemoteEditor(server, heart), mayEdit, resolve, save, reopen, new ArrayList<>(points));
+        geometrySessions.put(id, session);
+        player.closeContainer();
+        PacketDistributor.sendToPlayer(server, new ModuleNetworking.MarkState(true));
+        promptGeometry(player, session);
+        return true;
+    }
+
+    public static boolean showGeometryPreview(ServerPlayer player, HeartBlockEntity heart, Predicate<ServerPlayer> draw) {
+        boolean remote = CoreRemoteItem.isRemoteEditor(player, heart);
+        if (!previewAvailable(player, heart, remote) || !draw.test(player)) return false;
+        UUID id = player.getUUID();
+        previews.remove(id);
+        channelPreviews.remove(id);
+        geometryPreviews.put(id, new GeometryPreview(heart, player.level().getGameTime() + 100, remote, draw));
+        player.closeContainer();
+        return true;
+    }
+
+    private static boolean validGeometry(Player player, GeometrySession session) {
+        return player.level() == session.heart.getLevel() && !session.heart.isRemoved()
+                && player.level().getGameTime() < session.expires && session.heart.canAccessEditor(player)
+                && session.mayEdit.test(player)
+                && (!session.remote || player instanceof ServerPlayer server && CoreRemoteItem.hasAuthorizedSession(server, session.heart));
+    }
+
+    private static void reopenGeometry(Player player, GeometrySession session) {
+        if (session.heart.editorInRange(player, 64)) session.reopen.accept(player);
+    }
+
+    private static void promptGeometry(Player player, GeometrySession session) {
+        player.displayClientMessage(Component.translatable(session.promptPrefix
+                + (session.points.isEmpty() ? "_first" : "_second")), true);
+    }
+
+    private static boolean selectGeometry(Player player, GeometrySession session, BlockPos pos, Direction face) {
+        if (!validGeometry(player, session)) return false;
+        var anchor = session.resolve.apply(pos, face);
+        if (anchor == null || !session.points.isEmpty() && !session.points.getFirst().bodyId().equals(anchor.bodyId())) {
+            player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_wrong_body"), true);
+            return false;
+        }
+        session.points.add(anchor);
+        if (session.points.size() < session.count) {
+            promptGeometry(player, session);
+            return true;
+        }
+        if (!session.save.test(player, List.copyOf(session.points))) {
+            session.points.clear();
+            player.displayClientMessage(Component.translatable(session.promptPrefix + "_invalid"), true);
+            return false;
+        }
+        geometrySessions.remove(player.getUUID());
+        if (player instanceof ServerPlayer server) PacketDistributor.sendToPlayer(server, new ModuleNetworking.MarkState(false));
+        player.displayClientMessage(Component.translatable(session.promptPrefix + "_saved"), true);
+        reopenGeometry(player, session);
+        return true;
+    }
 
     private static boolean sameChannel(HeartBlockEntity heart, ChannelFace target) {
         return target.channel < heart.wireless().size() && heart.wireless().channel(target.channel) == target.identity
@@ -41,7 +134,7 @@ public final class MarkingSessions {
         var target = new ChannelFace(channelIndex,channel,channel.outputFaces());
         if (!sameChannel(heart,target)) return false;
         sessions.put(player.getUUID(), new Session(heart,null,0,player.level().getGameTime()+2400,
-                new ArrayList<>(),false,CoreRemoteItem.isRemoteEditor(server,heart),index,target));
+                new ArrayList<>(),false,CoreRemoteItem.isRemoteEditor(server,heart),index,target,false));
         player.closeContainer();
         PacketDistributor.sendToPlayer(server,new ModuleNetworking.MarkState(true));
         player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_output_face",index+1),true);
@@ -50,11 +143,14 @@ public final class MarkingSessions {
 
     public static boolean showChannelFace(ServerPlayer player, HeartBlockEntity heart,
                                           dev.sablelife.heart.WirelessChannel channel, int channelIndex, int index) {
-        if (channelIndex < 0 || !heart.canAccessEditor(player) || index < 0 || index >= channel.outputFaces().size()) return false;
+        boolean remote = CoreRemoteItem.isRemoteEditor(player, heart);
+        if (channelIndex < 0 || !previewAvailable(player, heart, remote) || index < 0 || index >= channel.outputFaces().size()) return false;
+        var target = new ChannelFace(channelIndex, channel, channel.outputFaces());
+        if (!sameChannel(heart, target)) return false;
         var anchor = channel.outputFaces().get(index);
-        if (!anchor.status(heart).equals("valid")) return false;
-        channelPreviews.put(player.getUUID(), new ChannelPreview(heart,new ChannelFace(channelIndex,channel,channel.outputFaces()),
-                index,player.level().getGameTime()+100));
+        if (!ModulePreviewRange.nearMark(player, heart, anchor)) return false;
+        previews.remove(player.getUUID());
+        channelPreviews.put(player.getUUID(), new ChannelPreview(heart, target, index, player.level().getGameTime() + 100, remote));
         previewRedstoneSurface(player,heart,anchor,false,index+1);
         player.closeContainer();
         return true;
@@ -65,6 +161,17 @@ public final class MarkingSessions {
         return preview != null && preview.heart == heart;
     }
 
+    public static boolean isPreviewing(Player player, HeartBlockEntity heart) {
+        var preview = previews.get(player.getUUID());
+        var geometry = geometryPreviews.get(player.getUUID());
+        return preview != null && preview.heart == heart || geometry != null && geometry.heart == heart
+                || isPreviewingChannelFace(player, heart);
+    }
+
+    private static boolean previewAvailable(ServerPlayer player, HeartBlockEntity heart, boolean remote) {
+        return ModulePreviewRange.available(player, heart) && (!remote || CoreRemoteItem.hasAuthorizedSession(player, heart));
+    }
+
     private static void finishChannelFace(Player player, Session session, String message) {
         sessions.remove(player.getUUID());
         if (player instanceof ServerPlayer server) PacketDistributor.sendToPlayer(server,new ModuleNetworking.MarkState(false));
@@ -72,27 +179,42 @@ public final class MarkingSessions {
         session.heart.openWireless(player,session.channelFace.channel,session.outputFace);
     }
     public static void showPreview(ServerPlayer player, HeartBlockEntity heart, VirtualModule module) {
-        if(!ModuleAvailability.enabled(heart,module)||module.type().equals("surface_field"))return;
-        if (module.type().equals("wireless_redstone")) {
-            showOutputFace(player, heart, module, 0);
-            return;
-        }
+        tryShowPreview(player, heart, module);
+    }
+
+    static boolean tryShowPreview(ServerPlayer player, HeartBlockEntity heart, VirtualModule module) {
+        if (module.type().equals("wireless_redstone")) return showOutputFace(player, heart, module, 0);
+        if (!previewAvailable(player, heart, CoreRemoteItem.isRemoteEditor(player, heart))
+                || !ModuleAvailability.enabled(heart, module) || module.type().equals("surface_field")
+                || !ModulePreviewRange.nearModule(player, heart, module)) return false;
         if(module.type().equals("visual_shockwave"))ModuleShockwave.preview(player,heart,module);
         beginPreview(player, heart, module);
-        if(List.of("visual_shockwave", "part_break", "damage_accumulation").contains(module.type()))previewModule(player,heart,module);
+        if (TargetNavigation.worldPoint(module) || ArmorWeakPoint.selected(module) || module.type().equals("sensor_mine")
+                || List.of("visual_shockwave", "part_break", "damage_accumulation", "block_interaction").contains(module.type()))
+            previewModule(player, heart, module);
         if(module.type().equals("blueprint_spawn"))dev.sablelife.ownership.BlueprintSpawns.preview(player,heart,module,true);
         player.closeContainer();
+        return true;
+    }
+    static boolean canPreviewNavigationPoint(HeartBlockEntity heart, VirtualModule module) {
+        var anchors = module.anchors();
+        return TargetNavigation.hasWorldPoint(heart, module)
+                || !module.invalidated() && !anchors.isEmpty() && anchors.getFirst().status(heart).equals("valid");
     }
     private static void beginPreview(ServerPlayer player, HeartBlockEntity heart, VirtualModule module) {
         beginPreview(player, heart, module, -1);
     }
     private static void beginPreview(ServerPlayer player, HeartBlockEntity heart, VirtualModule module, int outputFace) {
+        var mineItems = module.type().equals(VirtualModule.SENSOR_MINE) && player.connection != null
+                && NetworkRegistry.hasChannel(player.connection, MineItemPreviewPacket.TYPE.id()) ? new MineSpread.ItemPreview() : null;
+        channelPreviews.remove(player.getUUID());
         previews.put(player.getUUID(), new Preview(heart, module.id(), player.level().getGameTime() + 100,
-                outputFace, heart.modules().revision()));
+                outputFace, heart.modules().revision(), CoreRemoteItem.isRemoteEditor(player, heart), mineItems));
     }
     public static boolean showOutputFace(ServerPlayer player, HeartBlockEntity heart, VirtualModule module, int index) {
-        if (!heart.canAccessEditor(player) || !ModuleAvailability.enabled(heart, module)
-                || !ModuleRedstone.validIndex(module, index, false) || !module.redstoneFaceStatus(index, heart).equals("valid"))
+        if (!previewAvailable(player, heart, CoreRemoteItem.isRemoteEditor(player, heart)) || !ModuleAvailability.enabled(heart, module)
+                || !ModuleRedstone.validIndex(module, index, false) || !module.redstoneFaceStatus(index, heart).equals("valid")
+                || !ModulePreviewRange.nearMark(player, heart, module.redstoneFace(index)))
             return false;
         beginPreview(player, heart, module, index);
         previewOutputFace(player, heart, module, index);
@@ -104,45 +226,70 @@ public final class MarkingSessions {
     }
     public static boolean start(Player player, HeartBlockEntity heart, VirtualModule module, boolean watchedPart) {
         if (module.type().equals("wireless_redstone") && !watchedPart) return startOutputFace(player, heart, module, 0);
-        return start(player, heart, module, watchedPart, -1);
+        return start(player, heart, module, watchedPart, -1, false);
     }
     public static boolean startOutputFace(Player player, HeartBlockEntity heart, VirtualModule module, int index) {
-        return ModuleRedstone.validIndex(module, index, true) && start(player, heart, module, false, index);
+        return ModuleRedstone.validIndex(module, index, true) && start(player, heart, module, false, index, false);
     }
-    private static boolean start(Player player, HeartBlockEntity heart, VirtualModule module, boolean watchedPart, int outputFace) {
+    static boolean startNavigationPoint(Player player, HeartBlockEntity heart, VirtualModule module) {
+        return module != null && TargetNavigation.worldPoint(module) && start(player, heart, module, false, -1, true);
+    }
+    private static boolean start(Player player, HeartBlockEntity heart, VirtualModule module, boolean watchedPart,
+                                 int outputFace, boolean navigationPoint) {
         if (!ModuleAvailability.enabled(heart,module) || (watchedPart ? !module.listensToPart() : module.coreModule())) return false;
         if (!(player instanceof ServerPlayer server) || !heart.canEdit(player)) return false;
         sessions.put(player.getUUID(), new Session(heart, module.id(), heart.modules().revision(), player.level().getGameTime() + 2400,
-                new ArrayList<>(), watchedPart, CoreRemoteItem.isRemoteEditor(server, heart), outputFace, null));
+                new ArrayList<>(), watchedPart, CoreRemoteItem.isRemoteEditor(server, heart), outputFace, null, navigationPoint));
         player.closeContainer(); PacketDistributor.sendToPlayer(server, new ModuleNetworking.MarkState(true));
         if (module.type().equals("part_break")) {
             previews.remove(player.getUUID());
             previewModule(server, heart, module);
         }
         if (outputFace >= 0) player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_output_face", outputFace + 1), true);
-        else prompt(player,module,watchedPart,false);
+        else prompt(player, module, watchedPart, navigationPoint, false);
         return true;
     }
-    private static void prompt(Player player, VirtualModule module, boolean watchedPart, boolean second) {
-        String key = watchedPart ? "watched_part" : switch (module.type()) {
+    private static void prompt(Player player, VirtualModule module, boolean watchedPart, boolean navigationPoint,
+                               boolean second) {
+        String key = navigationPoint ? "navigation_world_point" : watchedPart ? "watched_part" : switch (module.type()) {
             case "blueprint_spawn" -> dev.sablelife.ownership.BlueprintSpawnPlacement.follows(module) ? "blueprint_follow" : "blueprint_point";
             case "arena" -> "arena_point";
+            case "armor" -> ArmorWeakPoint.rectangle(module) ? (second ? "armor_rectangle_second" : "armor_rectangle_first")
+                    : ArmorWeakPoint.wholeBlock(module) ? "armor_block_point"
+                    : ArmorWeakPoint.selected(module) ? "armor_face_point" : "point";
             case "linear_movement" -> ModuleLinearMovement.worldDestination(module) ? "move_world_point" : "point";
             case "auto_facing", "signal_turn" -> "auto_facing_point";
             case "navigation" -> "navigation_point";
+            case VirtualModule.ENTITY_PASS_THROUGH -> "pass_through_point";
             default -> module.area() ? (second ? "second" : "first") : "point";
         };
         player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_" + key), true);
     }
     public static void cancel(Player player) {
-        if (sessions.remove(player.getUUID()) != null && player instanceof ServerPlayer server) {
+        boolean removed = sessions.remove(player.getUUID()) != null;
+        removed |= geometrySessions.remove(player.getUUID()) != null;
+        if (removed && player instanceof ServerPlayer server) {
             PacketDistributor.sendToPlayer(server, new ModuleNetworking.MarkState(false));
             player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_cancelled"), true);
         }
     }
-    public static boolean isMarking(Player player) { return sessions.containsKey(player.getUUID()); }
+    public static boolean isMarking(Player player) {
+        UUID id = player.getUUID();
+        return sessions.containsKey(id) || geometrySessions.containsKey(id);
+    }
     /** Clearing requires an active editing session and an authoritative sneak-click into air. */
     public static boolean clearMarks(Player player) {
+        var geometry = geometrySessions.get(player.getUUID());
+        if (geometry != null) {
+            if (!validGeometry(player, geometry) || !player.isShiftKeyDown()) return false;
+            var eye = SableBodyProbe.toWorld(player.level(), player.getEyePosition());
+            var hit = player.level().clip(new ClipContext(eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange() + 1)),
+                    ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+            if (hit.getType() != HitResult.Type.MISS) return false;
+            cancel(player);
+            reopenGeometry(player, geometry);
+            return true;
+        }
         var session=sessions.get(player.getUUID());
         if(session==null||!valid(player,session)||!player.isShiftKeyDown()||player.level()!=session.heart.getLevel()||session.heart.isRemoved())return false;
         var eye=SableBodyProbe.toWorld(player.level(),player.getEyePosition());
@@ -157,6 +304,8 @@ public final class MarkingSessions {
         boolean cleared = true;
         if (session.outputFace >= 0) cleared = module.removeRedstoneFace(session.outputFace);
         else if (session.watchedPart) module.watchedPart(null);
+        else if (session.navigationPoint) module.clearFixedPoint();
+        else if (module.type().equals("navigation")) module.anchors(List.of());
         else if (module.type().equals("linear_movement")) {
             if (ModuleLinearMovement.worldDestination(module)) module.clearFixedPoint();
             else module.anchors(List.of());
@@ -169,7 +318,7 @@ public final class MarkingSessions {
         session.heart.openDashboard(player);return true;
     }
     public static void attack(PlayerInteractEvent.LeftClickBlock event) {
-        if (event.getLevel().isClientSide ? dev.sablelife.client.HeartDashboardScreen.marking : sessions.containsKey(event.getEntity().getUUID()))
+        if (event.getLevel().isClientSide ? dev.sablelife.client.HeartDashboardScreen.marking : isMarking(event.getEntity()))
             event.setCanceled(true);
     }
     private static boolean valid(Player player, Session s) {
@@ -177,7 +326,9 @@ public final class MarkingSessions {
                 && s.heart.canEdit(player) && s.heart.editorInRange(player,64)
                 && (!s.remote || player instanceof ServerPlayer server && CoreRemoteItem.hasAuthorizedSession(server,s.heart))
                 && player.level().getGameTime()<s.expires && sameChannel(s.heart,s.channelFace);
-        return player.level() == s.heart.getLevel() && s.heart.canEdit(player) && ModuleAvailability.enabled(s.heart,s.heart.modules().find(s.module)) && s.heart.modules().find(s.module) != null
+        var module = s.heart.modules().find(s.module);
+        return player.level() == s.heart.getLevel() && s.heart.canEdit(player) && module != null
+                && ModuleAvailability.enabled(s.heart, module) && (!s.navigationPoint || TargetNavigation.worldPoint(module))
                 && (!s.remote || player instanceof ServerPlayer server && CoreRemoteItem.hasAuthorizedSession(server, s.heart))
                 && s.heart.modules().revision() == s.revision && player.level().getGameTime() < s.expires;
     }
@@ -186,7 +337,23 @@ public final class MarkingSessions {
             if (dev.sablelife.client.HeartDashboardScreen.marking) { event.setCanceled(true); event.setCancellationResult(InteractionResult.SUCCESS); }
             return;
         }
-        var player = event.getEntity(); var session = sessions.get(player.getUUID()); if (session == null) return;
+        var player = event.getEntity();
+        var geometry = geometrySessions.get(player.getUUID());
+        if (geometry != null) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            if (!validGeometry(player, geometry)) { cancel(player); return; }
+            if (player.isShiftKeyDown()) { cancel(player); reopenGeometry(player, geometry); return; }
+            var pos = event.getPos();
+            if (!player.canInteractWithBlock(pos, 1) || !player.level().mayInteract(player, pos)) return;
+            Vec3 eye = SableBodyProbe.toWorld(player.level(), player.getEyePosition());
+            var hit = player.level().clip(new ClipContext(eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange() + 1)),
+                    ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+            if (hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(pos))
+                selectGeometry(player, geometry, pos, hit.getDirection());
+            return;
+        }
+        var session = sessions.get(player.getUUID()); if (session == null) return;
         event.setCanceled(true); event.setCancellationResult(InteractionResult.SUCCESS);
         if (!valid(player, session)) { cancel(player); return; }
         if (player.isShiftKeyDown()) {
@@ -195,7 +362,8 @@ public final class MarkingSessions {
             return;
         }
         var module = session.heart.modules().find(session.module);
-        if (session.channelFace == null && (ModuleLinearMovement.worldDestination(module) || module.type().equals("arena") || module.type().equals("blueprint_spawn")&&!dev.sablelife.ownership.BlueprintSpawnPlacement.follows(module))) {
+        if (session.channelFace == null && (session.navigationPoint || ModuleLinearMovement.worldDestination(module)
+                || module.type().equals("arena") || module.type().equals("blueprint_spawn")&&!dev.sablelife.ownership.BlueprintSpawnPlacement.follows(module))) {
             // Fixed points use a world-space server ray, independently of ordinary limb marking.
             // Sable returns plot block coordinates for body hits; terrain hits remain world blocks.
             Vec3 eye = player.getEyePosition();
@@ -208,6 +376,13 @@ public final class MarkingSessions {
         var pos = event.getPos();
         if (!player.canInteractWithBlock(pos, 1) || !player.level().mayInteract(player, pos)) return;
         Vec3 eye = SableBodyProbe.toWorld(player.level(), player.getEyePosition());
+        if (session.channelFace == null && (ArmorWeakPoint.selected(module) || module.type().equals("sensor_mine"))) {
+            var hit = player.level().clip(new ClipContext(eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange() + 1)),
+                    ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+            if (hit.getType() == HitResult.Type.BLOCK && !hit.isInside() && hit.getBlockPos().equals(pos))
+                select(player, pos, hit.getDirection());
+            return;
+        }
         Vec3 center = SableBodyProbe.toWorld(player.level(), pos.getCenter());
         var hit = player.level().clip(new ClipContext(eye, center, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
         if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(pos)) {
@@ -215,10 +390,12 @@ public final class MarkingSessions {
             if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(pos)) return;
         }
         // Reach/occlusion was checked above. A ray to the block center is not the clicked face.
-        select(player, pos, session.channelFace != null || List.of("wireless_redstone", "particles", "melee", "distortion_trail", "blueprint_spawn", "block_interaction").contains(module.type()) ? event.getFace() : hit.getDirection());
+        select(player, pos, session.channelFace != null || List.of("wireless_redstone", "particles", "melee", "distortion_trail", "blueprint_spawn", "block_interaction", VirtualModule.LIGHT_SOURCE).contains(module.type()) ? event.getFace() : hit.getDirection());
     }
     /** Call only after a server-authoritative reach/shape ray; package API also supports integration tests. */
     public static boolean select(Player player, BlockPos pos, Direction face) {
+        var geometry = geometrySessions.get(player.getUUID());
+        if (geometry != null) return selectGeometry(player, geometry, pos, face);
         var session = sessions.get(player.getUUID()); if (session == null || !valid(player, session)) return false;
         var module = session.heart.modules().find(session.module);
         if (session.channelFace != null) {
@@ -234,20 +411,21 @@ public final class MarkingSessions {
             finishChannelFace(player,session,"mark_saved");
             return true;
         }
-        boolean movementDestination = ModuleLinearMovement.worldDestination(module);
-        if (movementDestination || module.type().equals("arena") || module.type().equals("blueprint_spawn")&&!dev.sablelife.ownership.BlueprintSpawnPlacement.follows(module)) {
+        boolean terrainDestination = session.navigationPoint || ModuleLinearMovement.worldDestination(module);
+        if (terrainDestination || module.type().equals("arena") || module.type().equals("blueprint_spawn")&&!dev.sablelife.ownership.BlueprintSpawnPlacement.follows(module)) {
             if (player.level().getBlockState(pos).isAir()) return false;
             var body = dev.ryanhcode.sable.Sable.HELPER.getContaining(player.level(), pos);
-            if (movementDestination && body != null) {
-                prompt(player, module, false, false);
+            if (terrainDestination && body != null) {
+                prompt(player, module, false, session.navigationPoint, false);
                 return false;
             }
-            Vec3 center = movementDestination ? pos.above().getCenter()
+            Vec3 center = terrainDestination ? pos.above().getCenter()
                     : body == null ? pos.getCenter() : body.logicalPose().transformPosition(pos.getCenter());
-            if (movementDestination && (player.level().isOutsideBuildHeight(pos.above())
+            if (terrainDestination && (player.level().isOutsideBuildHeight(pos.above())
                     || !player.level().getWorldBorder().isWithinBounds(pos.above()))) return false;
             module.arenaCenter(center, player.level().dimension().location().toString());
-            if (movementDestination) player.displayClientMessage(Component.translatable("dashboard.sablelife.move_world_marked",
+            if (terrainDestination) player.displayClientMessage(Component.translatable(session.navigationPoint
+                    ? "dashboard.sablelife.navigation_world_marked" : "dashboard.sablelife.move_world_marked",
                     coordinates(center)), false);
             else player.displayClientMessage(Component.translatable("dashboard.sablelife.arena_marked",
                     String.format(java.util.Locale.ROOT, "%.1f", center.x), String.format(java.util.Locale.ROOT, "%.1f", center.z)), false);
@@ -265,14 +443,26 @@ public final class MarkingSessions {
         } else {
             if (!session.points.isEmpty()) {
                 var first = session.points.getFirst();
-                if (!first.bodyId().equals(anchor.bodyId()) || Math.abs(first.offset().getX() - anchor.offset().getX()) > 31
+                if (ArmorWeakPoint.rectangle(module)) {
+                    if (!first.status(session.heart).equals("valid")) {
+                        session.points.clear();
+                        prompt(player, module, false, false, false);
+                        return false;
+                    }
+                    if (!ArmorWeakPoint.validRectangle(first, anchor)) {
+                        player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_armor_rectangle_invalid"), true);
+                        return false;
+                    }
+                } else if (!first.bodyId().equals(anchor.bodyId()) || Math.abs(first.offset().getX() - anchor.offset().getX()) > 31
                         || Math.abs(first.offset().getY() - anchor.offset().getY()) > 31 || Math.abs(first.offset().getZ() - anchor.offset().getZ()) > 31) {
                     player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_same_body"), true); return false;
                 }
             }
             session.points.add(anchor);
             if (!session.watchedPart && module.area() && session.points.size() < 2) {
-                player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_second"), true); return true;
+                player.displayClientMessage(Component.translatable(ArmorWeakPoint.rectangle(module)
+                        ? "dashboard.sablelife.mark_armor_rectangle_second" : "dashboard.sablelife.mark_second"), true);
+                return true;
             }
             if (session.watchedPart) module.watchedPart(anchor);
             else {
@@ -300,40 +490,69 @@ public final class MarkingSessions {
         return String.format(Locale.ROOT, "%.1f / %.1f / %.1f", point.x, point.y, point.z);
     }
     public static void tick(ServerTickEvent.Post event) {
+        for (var entry : List.copyOf(geometrySessions.entrySet())) {
+            var player = event.getServer().getPlayerList().getPlayer(entry.getKey());
+            var session = entry.getValue();
+            if (player == null) { geometrySessions.remove(entry.getKey()); continue; }
+            if (!validGeometry(player, session)) { cancel(player); continue; }
+            if (player.level().getGameTime() % 10 == 0) {
+                promptGeometry(player, session);
+                preview(player, session.heart, session.points, false);
+            }
+        }
+        geometryPreviews.entrySet().removeIf(entry -> {
+            var player = event.getServer().getPlayerList().getPlayer(entry.getKey());
+            var preview = entry.getValue();
+            return player == null || player.containerMenu != player.inventoryMenu || isMarking(player)
+                    || !previewAvailable(player, preview.heart, preview.remote)
+                    || player.level().getGameTime() >= preview.expires
+                    || player.level().getGameTime() % 5 == 0 && !preview.draw.test(player);
+        });
         var channelIterator = channelPreviews.entrySet().iterator();
         while (channelIterator.hasNext()) {
             var entry = channelIterator.next();
             var preview = entry.getValue();
             var player = event.getServer().getPlayerList().getPlayer(entry.getKey());
-            if (player == null || !player.isAlive() || player.containerMenu != player.inventoryMenu || isMarking(player)
-                    || player.level()!=preview.heart.getLevel() || preview.heart.isRemoved()
-                    || !preview.heart.canAccessEditor(player) || !preview.heart.editorInRange(player,64)
+            if (player == null || player.containerMenu != player.inventoryMenu || isMarking(player)
+                    || !previewAvailable(player, preview.heart, preview.remote)
                     || !sameChannel(preview.heart,preview.channel)) {
                 channelIterator.remove(); continue;
             }
             if (player.level().getGameTime() >= preview.expires) {
                 channelIterator.remove();
-                preview.heart.openWireless(player, preview.channel.channel, preview.index);
+                if (preview.heart.editorInRange(player, 64))
+                    preview.heart.openWireless(player, preview.channel.channel, preview.index);
                 continue;
             }
-            var anchor = preview.channel.faces.get(preview.index);
-            if (player.level().getGameTime()%5==0 && anchor.status(preview.heart).equals("valid"))
-                previewRedstoneSurface(player,preview.heart,anchor,false,preview.index+1);
+            if (player.level().getGameTime() % 5 == 0) {
+                var anchor = preview.channel.faces.get(preview.index);
+                if (!ModulePreviewRange.nearMark(player, preview.heart, anchor)) channelIterator.remove();
+                else previewRedstoneSurface(player, preview.heart, anchor, false, preview.index + 1);
+            }
         }
         for (var id : List.copyOf(previews.keySet())) {
             var p = previews.get(id); var player = event.getServer().getPlayerList().getPlayer(id);
             var module = p.heart.modules().find(p.module);
-            if (player == null || !p.heart.canAccessEditor(player) || player.level() != p.heart.getLevel() || p.heart.isRemoved()
+            if (player == null || !previewAvailable(player, p.heart, p.remote)
                     || module == null || !ModuleAvailability.enabled(p.heart, module)
-                    || module.invalidated() && !ModuleLinearMovement.worldDestination(module) && !module.type().equals("part_break")
+                    || module.invalidated() && !ModuleLinearMovement.worldDestination(module)
+                    && !TargetNavigation.worldPoint(module) && !module.type().equals("part_break")
                     || p.outputFace >= 0 && p.revision != p.heart.modules().revision()
-                    || player.level().getGameTime() >= p.expires
-                    || SableBodyProbe.toWorld(player.level(), player.getEyePosition()).distanceToSqr(SableBodyProbe.toWorld(player.level(), p.heart.getBlockPos().getCenter())) > 4096) {
+                    || player.level().getGameTime() >= p.expires) {
                 previews.remove(id); continue;
             }
-            if (player.level().getGameTime() % 5 == 0) {
-                if (p.outputFace >= 0) previewOutputFace(player, p.heart, module, p.outputFace);
-                else previewModule(player, p.heart, module);
+            long now = player.level().getGameTime();
+            boolean placementPreview = now % 2 == 0 && module.type().equals("block_interaction")
+                    && ModuleBlockInteraction.hasPlacementItem(p.heart, module);
+            if (now % 5 == 0 || placementPreview) {
+                if (p.outputFace >= 0) {
+                    if (p.outputFace >= module.redstoneFaceCount() || !module.redstoneFaceStatus(p.outputFace, p.heart).equals("valid")
+                            || !ModulePreviewRange.nearMark(player, p.heart, module.redstoneFace(p.outputFace))) {
+                        previews.remove(id);
+                    } else previewOutputFace(player, p.heart, module, p.outputFace);
+                } else if (!ModulePreviewRange.nearModule(player, p.heart, module)) {
+                    previews.remove(id);
+                } else previewModule(player, p.heart, module);
             }
         }
         for (var id : List.copyOf(sessions.keySet())) {
@@ -347,8 +566,12 @@ public final class MarkingSessions {
                     player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_output_face",session.outputFace+1),true);
                     continue;
                 }
-                prompt(player,module,session.watchedPart,!session.points.isEmpty());
+                prompt(player, module, session.watchedPart, session.navigationPoint, !session.points.isEmpty());
                 if (module.type().equals("part_break")) previewPartBreak(player, session.heart, module, session.points);
+                else if (ArmorWeakPoint.rectangle(module) && !session.points.isEmpty()) {
+                    var first = session.points.getFirst();
+                    if (first.status(session.heart).equals("valid")) previewRedstoneSurface(player, session.heart, first, false, 0);
+                }
                 else preview(player, session.heart, session.points);
                 if(module.type().equals("visual_shockwave")&&session.points.isEmpty())previewModule(player,session.heart,module);
             }
@@ -470,6 +693,29 @@ public final class MarkingSessions {
     }
 
     private static void previewModule(ServerPlayer player, HeartBlockEntity heart, VirtualModule module) {
+        if (module.type().equals("sensor_mine")) {
+            var marks = module.anchors();
+            if (!module.invalidated() && !module.detached() && !marks.isEmpty() && marks.getFirst().status(heart).equals("valid")) {
+                var preview = previews.get(player.getUUID());
+                var mineItems = preview != null && preview.heart == heart && preview.module.equals(module.id()) ? preview.mineItems : null;
+                MineSpread.preview(player, heart, module, mineItems);
+            }
+            return;
+        }
+        if (ArmorWeakPoint.selected(module)) {
+            var anchors = module.anchors();
+            if (module.invalidated() || module.detached() || anchors.isEmpty()) return;
+            if (ArmorWeakPoint.rectangle(module) && (anchors.size() != 2 || !anchors.get(1).status(heart).equals("valid")))
+                return;
+            var mark = anchors.getFirst();
+            if (!mark.status(heart).equals("valid")) return;
+            var body = mark.body(heart);
+            var center = mark.position(body).getCenter();
+            var outline = ArmorWeakPoint.outline(module, mark).stream()
+                    .map(point -> body.logicalPose().transformPosition(center.add(point))).toList();
+            MarkOutline.send(player, MarkOutline.Kind.DETAIL, 0xFF5570, outline);
+            return;
+        }
         if (module.type().equals("damage_accumulation")) {
             previewWatchedPart(player, heart, module);
             return;
@@ -497,7 +743,7 @@ public final class MarkingSessions {
             if(!List.of("valid","disabled").contains(HeartModules.status(module,heart)))return;
             var anchor=module.anchors().getFirst();
             preview(player,heart,List.of(anchor,anchor));
-            if(module.value("shockContact")==1){
+            if(module.value("shockContact")==1 && SurfaceFieldSettings.visible(module, "shockContact")){
                 var start=ModuleEvents.contactStart(heart,module);
                 var end=start.add(ModuleEvents.contactDirection(heart,module).scale(module.value("contactDistance")));
                 var level=(ServerLevel)player.level();
@@ -528,13 +774,28 @@ public final class MarkingSessions {
             var yellow = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(1, 1, .1F), 1.4F);
             var playerCenter = ModuleArena.corePosition(heart);
             boolean arenaHere = module.arenaCenter() != null && level.dimension().location().toString().equals(module.arenaDimension());
-            for (int i = 0; i < 128; i++) {
-                double angle = Math.PI * 2 * i / 128., x = Math.cos(angle), z = Math.sin(angle);
+            boolean square = ModuleArena.square(module);
+            double radius = module.value("arenaRadius"), warningRange = module.value("warningRange");
+            int samples = 128, sideSamples = samples / 4;
+            for (int i = 0; i < samples; i++) {
+                double angle = Math.PI * 2 * i / samples, x = Math.cos(angle), z = Math.sin(angle);
                 if (arenaHere) {
-                    var p = module.arenaCenter().add(x * module.value("arenaRadius"), .2, z * module.value("arenaRadius"));
+                    Vec3 offset;
+                    if (square) {
+                        double along = radius * (2.0 * (i % sideSamples) / sideSamples - 1);
+                        offset = switch (i / sideSamples) {
+                            case 0 -> new Vec3(-radius, .2, along);
+                            case 1 -> new Vec3(along, .2, radius);
+                            case 2 -> new Vec3(radius, .2, -along);
+                            default -> new Vec3(-along, .2, -radius);
+                        };
+                    } else {
+                        offset = new Vec3(x * radius, .2, z * radius);
+                    }
+                    var p = module.arenaCenter().add(offset);
                     level.sendParticles(player, red, true, p.x, p.y, p.z, 1, 0, 0, 0, 0);
                 }
-                var p = playerCenter.add(x * module.value("warningRange"), .2, z * module.value("warningRange"));
+                var p = playerCenter.add(x * warningRange, .2, z * warningRange);
                 level.sendParticles(player, yellow, true, p.x, p.y, p.z, 1, 0, 0, 0, 0);
             }
             player.displayClientMessage(Component.translatable("dashboard.sablelife.arena_preview_help"), true); return;
@@ -580,7 +841,19 @@ public final class MarkingSessions {
                 particle(player.serverLevel(),player,center.add(switch(plane){case 0->new Vec3(a,b,0);case 1->new Vec3(a,0,b);default->new Vec3(0,a,b);}));
             }return;
         }
-        if (module.anchors().isEmpty() || !module.anchors().getFirst().status(heart).equals("valid")) return;
+        boolean worldPoint = TargetNavigation.worldPoint(module);
+        boolean destinationMarked = worldPoint && TargetNavigation.hasWorldPoint(heart, module);
+        if (destinationMarked) {
+            Vec3 point = module.arenaCenter();
+            MarkOutline.send(player, MarkOutline.Kind.DETAIL, 0x4DE6FF, List.of(
+                    point.add(-.5, 0, 0), point.add(.5, 0, 0), point.add(0, -.5, 0), point.add(0, .5, 0),
+                    point.add(0, 0, -.5), point.add(0, 0, .5)));
+        }
+        if (worldPoint && module.invalidated() || module.anchors().isEmpty()
+                || !module.anchors().getFirst().status(heart).equals("valid")) {
+            if (destinationMarked) player.displayClientMessage(Component.translatable("dashboard.sablelife.navigation_world_preview_help"), true);
+            return;
+        }
         var level = (ServerLevel) player.level();
         if (module.type().equals("melee")) {
             var geometry=MeleeGeometry.frame(heart,module);
@@ -629,19 +902,17 @@ public final class MarkingSessions {
                 }
                 MarkOutline.send(player, kinds[d], colors[d], edges);
             }
-            for (int plane = 0; plane < 3; plane++) for (int i = 0; i < 48; i++) {
-                double a = Math.PI * 2 * i / 48, x = Math.cos(a) * module.value("radius"), y = Math.sin(a) * module.value("radius");
-                particle(level, player, center.add(switch (plane) { case 0 -> new Vec3(x, y, 0); case 1 -> new Vec3(x, 0, y); default -> new Vec3(0, x, y); }));
+            if (!worldPoint) {
+                previewSphere(level, player, center, module.value("radius"));
+                previewSphere(level, player, center, module.value("innerRadius"));
             }
-            player.displayClientMessage(Component.translatable("dashboard.sablelife.navigation_preview_help"), true);
+            player.displayClientMessage(Component.translatable(worldPoint ? "dashboard.sablelife.navigation_world_preview_help"
+                    : "dashboard.sablelife.navigation_preview_help"), true);
         } else if (module.type().equals("sensor")) {
             var center = ModuleCombat.origin(heart, module, false); double radius = module.value("radius");
             if (module.value("shape") == 0) {
-                for (double r : new double[] {radius, module.value("innerRadius")}) if (r > 0)
-                    for (int plane = 0; plane < 3; plane++) for (int i = 0; i < 48; i++) {
-                        double angle = Math.PI * 2 * i / 48, a = Math.cos(angle) * r, b = Math.sin(angle) * r;
-                        particle(level, player, center.add(switch (plane) { case 0 -> new Vec3(a, b, 0); case 1 -> new Vec3(a, 0, b); default -> new Vec3(0, a, b); }));
-                    }
+                previewSphere(level, player, center, radius);
+                previewSphere(level, player, center, module.value("innerRadius"));
             } else {
                 var forward = ModuleCombat.direction(heart, module);
                 var side = forward.cross(Math.abs(forward.y) > .9 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0)).normalize();
@@ -658,7 +929,7 @@ public final class MarkingSessions {
                 particle(level, player, center.add(switch (plane) { case 0 -> new Vec3(a, b, 0); case 1 -> new Vec3(a, 0, b); default -> new Vec3(0, a, b); }));
             }
         } else if (module.type().equals("mortar")) {
-            var velocities = dev.sablelife.attack.ShotTrajectory.firingVelocities(level, heart, module);
+            var velocities = dev.sablelife.attack.ShotTrajectory.previewVelocities(level, heart, module);
             if (velocities.isEmpty()) { player.displayClientMessage(Component.translatable("dashboard.sablelife.no_mortar_target"), true); return; }
             for (var velocity : velocities) {
                 var flight = dev.sablelife.attack.ShotTrajectory.trace(level, ModuleCombat.nozzle(heart, module), velocity);
@@ -668,7 +939,7 @@ public final class MarkingSessions {
         } else if (module.type().equals("flame") || module.type().equals("arrow") || module.type().equals("gun")) {
             previewLaunch(player,heart,module);
             var start = ModuleCombat.nozzle(heart, module);
-            var directions=module.type().equals("flame")?List.of(ModuleCombat.direction(heart,module)):ProjectileAim.directions(heart,module,start);
+            var directions=module.type().equals("flame")?List.of(ModuleCombat.direction(heart,module)):ProjectileAim.previewDirections(heart,module,start);
             for(var direction:directions) {
             double range = module.type().equals("flame") ? module.value("range") : module.type().equals("gun") ? module.value("range") : 8;
             double width = module.type().equals("flame") ? module.value("width") : module.value("endRadius") * range / 8;
@@ -702,6 +973,7 @@ public final class MarkingSessions {
     }
     public static void stopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
         sessions.clear();previews.clear();channelPreviews.clear();
+        geometrySessions.clear();geometryPreviews.clear();
     }
     /** Cyan: original-face positioning; yellow: fixed launch point. Attack preview starts here. */
     public static void previewLaunch(ServerPlayer player,HeartBlockEntity heart,VirtualModule module){
@@ -711,6 +983,24 @@ public final class MarkingSessions {
         for(int i=0;i<=count;i++){var p=from.lerp(to,i/(double)count);level.sendParticles(player,cyan,true,p.x,p.y,p.z,1,0,0,0,0);}
         level.sendParticles(player,new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(1,.85F,0),1.3F),true,to.x,to.y,to.z,1,0,0,0,0);
     }
+
+    private static void previewSphere(ServerLevel level, ServerPlayer player, Vec3 center, double radius) {
+        if (!(radius > 0)) return;
+        for (int plane = 0; plane < 3; plane++) {
+            for (int i = 0; i < 48; i++) {
+                double angle = Math.PI * 2 * i / 48;
+                double a = Math.cos(angle) * radius;
+                double b = Math.sin(angle) * radius;
+                var offset = switch (plane) {
+                    case 0 -> new Vec3(a, b, 0);
+                    case 1 -> new Vec3(a, 0, b);
+                    default -> new Vec3(0, a, b);
+                };
+                particle(level, player, center.add(offset));
+            }
+        }
+    }
+
     private static void particle(ServerLevel level, ServerPlayer player, Vec3 point) {
         level.sendParticles(player, ParticleTypes.ELECTRIC_SPARK, true, point.x, point.y, point.z, 1, 0, 0, 0, 0);
     }

@@ -3,9 +3,25 @@ package dev.sablelife.testing;
 import dev.sablelife.SableLife;
 import dev.sablelife.heart.*;
 import dev.sablelife.module.*;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.gametest.framework.*;
+import net.minecraft.network.Connection;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.*;
+
+import java.util.ArrayList;
+import java.util.List;
 
 @GameTestHolder("sablelife_core_ui_tests")
 @PrefixGameTestTemplate(false)
@@ -63,6 +79,128 @@ public final class CorePreviewGameTests {
         loaded.restoreDefaults();h.assertTrue(loaded.value("deathEffectRadius")==0,"Restore did not select automatic radius");
         core.tryActivate(new MenuPlayer(level));core.damage(100);h.assertTrue(core.health().state()==HeartState.DYING,"Lethal fixture failed");
         h.assertTrue(death.geometry(core).center().distanceTo(geometry.center())<.001,"Death changed envelope origin");h.succeed();
+    }
+
+    @GameTest(template = "combat", batch = "death_instant_y")
+    public static void DeathOffsetUsesWorldHeightForPreviewAndLethalEffects(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 40, 2));
+        var blocks = new ArrayList<BlockPos>();
+        for (int dy = 0; dy <= 5; dy++) {
+            var block = pos.above(dy);
+            level.setBlockAndUpdate(block, dy == 0 ? SableLife.HEART.get().defaultBlockState()
+                    : Blocks.IRON_BLOCK.defaultBlockState());
+            blocks.add(block);
+        }
+        var body = dev.ryanhcode.sable.api.SubLevelAssemblyHelper.assembleBlocks(level, pos, blocks,
+                new dev.ryanhcode.sable.companion.math.BoundingBox3i(
+                        pos.getX(), pos.getY(), pos.getZ(), pos.getX(), pos.getY() + 5, pos.getZ()));
+        var core = (HeartBlockEntity) level.getBlockEntity(body.getPlot().getCenterBlock());
+        var death = core.deathPresentation();
+        var original = death.geometry(core);
+        var point = original.center().add(0, -3.25, 0);
+        var player = new MenuPlayer(level);
+        player.setPos(original.center().add(2, 0, 1));
+        var spectator = new MenuPlayer(level);
+        spectator.setGameMode(GameType.SPECTATOR);
+        spectator.setPos(player.position());
+        var forbidden = new HeartSettingsMenu(1, spectator.getInventory(), core, 2);
+        h.assertTrue(!forbidden.action(spectator, DeathPresentation.OFFSET_Y, -3.25, "")
+                        && death.value(DeathPresentation.OFFSET_Y) == 0, "Spectator changed the death offset");
+
+        var flashes = new ArrayList<Vec3>();
+        var sounds = new ArrayList<Vec3>();
+        player.connection = new ServerGamePacketListenerImpl(level.getServer(), new Connection(PacketFlow.SERVERBOUND),
+                player, CommonListenerCookie.createInitial(player.getGameProfile(), false)) {
+            @Override public void send(Packet<?> packet) {
+                if (packet instanceof ClientboundLevelParticlesPacket particles && particles.getParticle() == ParticleTypes.FLASH) {
+                    flashes.add(new Vec3(particles.getX(), particles.getY(), particles.getZ()));
+                } else if (packet instanceof ClientboundCustomPayloadPacket custom
+                        && custom.payload() instanceof ModuleNetworking.ModuleSound sound && !sound.stop()
+                        && sound.sound().equals("minecraft:entity.firework_rocket.blast")) {
+                    sounds.add(sound.position());
+                }
+            }
+        };
+        level.players().add(player);
+        try {
+            core.openSettings(player, 2);
+            var menu = (HeartSettingsMenu) player.containerMenu;
+            var request = new ModuleNetworking.Action(menu.containerId, 0, core.creatureId(),
+                    "core", DeathPresentation.OFFSET_Y, -3.25, "");
+            var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+            try {
+                ModuleNetworking.Action.CODEC.encode(buffer, request);
+                var decoded = ModuleNetworking.Action.CODEC.decode(buffer);
+                h.assertTrue(decoded.equals(request) && !buffer.isReadable()
+                                && menu.action(player, decoded.key(), decoded.value(), decoded.text()),
+                        "The signed fractional offset did not survive the normal core edit codec");
+            } finally {
+                buffer.release();
+            }
+            h.assertTrue(menu.snapshot().getDouble(DeathPresentation.OFFSET_Y) == -3.25
+                            && death.geometry(core).center().equals(point)
+                            && death.geometry(core).radius() == original.radius(),
+                    "Offset did not shift only the world Y coordinate or populate the screen snapshot");
+            h.assertTrue(!menu.action(player, "vanishOffsetY", -8, "")
+                            && core.removalPresentation().value(DeathPresentation.OFFSET_Y) == 0,
+                    "The separate delayed presentation accepted a Y offset");
+            h.assertTrue(menu.action(player, "deathPreview", 0, "") && core.health().state() == HeartState.DORMANT
+                            && flashes.equals(List.of(point)) && sounds.equals(List.of(point)),
+                    "Preview must send exactly one flash and sound from the shifted origin without killing the core");
+
+            core.tryActivate(player);
+            h.assertTrue(core.health().state() == HeartState.ALIVE, "Offset fixture could not activate the tall body");
+            var lethalPoint = dev.sablelife.ownership.LoadedCoreIndex.bounds(core).getCenter().add(0, -3.25, 0);
+            flashes.clear();
+            sounds.clear();
+            h.assertTrue(core.damage(core.health().current()) && core.health().state() == HeartState.DYING,
+                    "Lethal hit did not enter the dying state");
+            h.assertTrue(flashes.equals(List.of(lethalPoint)) && sounds.equals(List.of(lethalPoint)),
+                    "Actual death expected " + lethalPoint + ", got flashes " + flashes + " and sounds " + sounds);
+        } finally {
+            level.players().remove(player);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = "combat", batch = "death_instant_y")
+    public static void DeathOffsetKeepsLegacyDefaultAndSurvivesCopyAndReload(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(2, 6, 2));
+        level.setBlockAndUpdate(pos, SableLife.HEART.get().defaultBlockState());
+        var core = (HeartBlockEntity) level.getBlockEntity(pos);
+        var player = new MenuPlayer(level);
+        player.setPos(pos.getCenter());
+        var menu = new HeartSettingsMenu(1, player.getInventory(), core, 2);
+        String key = DeathPresentation.OFFSET_Y;
+        double limit = DeathPresentation.MAX_ABS_OFFSET_Y;
+        var legacy = core.saveWithFullMetadata(level.registryAccess());
+        legacy.getCompound("DeathPresentation").remove(key);
+        h.assertTrue(menu.action(player, "deathCount", 21, "")
+                        && menu.action(player, key, -limit, "")
+                        && menu.action(player, key, limit, "")
+                        && !menu.action(player, key, Math.nextUp(limit), "")
+                        && !menu.action(player, key, Math.nextDown(-limit), "")
+                        && !menu.action(player, key, Double.NaN, "")
+                        && !menu.action(player, key, 10, "unexpected"),
+                "Y offset range or edit validation changed");
+        h.assertTrue(core.deathPresentation().value(key) == limit, "A rejected edit changed the saved offset");
+
+        h.assertTrue(menu.action(player, key, -6.375, ""), "Valid offset was rejected");
+        var saved = core.saveWithFullMetadata(level.registryAccess());
+        var copied = core.copyConfiguration();
+        core.loadWithComponents(legacy, level.registryAccess());
+        h.assertTrue(core.deathPresentation().value(key) == 0, "Legacy data had a nonzero offset");
+        core.loadWithComponents(saved, level.registryAccess());
+        h.assertTrue(core.deathPresentation().value(key) == -6.375
+                        && core.deathPresentation().value("deathCount") == 21,
+                "Reload lost the signed fractional offset or another saved setting");
+        h.assertTrue(core.editCore(player, "deathRestore", 0, "") && core.deathPresentation().value(key) == 0,
+                "Restore did not reset Y offset");
+        h.assertTrue(core.pasteConfiguration(player, copied) && core.deathPresentation().value(key) == -6.375,
+                "The existing configuration copy did not retain the Y offset");
+        h.succeed();
     }
     /** Menu-capable fake actor avoids unrelated login events from third-party mods. */
     private static final class MenuPlayer extends net.neoforged.neoforge.common.util.FakePlayer {

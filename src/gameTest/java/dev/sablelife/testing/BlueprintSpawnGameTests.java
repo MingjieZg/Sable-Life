@@ -25,8 +25,18 @@ import net.neoforged.neoforge.gametest.*;
 
 @GameTestHolder("sablelife_blueprint_spawn_tests") @PrefixGameTestTemplate(false)
 public final class BlueprintSpawnGameTests {
-    @GameTest(template="combat", batch="wild_contact_sound", timeoutTicks=100)
-    public static void WildAndManuallyPlacedBlueprintsRetainContactSound(GameTestHelper h) throws Exception {
+    private static final int WORKBENCH_INDEX_TICKS = 480;
+    private static final int AUTOMATIC_WILD_TEST_OFFSET = 2048;
+    private static final WildEncounters.Density PROXIMITY_TEST_DENSITY = new WildEncounters.Density(1, 8,
+            WildEncounters.Density.DEFAULT.minDistance(), WildEncounters.Density.DEFAULT.maxDistance());
+
+    @GameTest(template="combat", batch="wild_contact_sound", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void WildAndManuallyPlacedBlueprintsRetainContactSound(GameTestHelper h) {
+        withWorkbenchIndex(h, 100,
+                BlueprintSpawnGameTests::verifyWildAndManuallyPlacedBlueprintsRetainContactSound);
+    }
+
+    private static void verifyWildAndManuallyPlacedBlueprintsRetainContactSound(GameTestHelper h) throws Exception {
         var level = h.getLevel();
         var server = level.getServer();
         var player = admin(h);
@@ -137,8 +147,13 @@ public final class BlueprintSpawnGameTests {
         h.assertTrue(data.snapshot(level,"disk_only").getInt("ActiveCount")==0&&!data.snapshot(level,"disk_only").getBoolean("Clearing"),"Confirmed deletion failed to finish cleanup");
         h.succeed();
     }
-    @GameTest(template="combat",batch="wild_external_structure_removal",timeoutTicks=80)
-    public static void NativePermanentRemovalRetiresOnlyTheDeletedCorelessEncounter(GameTestHelper h)throws Exception{
+    @GameTest(template="combat",batch="wild_external_structure_removal", timeoutTicks = WORKBENCH_INDEX_TICKS + 80)
+    public static void NativePermanentRemovalRetiresOnlyTheDeletedCorelessEncounter(GameTestHelper h) {
+        withWorkbenchIndex(h, 80,
+                BlueprintSpawnGameTests::verifyNativePermanentRemovalRetiresOnlyTheDeletedCorelessEncounter);
+    }
+
+    private static void verifyNativePermanentRemovalRetiresOnlyTheDeletedCorelessEncounter(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();var player=admin(h);
         var name="external_structure_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);
@@ -174,8 +189,13 @@ public final class BlueprintSpawnGameTests {
             h.runAfterDelay(65,()->{h.assertTrue(encounters.snapshot(level,name).getInt("ActiveCount")==0,"Remaining structure did not clean up");h.succeed();});
         }finally{nearbyLimit.set(previousNearbyLimit);java.nio.file.Files.deleteIfExists(path);}
     }
-    @GameTest(template="combat",batch="wild_overworld_no_oceans",timeoutTicks=100)
-    public static void OverworldGroupExcludesOceanTagsButExplicitOceanChoicesStillWork(GameTestHelper h)throws Exception{
+    @GameTest(template="combat",batch="wild_overworld_no_oceans", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void OverworldGroupExcludesOceanTagsButExplicitOceanChoicesStillWork(GameTestHelper h) {
+        withWorkbenchIndex(h, 100,
+                BlueprintSpawnGameTests::verifyOverworldGroupExcludesOceanTagsButExplicitOceanChoicesStillWork);
+    }
+
+    private static void verifyOverworldGroupExcludesOceanTagsButExplicitOceanChoicesStillWork(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();String name="ocean_group_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);
         java.nio.file.Files.createDirectories(path.getParent());NbtIo.writeCompressed(template(h,0,8).tag,path);
@@ -231,8 +251,13 @@ public final class BlueprintSpawnGameTests {
         @Override public void sendSystemMessage(net.minecraft.network.chat.Component message,boolean overlay){messages.add(message.getString());styledMessages.add(message.copy());}
     }
 
-    @GameTest(template="combat",batch="wild_spawn_announcement",timeoutTicks=100)
-    public static void SpawnAnnouncementPersistsAndBroadcastsOnlySuccessfulSpawnsAcrossDimensions(GameTestHelper h)throws Exception{
+    @GameTest(template="combat",batch="wild_spawn_announcement", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void SpawnAnnouncementPersistsAndBroadcastsOnlySuccessfulSpawnsAcrossDimensions(GameTestHelper h) {
+        withWorkbenchIndex(h, 100,
+                BlueprintSpawnGameTests::verifySpawnAnnouncementPersistsAndBroadcastsOnlySuccessfulSpawnsAcrossDimensions);
+    }
+
+    private static void verifySpawnAnnouncementPersistsAndBroadcastsOnlySuccessfulSpawnsAcrossDimensions(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();String name="announcement_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);
         java.nio.file.Files.createDirectories(path.getParent());NbtIo.writeCompressed(template(h,0,8).tag,path);
@@ -356,8 +381,13 @@ public final class BlueprintSpawnGameTests {
             h.assertTrue(BlueprintSpawns.snapshot(core,spawn).getString("Name").isEmpty(),"Death blueprint did not complete");
         });
     }
-    @GameTest(template="combat",batch="wild_structure_only",timeoutTicks=90)
-    public static void WildRuleLoadsCorelessBlueprintOnlyWhenActivationIsOff(GameTestHelper h) throws Exception {
+    @GameTest(template="combat",batch="wild_structure_only", timeoutTicks = WORKBENCH_INDEX_TICKS + 90)
+    public static void WildRuleLoadsCorelessBlueprintOnlyWhenActivationIsOff(GameTestHelper h) {
+        withWorkbenchIndex(h, 90,
+                BlueprintSpawnGameTests::verifyWildRuleLoadsCorelessBlueprintOnlyWhenActivationIsOff);
+    }
+
+    private static void verifyWildRuleLoadsCorelessBlueprintOnlyWhenActivationIsOff(GameTestHelper h) throws Exception {
         var level=h.getLevel();
         var server=level.getServer();
         var player=admin(h);
@@ -421,10 +451,14 @@ public final class BlueprintSpawnGameTests {
             h.succeed();
         });
     }
-    @GameTest(template="combat",batch="wild_clear_lives",timeoutTicks=120)
-    public static void ClearTemplateRemovesItsLivingAndDyingCreaturesOnly(GameTestHelper h)throws Exception{clearPopulation(h,false);}
-    @GameTest(template="combat",batch="wild_clear_structures",timeoutTicks=100)
-    public static void ClearTemplateAlsoRemovesCorelessStructuresAndPreservesRule(GameTestHelper h)throws Exception{clearPopulation(h,true);}
+    @GameTest(template="combat",batch="wild_clear_lives", timeoutTicks = WORKBENCH_INDEX_TICKS + 120)
+    public static void ClearTemplateRemovesItsLivingAndDyingCreaturesOnly(GameTestHelper h) {
+        withWorkbenchIndex(h, 120, test -> clearPopulation(test, false));
+    }
+    @GameTest(template="combat",batch="wild_clear_structures", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void ClearTemplateAlsoRemovesCorelessStructuresAndPreservesRule(GameTestHelper h) {
+        withWorkbenchIndex(h, 100, test -> clearPopulation(test, true));
+    }
     private static void clearPopulation(GameTestHelper h,boolean structures)throws Exception{
         var level=h.getLevel();var server=level.getServer();var player=admin(h);var source=template(h,structures?0:1,8);
         String name="clear_"+UUID.randomUUID().toString().substring(0,8),other=name+"_other";
@@ -463,10 +497,14 @@ public final class BlueprintSpawnGameTests {
         }finally{nearby.set(oldNearby);java.nio.file.Files.deleteIfExists(path);java.nio.file.Files.deleteIfExists(otherPath);}
     }
 
-    @GameTest(template="combat",batch="wild_release_lives",timeoutTicks=95)
-    public static void ReleasedLivesIgnoreRuleLifetimeAndClearWithoutReleasingExistingObjects(GameTestHelper h)throws Exception{releasePopulation(h,false);}
-    @GameTest(template="combat",batch="wild_release_structures",timeoutTicks=95)
-    public static void ReleasedCorelessStructuresRemainIndependentOfRules(GameTestHelper h)throws Exception{releasePopulation(h,true);}
+    @GameTest(template="combat",batch="wild_release_lives", timeoutTicks = WORKBENCH_INDEX_TICKS + 95)
+    public static void ReleasedLivesIgnoreRuleLifetimeAndClearWithoutReleasingExistingObjects(GameTestHelper h) {
+        withWorkbenchIndex(h, 95, test -> releasePopulation(test, false));
+    }
+    @GameTest(template="combat",batch="wild_release_structures", timeoutTicks = WORKBENCH_INDEX_TICKS + 95)
+    public static void ReleasedCorelessStructuresRemainIndependentOfRules(GameTestHelper h) {
+        withWorkbenchIndex(h, 95, test -> releasePopulation(test, true));
+    }
     private static void releasePopulation(GameTestHelper h,boolean structures)throws Exception{
         var level=h.getLevel();var server=level.getServer();var player=admin(h);var source=template(h,structures?0:1,8);
         String name="release_"+UUID.randomUUID().toString().substring(0,8);var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);
@@ -507,8 +545,13 @@ public final class BlueprintSpawnGameTests {
         }finally{nearby.set(oldNearby);java.nio.file.Files.deleteIfExists(path);}
     }
 
-    @GameTest(template="combat",batch="wild_absence_cleanup",timeoutTicks=160)
-    public static void NearbyPlayerResetsAbsenceEvenWithForcedChunkLoading(GameTestHelper h) throws Exception {
+    @GameTest(template="combat",batch="wild_absence_cleanup", timeoutTicks = WORKBENCH_INDEX_TICKS + 160)
+    public static void NearbyPlayerResetsAbsenceEvenWithForcedChunkLoading(GameTestHelper h) {
+        withWorkbenchIndex(h, 160,
+                BlueprintSpawnGameTests::verifyNearbyPlayerResetsAbsenceEvenWithForcedChunkLoading);
+    }
+
+    private static void verifyNearbyPlayerResetsAbsenceEvenWithForcedChunkLoading(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();var source=template(h,1,8);var player=admin(h);
         String name="wild_absence_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);
@@ -582,6 +625,318 @@ public final class BlueprintSpawnGameTests {
 
     private static HeartBlockEntity core(GameTestHelper h){return template(h,1,0).core;}
     private static VirtualModule module(GameTestHelper h,HeartBlockEntity c,CompoundTag template){var m=c.modules().add("blueprint_spawn");m.edit("spawnAnchor",1,"");m.arenaCenter(h.absoluteVec(new Vec3(4,25,12)),h.getLevel().dimension().location().toString());m.edit("spawnDelay",0,"");m.edit("spawnCooldown",1,"");BlueprintSpawns.install(c,m,"test",SpawnTemplateBridge.inspect(template));return m;}
+
+    @GameTest(template="combat", batch="blueprint_faction_pending_spawn", timeoutTicks=260)
+    public static void AutomaticBlueprintKeepsTheSameCoreUntilFactionIsSkipped(GameTestHelper h) {
+        var level = h.getLevel();
+        var server = level.getServer();
+        var owner = core(h);
+        var source = factionPendingTemplate(h);
+        var actor = admin(h);
+        var spawn = module(h, owner, source.tag);
+        owner.tryActivate(actor);
+        BlueprintSpawns.tickCore(owner);
+        UUID[] placed = new UUID[1];
+        h.startSequence().thenWaitUntil(() -> {
+            var copy = onlyPlacedCopy(h, source.core, source.core.creatureId());
+            h.assertTrue(BlueprintSpawns.snapshot(owner, spawn).getInt("Count") == 1, "Placement did not consume its count once");
+            assertPendingFaction(h, copy);
+            placed[0] = copy.creatureId();
+        }).thenExecute(() -> {
+            var saved = BlueprintSpawns.get(server).save(new CompoundTag(), level.registryAccess());
+            server.overworld().getDataStorage().set("sablelife_blueprint_spawns", BlueprintSpawns.load(saved, level.registryAccess()));
+            reloadPendingCore(h, LoadedCoreIndex.find(level, placed[0]));
+        }).thenIdle(115).thenExecute(() -> {
+            var copy = onlyPlacedCopy(h, source.core, source.core.creatureId());
+            h.assertTrue(copy.creatureId().equals(placed[0]), "Pending spawn replaced its original core");
+            assertPendingFaction(h, copy);
+            actor.setPos(ModuleArena.corePosition(copy));
+            copy.tryActivate(actor);
+            assertPendingFaction(h, copy);
+            var unauthorized = TestActors.creative(level);
+            unauthorized.setGameMode(GameType.SPECTATOR);
+            unauthorized.setPos(actor.position());
+            h.assertTrue(!decideBlueprintFaction(unauthorized, copy, "bp_clear", ""), "Spectator changed the pending faction");
+            h.assertTrue(decideBlueprintFaction(actor, copy, "bp_clear", ""), "Could not explicitly skip the faction");
+        }).thenWaitUntil(() -> {
+            var copy = onlyPlacedCopy(h, source.core, source.core.creatureId());
+            h.assertTrue(copy.creatureId().equals(placed[0]) && copy.health().state()==HeartState.ALIVE
+                            && copy.relations().faction()==null && copy.relations().blueprintFaction()==null,
+                    "The operator's skip did not activate the same core as unaffiliated");
+            h.assertTrue(BlueprintSpawns.snapshot(owner, spawn).getInt("Count") == 1, "Choosing a faction consumed a second generation");
+        }).thenSucceed();
+    }
+
+    @GameTest(template="combat", batch="blueprint_faction_pending_arena", timeoutTicks=430)
+    public static void ArenaRebuildWaitsForBindingAfterItsRecordedFactionIsDeleted(GameTestHelper h) {
+        var level = h.getLevel();
+        var boss = core(h);
+        var actor = admin(h);
+        var registry = FactionRegistry.get(level.getServer());
+        var faction = registry.create(actor, "Arena source " + boss.creatureName());
+        h.assertTrue(faction != null, "Could not create the recorded faction");
+        boss.relations().faction(faction);
+        var arena = recordFactionArena(h, boss, actor, false);
+        UUID original = boss.creatureId();
+        boss.tryActivate(actor);
+        h.assertTrue(registry.delete(actor, faction) && boss.forceDeath(), "Could not delete the recorded faction and start the rebuild");
+        UUID[] placed = new UUID[1];
+        h.startSequence().thenWaitUntil(() -> {
+            var copy = onlyPlacedCopy(h, boss, original);
+            var state = arenaRecord(h, original);
+            assertPendingFaction(h, copy);
+            h.assertTrue(state.getString("Phase").equals("activating")
+                            && copy.creatureId().equals(state.getUUID("RespawningCore")), "Arena lost the waiting rebuild reservation");
+            placed[0] = copy.creatureId();
+        }).thenExecute(() -> {
+            reloadArena(h);
+            reloadPendingCore(h, LoadedCoreIndex.find(level, placed[0]));
+        }).thenIdle(115).thenExecute(() -> {
+            var copy = onlyPlacedCopy(h, boss, original);
+            h.assertTrue(copy.creatureId().equals(placed[0]), "Arena rebuilt again while waiting for a faction decision");
+            assertPendingFaction(h, copy);
+            actor.setPos(ModuleArena.corePosition(copy));
+            var replacement = registry.create(actor, "Arena destination " + boss.creatureName());
+            h.assertTrue(replacement!=null && decideBlueprintFaction(actor, copy, "bp_bind", replacement.toString()),
+                    "Could not bind an accessible local faction through the settings menu");
+            h.assertTrue(replacement.equals(copy.relations().faction()), "Binding did not set the chosen local faction");
+        }).thenWaitUntil(() -> {
+            var copy = onlyPlacedCopy(h, boss, original);
+            var restoredArena = copy.modules().all().stream().filter(m -> m.type().equals(arena.type())).findFirst().orElse(null);
+            h.assertTrue(copy.creatureId().equals(placed[0]) && copy.health().state()==HeartState.ALIVE
+                            && copy.relations().faction()!=null && restoredArena!=null
+                            && ArenaRespawns.snapshot(copy, restoredArena.id()).getString("Phase").equals("ready"),
+                    "Binding did not finish the same arena rebuild with the chosen faction");
+        }).thenExecute(() -> {
+            var copy = LoadedCoreIndex.find(level, placed[0]);
+            var copiedArena = copy.modules().all().stream().filter(m -> m.type().equals(arena.type())).findFirst().orElseThrow();
+            h.assertTrue(ArenaRespawns.clear(actor, copy, copiedArena), "Could not clear the test's arena record");
+        }).thenSucceed();
+    }
+
+    @GameTest(template="combat", batch="blueprint_faction_pending_stage", timeoutTicks=830)
+    public static void PendingNextStagePausesBattleAndAbandonmentAcrossSave(GameTestHelper h) {
+        var level = h.getLevel();
+        var boss = core(h);
+        var source = factionPendingTemplate(h);
+        var actor = admin(h);
+        var arena = recordFactionArena(h, boss, actor, true);
+        UUID original = boss.creatureId();
+        startPendingStage(h, boss, source, actor, arena);
+        UUID[] placed = new UUID[1];
+        long[] pausedDeadline = new long[1];
+        h.startSequence().thenWaitUntil(() -> {
+            var copy = onlyPlacedCopy(h, source.core, source.core.creatureId());
+            assertPendingFaction(h, copy);
+            var state = arenaRecord(h, original);
+            h.assertTrue(copy.creatureId().equals(state.getUUID("Stage")) && !state.hasUUID("StageJob")
+                            && state.contains("StageFactionPausedAt", Tag.TAG_LONG), "Faction wait did not preserve the stage reservation");
+            placed[0] = copy.creatureId();
+            pausedDeadline[0] = state.getLong("BattleDeadline");
+            h.assertTrue(pausedDeadline[0] > level.getGameTime(), "No battle timer was running at placement");
+        }).thenExecute(() -> {
+            reloadArena(h);
+            reloadPendingCore(h, LoadedCoreIndex.find(level, placed[0]));
+        }).thenIdle(620).thenExecute(() -> {
+            var copy = onlyPlacedCopy(h, source.core, source.core.creatureId());
+            h.assertTrue(copy.creatureId().equals(placed[0]) && level.getGameTime() > pausedDeadline[0]
+                            && aliveNamed(level, boss.creatureName()).isEmpty(), "Expired wall time replaced the pending stage");
+            assertPendingFaction(h, copy);
+            actor.setPos(ModuleArena.corePosition(copy));
+            h.assertTrue(decideBlueprintFaction(actor, copy, "bp_clear", ""), "Could not skip the stage faction");
+        }).thenWaitUntil(() -> {
+            var copy = LoadedCoreIndex.find(level, placed[0]);
+            var state = arenaRecord(h, original);
+            h.assertTrue(copy!=null && copy.health().state()==HeartState.ALIVE
+                            && ArenaRespawns.inheritedBoundary(copy)!=null && copy.creatureId().equals(state.getUUID("Stage"))
+                            && !state.contains("StageFactionPausedAt") && state.getLong("BattleDeadline") > level.getGameTime(),
+                    "Skipping did not activate the same stage and resume its battle timer");
+        }).thenExecute(() -> {
+            actor.setPos(arena.arenaCenter());
+            level.getServer().getCommands().performPrefixedCommand(actor.createCommandSourceStack().withPermission(2), "sablelife_respawn cancel");
+            h.assertTrue(ArenaRespawns.inheritedBoundary(LoadedCoreIndex.find(level, placed[0]))==null,
+                    "Could not clear the test's next-stage record");
+        }).thenSucceed();
+    }
+
+    @GameTest(template="combat", batch="blueprint_faction_pending_stage_removal", timeoutTicks=280)
+    public static void BreakingThePendingStageCoreCleansItsBodyAndReleasesTheReservation(GameTestHelper h) {
+        var level = h.getLevel();
+        var boss = core(h);
+        var source = factionPendingTemplate(h);
+        var actor = admin(h);
+        var arena = recordFactionArena(h, boss, actor, true);
+        UUID original = boss.creatureId();
+        startPendingStage(h, boss, source, actor, arena);
+        UUID[] removed = new UUID[1];
+        h.startSequence().thenWaitUntil(() -> {
+            var copy = onlyPlacedCopy(h, source.core, source.core.creatureId());
+            assertPendingFaction(h, copy);
+            removed[0] = copy.creatureId();
+        }).thenExecute(() -> {
+            var copy = LoadedCoreIndex.find(level, removed[0]);
+            h.assertTrue(level.removeBlock(copy.getBlockPos(), false), "Could not remove the dormant stage core");
+            h.assertTrue(LifeLifecycle.get(level.getServer()).naturalRemovalPending(removed[0]),
+                    "Removing the waiting core did not schedule rewardless cleanup");
+        }).thenWaitUntil(() -> {
+            var state = arenaRecord(h, original);
+            h.assertTrue(!BodyOwnership.get(level).hasOwned(removed[0]) && !state.hasUUID("Stage")
+                            && !state.contains("StageFactionPausedAt"), "A removed waiting stage still owned bodies or held the reservation");
+        }).thenExecute(() -> {
+            actor.setPos(arena.arenaCenter());
+            level.getServer().getCommands().performPrefixedCommand(actor.createCommandSourceStack().withPermission(2), "sablelife_respawn cancel");
+        }).thenSucceed();
+    }
+
+    private static void startPendingStage(GameTestHelper h, HeartBlockEntity boss, Template source,
+            net.minecraft.server.level.ServerPlayer actor, VirtualModule arena) {
+        var spawn = module(h, boss, source.tag);
+        spawn.arenaCenter(arena.arenaCenter().add(5, 2, 6), arena.arenaDimension());
+        spawn.edit("spawnArenaRole", 1, "");
+        spawn.edit("spawnEvent", 1, "");
+        boss.tryActivate(actor);
+        h.assertTrue(boss.damageFromHit(null, 1, actor) && boss.forceDeath(), "Could not start the timed next stage");
+    }
+
+    private static Template factionPendingTemplate(GameTestHelper h) {
+        var faction = new BlueprintFaction(UUID.randomUUID(), UUID.randomUUID(), "Imported Faction", true,
+                true, false, false, List.of());
+        return template(h, 1, 8, core -> core.relations().blueprintFaction(faction));
+    }
+
+    private static VirtualModule recordFactionArena(GameTestHelper h, HeartBlockEntity boss,
+            net.minecraft.server.level.ServerPlayer actor, boolean timed) {
+        var arena = boss.modules().add("arena");
+        var center = ModuleArena.corePosition(boss);
+        arena.arenaCenter(center, h.getLevel().dimension().location().toString());
+        arena.edit("arenaRespawnEnabled", 1, "");
+        arena.edit("arenaRespawnDelay", 100, "");
+        if(timed) {
+            arena.edit("arenaRespawnBattleTimer", 1, "");
+            arena.edit("arenaRespawnBattleLimit", 160, "");
+        }
+        actor.setPos(center);
+        h.assertTrue(ArenaRespawns.record(actor, boss, arena), "Could not capture the arena fixture");
+        return arena;
+    }
+
+    private static HeartBlockEntity onlyPlacedCopy(GameTestHelper h, HeartBlockEntity source, UUID excluded) {
+        var copies = LoadedCoreIndex.all(h.getLevel()).stream()
+                .filter(core -> !core.creatureId().equals(excluded) && core.creatureName().equals(source.creatureName())).toList();
+        h.assertTrue(copies.size()==1, "Expected one generated core, found " + copies.size());
+        return copies.getFirst();
+    }
+
+    private static void assertPendingFaction(GameTestHelper h, HeartBlockEntity core) {
+        h.assertTrue(core!=null && core.health().state()==HeartState.DORMANT
+                        && core.awaitingBlueprintFactionDecision() && core.relations().faction()==null,
+                "Generated core did not remain dormant with its pending faction");
+    }
+
+    private static void reloadPendingCore(GameTestHelper h, HeartBlockEntity core) {
+        assertPendingFaction(h, core);
+        var registries = h.getLevel().registryAccess();
+        core.loadWithComponents(core.saveWithoutMetadata(registries), registries);
+        assertPendingFaction(h, core);
+    }
+
+    private static void reloadArena(GameTestHelper h) {
+        var level = h.getLevel();
+        var server = level.getServer();
+        var registries = level.registryAccess();
+        var saved = ArenaRespawns.get(server).save(new CompoundTag(), registries);
+        server.overworld().getDataStorage().set("sablelife_arena_respawns", ArenaRespawns.load(saved, registries));
+    }
+
+    private static boolean decideBlueprintFaction(net.minecraft.server.level.ServerPlayer actor, HeartBlockEntity core,
+            String action, String text) {
+        var menu = new HeartSettingsMenu(1, actor.getInventory(), core);
+        int revision = menu.snapshot().getCompound("BlueprintFactionView").getInt("Revision");
+        return menu.action(actor, "relation:" + action + ":" + revision, 0, text);
+    }
+
+    @GameTest(template="combat", batch="arena_square_stage_and_summon", timeoutTicks=240)
+    public static void SquareBoundaryControlsNativeStageAndSummonPlacementAndReturn(GameTestHelper h) {
+        var level = h.getLevel();
+        var boss = core(h);
+        boss.configure(100, 0);
+        var player = admin(h);
+        var center = ModuleArena.corePosition(boss);
+        var dimension = level.dimension().location().toString();
+        var summonPoint = center.add(-13, 5, 13);
+        var stagePoint = center.add(13, 5, 13);
+        var outside = center.add(20, 5, 0);
+        for (var point : List.of(summonPoint, stagePoint, outside)) {
+            var chunk = new ChunkPos(BlockPos.containing(point));
+            level.setChunkForced(chunk.x, chunk.z, true);
+            level.getChunkAt(BlockPos.containing(point));
+        }
+
+        var arena = boss.modules().add("arena");
+        arena.arenaCenter(center, dimension);
+        arena.edit("arenaShape", 1, "");
+        arena.edit("arenaRadius", 16, "");
+        arena.edit("arenaForceReturn", 1, "");
+        arena.edit("arenaRespawnEnabled", 1, "");
+        arena.edit("arenaRespawnDelay", 100, "");
+
+        var minionSource = template(h, 1, 8);
+        var nextSource = template(h, 1, 12);
+        String minionName = minionSource.core.creatureName();
+        String stageName = nextSource.core.creatureName();
+        var summon = module(h, boss, minionSource.tag);
+        summon.arenaCenter(summonPoint, dimension);
+        summon.edit("spawnArenaRole", 2, "");
+        summon.edit("spawnActivate", 1, "");
+        var rejected = module(h, boss, minionSource.tag);
+        rejected.arenaCenter(outside, dimension);
+        rejected.edit("spawnArenaRole", 2, "");
+        rejected.edit("spawnActivate", 1, "");
+        var next = module(h, boss, nextSource.tag);
+        next.arenaCenter(stagePoint, dimension);
+        next.edit("spawnArenaRole", 1, "");
+        next.edit("spawnEvent", 1, "");
+        next.edit("spawnActivate", 1, "");
+
+        player.setPos(center);
+        h.assertTrue(ArenaRespawns.record(player, boss, arena), "Square arena capture failed");
+        boss.tryActivate(player);
+        h.startSequence().thenWaitUntil(() -> {
+            h.assertTrue(aliveNamed(level, minionName).size() == 1, "Expected one in-square summon");
+            h.assertTrue(BlueprintSpawns.snapshot(boss, rejected).getString("Error").equals("arena"),
+                    "The arena did not reject a summon beyond the square edge");
+        }).thenIdle(23).thenExecute(() -> {
+            var minion = aliveNamed(level, minionName).getFirst();
+            h.assertTrue(ModuleArena.horizontalDistance(ModuleArena.corePosition(minion), center) > 16,
+                    "The square-valid summon was returned using the circle");
+            h.assertTrue(ModuleArena.returnToCenter(minion, outside), "Could not move the summon outside the square");
+        }).thenIdle(25).thenExecute(() -> {
+            var minion = aliveNamed(level, minionName).getFirst();
+            h.assertTrue(ModuleArena.horizontalDistance(ModuleArena.corePosition(minion), center) < 2,
+                    "The square boundary did not return an out-of-bounds summon");
+            h.assertTrue(boss.forceDeath(), "Could not start the next stage");
+        }).thenWaitUntil(() -> {
+            h.assertTrue(aliveNamed(level, stageName).size() == 1, "The square corner did not admit the next stage");
+        }).thenIdle(5).thenExecute(() -> {
+            var stage = aliveNamed(level, stageName).getFirst();
+            h.assertTrue(ModuleArena.horizontalDistance(ModuleArena.corePosition(stage), center) > 16,
+                    "The next stage was returned from a square-valid corner");
+            var server = level.getServer();
+            var data = ArenaRespawns.get(server).save(new CompoundTag(), level.registryAccess());
+            server.overworld().getDataStorage().set("sablelife_arena_respawns", ArenaRespawns.load(data, level.registryAccess()));
+            var inherited = ArenaRespawns.inheritedBoundary(stage);
+            h.assertTrue(inherited != null && inherited.value("arenaShape") == 1 && inherited.value("arenaRadius") == 16,
+                    "Saved stage boundary did not preserve the inherited square");
+            h.assertTrue(stage.damage(20) && ModuleArena.returnToCenter(stage, outside),
+                    "Could not set up a damaged stage beyond the square edge");
+        }).thenIdle(8).thenExecute(() -> {
+            var stage = aliveNamed(level, stageName).getFirst();
+            h.assertTrue(ModuleArena.horizontalDistance(ModuleArena.corePosition(stage), center) < 2
+                            && stage.health().current() == stage.health().maximum(),
+                    "Inherited square force-return did not recenter and heal the next stage");
+        }).thenSucceed();
+    }
+
     @GameTest(template="combat",batch="arena_blueprint_stage",timeoutTicks=380)
     public static void ArenaWaitsForNextStageAndAnnouncesFinalDefeat(GameTestHelper h)throws Exception {
         testArenaStages(h,false,0);
@@ -1207,9 +1562,23 @@ public final class BlueprintSpawnGameTests {
             player.setPos(ModuleArena.corePosition(core));
             var menu = new SurvivalTopUpMenu(1, player.getInventory(), core);
             menu.getSlot(2).set(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COPPER_INGOT, 3));
+            var tank = level.getCapability(net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK,
+                    core.getBlockPos(), Direction.UP);
+            h.assertTrue(tank != null && tank.fill(new net.neoforged.neoforge.fluids.FluidStack(
+                    net.minecraft.world.level.material.Fluids.LAVA, 600),
+                    net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 600,
+                    "Could not store fixture liquid in the source core");
             h.assertTrue(menu.clickMenuButton(player, SurvivalTopUpMenu.ENABLE_AUTO), "Could not enable automatic refuel");
         });
-        var build = PhotomancyRespawnBridge.createSpawn(source.tag, new CompoundTag(),
+        var incoming = source.tag.copy();
+        var coreTag = incoming.getList("sub_levels", 10).getCompound(0).getList("block_entities", 10).getCompound(0);
+        var exportedFuel = coreTag.getCompound("SurvivalRefuel");
+        h.assertTrue(exportedFuel.getBoolean("Automatic") && !exportedFuel.contains("Items") && !exportedFuel.contains("Liquid"),
+                "Export did not remove stored fuels");
+        var originalFuel = source.core.saveWithoutMetadata(level.registryAccess()).getCompound("SurvivalRefuel");
+        h.assertTrue(originalFuel.contains("Liquid"), "Missing unfiltered input tank fixture");
+        coreTag.put("SurvivalRefuel", originalFuel);
+        var build = PhotomancyRespawnBridge.createSpawn(incoming, new CompoundTag(),
                 h.absoluteVec(new Vec3(6, 40, 16)), new org.joml.Quaterniond());
         h.assertTrue(build.step(level).equals("DONE"), "Native placement failed");
         var copy = LoadedCoreIndex.all(level).stream()
@@ -1219,8 +1588,10 @@ public final class BlueprintSpawnGameTests {
         h.assertTrue(copy.isSurvivalCore() && menu.snapshot().getBoolean("Automatic")
                 && menu.getSlot(2).getItem().isEmpty() && copy.survivalTokenBalance() == 0,
                 "Blueprint did not preserve Auto Refuel or duplicated fuel");
-        h.assertTrue(new SurvivalTopUpMenu(1, player.getInventory(), source.core).getSlot(2).getItem().getCount() == 3,
+        h.assertTrue(new SurvivalTopUpMenu(1, player.getInventory(), source.core).getSlot(2).getItem().getCount() == 3
+                && source.core.survivalLiquidFuel().getFluid().getAmount() == 600,
                 "Export removed fuel from the original core");
+        h.assertTrue(copy.survivalLiquidFuel().getFluid().isEmpty(), "Import duplicated liquid fuel from an unfiltered template");
         h.succeed();
     }
 
@@ -1242,12 +1613,14 @@ public final class BlueprintSpawnGameTests {
                 .filter(core -> core != source.core && core.creatureName().equals(source.core.creatureName()))
                 .findFirst().orElseThrow();
         var expected = dev.sablelife.attack.ContactBox.rotate(rotation, offset);
-        var destination = SableBodyProbe.toWorld(level, copy.getBlockPos().getCenter()).add(expected);
-        h.succeedWhen(() -> {
-            var movement = copy.modules().all().getFirst();
-            h.assertTrue(movement.arenaCenter() != null && movement.arenaCenter().distanceTo(destination) < 0.12,
-                    "Placed blueprint lost or misaligned the destination: " + movement.arenaCenter() + " / " + destination);
-        });
+        var movement = copy.modules().all().getFirst();
+        h.startSequence().thenWaitUntil(() -> h.assertTrue(movement.arenaCenter() != null, "Waiting for the restored destination"))
+                .thenExecute(() -> {
+                    // The body can already be falling by the tick that restores the fixed world point.
+                    var destination = SableBodyProbe.toWorld(level, copy.getBlockPos().getCenter()).add(expected);
+                    h.assertTrue(movement.arenaCenter().distanceTo(destination) < 0.12,
+                            "Placed blueprint misaligned the destination: " + movement.arenaCenter() + " / " + destination);
+                }).thenSucceed();
     }
 
     @GameTest(template = "combat", batch = "spawn_arena_requires_new_mark", timeoutTicks = 60)
@@ -1553,6 +1926,98 @@ public final class BlueprintSpawnGameTests {
         h.assertTrue(Math.abs(bounds.minY-point.y)<1e-6&&Math.abs(bounds.getCenter().x-point.x)<1e-6&&Math.abs(bounds.getCenter().z-point.z)<1e-6,"Base anchor not at bounds bottom center");
         c.tryActivate(admin(h));BlueprintSpawns.tickCore(c);var rows=BlueprintSpawns.get(h.getLevel().getServer()).save(new CompoundTag(),h.getLevel().registryAccess()).getList("Entries",10);var job=rows.stream().map(t->(CompoundTag)t).filter(t->t.getUUID("Module").equals(m.id())).findFirst().orElseThrow();var q=job.getList("Rotation",6);var rotation=new org.joml.Quaterniond(q.getDouble(0),q.getDouble(1),q.getDouble(2),q.getDouble(3));var build=PhotomancyRespawnBridge.createSpawn(job.getCompound("Template"),new CompoundTag(),new Vec3(job.getDouble("X"),job.getDouble("Y"),job.getDouble("Z")),rotation);sameBox(h,bounds,build.bounds());h.succeed();
     }
+    @GameTest(template = "combat", batch = "arena_bottom_center_circle_boundary")
+    public static void CircleArenaAdmissionUsesConfiguredBottomCenterRatherThanRotatedPivot(GameTestHelper h) {
+        checkArenaBottomCenterAdmission(h, 0);
+    }
+
+    @GameTest(template = "combat", batch = "arena_bottom_center_square_boundary")
+    public static void SquareArenaAdmissionUsesConfiguredBottomCenterRatherThanRotatedPivot(GameTestHelper h) {
+        checkArenaBottomCenterAdmission(h, 1);
+    }
+
+    private static void checkArenaBottomCenterAdmission(GameTestHelper h, int shape) {
+        var level = h.getLevel();
+        var boss = core(h);
+        var source = template(h, 1, 8);
+        var primary = dev.ryanhcode.sable.Sable.HELPER.getContaining(level, source.core.getBlockPos());
+        var secondaryPos = h.absolutePos(new BlockPos(19, 40, 6));
+        level.setBlockAndUpdate(secondaryPos, Blocks.IRON_BLOCK.defaultBlockState());
+        var secondary = SubLevelAssemblyHelper.assembleBlocks(level, secondaryPos, List.of(secondaryPos),
+                new BoundingBox3i(secondaryPos.getX(), secondaryPos.getY(), secondaryPos.getZ(),
+                        secondaryPos.getX(), secondaryPos.getY(), secondaryPos.getZ()));
+        var basis = primary.logicalPose().position();
+        var template = dev.rew1nd.sableschematicapi.blueprint.SableBlueprintExporter.exportSelected(level,
+                new Vec3(basis.x(), basis.y(), basis.z()), List.of(primary.getUniqueId(), secondary.getUniqueId())).save();
+        var bossPosition = ModuleArena.corePosition(boss);
+        var center = new Vec3(Math.rint(bossPosition.x), bossPosition.y, Math.rint(bossPosition.z));
+        var dimension = level.dimension().location().toString();
+        var arena = boss.modules().add("arena");
+        arena.arenaCenter(center, dimension);
+        arena.edit("arenaShape", shape, "");
+        arena.edit("arenaRadius", 12, "");
+        arena.edit("arenaRespawnEnabled", 1, "");
+
+        var offsets = new Vec3(.25, 2.5, -.75);
+        var inside = arenaBottomCenterSummon(h, boss, template, offsets);
+        var outside = arenaBottomCenterSummon(h, boss, template, offsets);
+        var raw = BlueprintSpawnPlacement.resolve(boss, inside);
+        var unadjusted = SpawnTemplateBridge.geometry(template).bounds(raw);
+        var correction = raw.position().subtract(new Vec3(unadjusted.getCenter().x, unadjusted.minY, unadjusted.getCenter().z));
+        var axis = Math.abs(correction.x) >= Math.abs(correction.z)
+                ? new Vec3(Math.signum(correction.x), 0, 0) : new Vec3(0, 0, Math.signum(correction.z));
+        double shift = correction.dot(axis);
+        h.assertTrue(shift > .1 && shift < 6, "The rotated template must move its native pivot on the tested axis: " + shift);
+        var height = center.add(0, 8, 0);
+        var insidePoint = height.add(axis.scale(12));
+        var outsidePoint = height.subtract(axis.scale(12 + shift / 2));
+        inside.arenaCenter(insidePoint.subtract(offsets), dimension);
+        outside.arenaCenter(outsidePoint.subtract(offsets), dimension);
+        var configured = BlueprintSpawnPlacement.resolve(boss, inside).position();
+        var preview = BlueprintSpawns.previewBounds(boss, inside);
+        h.assertTrue(configured.equals(insidePoint) && ModuleArena.boundaryDistance(arena, configured, center) == 12,
+                "The configured point plus spawn offsets must be exactly on the inclusive edge");
+        h.assertTrue(new Vec3(preview.getCenter().x, preview.minY, preview.getCenter().z).distanceTo(configured) < 1e-6,
+                "The preview must place the bottom center at the configured point");
+        h.assertTrue(ModuleArena.withinBoundary(arena, configured)
+                        && !ModuleArena.withinBoundary(arena, configured.add(correction))
+                        && !ModuleArena.withinBoundary(arena, outsidePoint)
+                        && ModuleArena.withinBoundary(arena, outsidePoint.add(correction)),
+                "The fixture must separate the preview anchor and corrected native pivot on both sides of the boundary");
+
+        var player = admin(h);
+        player.setPos(bossPosition);
+        h.assertTrue(ArenaRespawns.record(player, boss, arena), "Could not capture the arena");
+        boss.tryActivate(player);
+        h.assertTrue(boss.health().state() == HeartState.ALIVE, "The arena boss did not activate");
+        BlueprintSpawns.tickCore(boss);
+        h.assertTrue(BlueprintSpawns.snapshot(boss, inside).getString("Phase").equals("queued"),
+                "The arena rejected an inclusive bottom center when its native pivot was outside");
+        h.assertTrue(BlueprintSpawns.snapshot(boss, outside).getString("Error").equals("arena"),
+                "The arena accepted an outside bottom center when its native pivot was inside");
+        var data = BlueprintSpawns.get(level.getServer()).save(new CompoundTag(), level.registryAccess());
+        var queued = data.getList("Entries", 10).stream().map(CompoundTag.class::cast)
+                .filter(row -> row.getUUID("Module").equals(inside.id())).findFirst().orElseThrow();
+        var queuedPivot = new Vec3(queued.getDouble("X"), queued.getDouble("Y"), queued.getDouble("Z"));
+        h.assertTrue(queuedPivot.distanceTo(configured.add(correction)) < 1e-6,
+                "Queueing the inside point lost the separate native placement pivot");
+        h.succeed();
+    }
+
+    private static VirtualModule arenaBottomCenterSummon(GameTestHelper h, HeartBlockEntity boss, CompoundTag template, Vec3 offsets) {
+        var spawn = module(h, boss, template);
+        spawn.edit("spawnAnchor", 0, "");
+        spawn.edit("spawnOffsetX", offsets.x, "");
+        spawn.edit("spawnOffsetY", offsets.y, "");
+        spawn.edit("spawnOffsetZ", offsets.z, "");
+        spawn.edit("spawnYaw", 35, "");
+        spawn.edit("spawnPitch", 25, "");
+        spawn.edit("spawnDelay", 20, "");
+        spawn.edit("spawnActivate", 1, "");
+        spawn.edit("spawnArenaRole", 2, "");
+        return spawn;
+    }
+
     @GameTest(template="combat",batch="spawn_release_retains",timeoutTicks=45)
     public static void ReleaseKeepsBothTemplatesAndCancelsQueuedGeneration(GameTestHelper h){
         var c=core(h);var player=admin(h);var m=module(h,c,template(h,0,8).tag);m.edit("spawnDelay",10,"");var arena=c.modules().add("arena");arena.arenaCenter(h.absoluteVec(new Vec3(4,25,12)),h.getLevel().dimension().location().toString());h.assertTrue(ArenaRespawns.record(player,c,arena),"Arena record failed");
@@ -1574,8 +2039,13 @@ public final class BlueprintSpawnGameTests {
         h.assertTrue(BlueprintSpawns.snapshot(c,m).getString("Name").isEmpty(),"Deleted core kept its queued blueprint");
         h.succeed();
     }
-    @GameTest(template="combat",batch="wild_ground_gap_and_expiry",timeoutTicks=100)
-    public static void WildEncounterSpawnsAboveHighestGroundAndExpiresWithoutReward(GameTestHelper h) throws Exception {
+    @GameTest(template="combat",batch="wild_ground_gap_and_expiry", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void WildEncounterSpawnsAboveHighestGroundAndExpiresWithoutReward(GameTestHelper h) {
+        withWorkbenchIndex(h, 100,
+                BlueprintSpawnGameTests::verifyWildEncounterSpawnsAboveHighestGroundAndExpiresWithoutReward);
+    }
+
+    private static void verifyWildEncounterSpawnsAboveHighestGroundAndExpiresWithoutReward(GameTestHelper h) throws Exception {
         var level = h.getLevel();
         var source = template(h, 1, 8);
         String name = "wild_fixture_" + UUID.randomUUID().toString().substring(0, 8);
@@ -1625,17 +2095,28 @@ public final class BlueprintSpawnGameTests {
             });
         } finally { java.nio.file.Files.deleteIfExists(path); }
     }
-    @GameTest(template="combat",batch="wild_player_proximity",timeoutTicks=110)
-    public static void WildEncounterUsesLoadedGroundNearSurvivalPlayer(GameTestHelper h) throws Exception {automaticPlayerSpawn(h,GameType.SURVIVAL);}
-    @GameTest(template="combat",batch="wild_creative_player_proximity",timeoutTicks=140)
-    public static void CreativePlayersAlsoTriggerNaturalEncountersButSpectatorsDoNot(GameTestHelper h) throws Exception {automaticPlayerSpawn(h,GameType.CREATIVE);}
-    private static void automaticPlayerSpawn(GameTestHelper h,GameType mode) throws Exception {
-        automaticPlayerSpawn(h,mode,WildEncounters.Density.DEFAULT);
+    @GameTest(template = "combat", batch = "wild_player_proximity", timeoutTicks = WORKBENCH_INDEX_TICKS + 110)
+    public static void WildEncounterUsesLoadedGroundNearSurvivalPlayer(GameTestHelper h) {
+        withAutomaticWorkbenchIndex(h, GameType.SURVIVAL, PROXIMITY_TEST_DENSITY, 110);
     }
 
-    @GameTest(template="combat",batch="wild_density_distance",timeoutTicks=120)
-    public static void AutomaticSpawningUsesTheConfiguredDistanceBand(GameTestHelper h)throws Exception{
-        automaticPlayerSpawn(h,GameType.SURVIVAL,new WildEncounters.Density(1,4,24,32));
+    @GameTest(template = "combat", batch = "wild_creative_player_proximity", timeoutTicks = WORKBENCH_INDEX_TICKS + 140)
+    public static void CreativePlayersAlsoTriggerNaturalEncountersButSpectatorsDoNot(GameTestHelper h) {
+        withAutomaticWorkbenchIndex(h, GameType.CREATIVE, PROXIMITY_TEST_DENSITY, 140);
+    }
+
+    @GameTest(template = "combat", batch = "wild_density_distance", timeoutTicks = WORKBENCH_INDEX_TICKS + 120)
+    public static void AutomaticSpawningUsesTheConfiguredDistanceBand(GameTestHelper h) {
+        withAutomaticWorkbenchIndex(h, GameType.SURVIVAL, new WildEncounters.Density(1, 4, 24, 32), 120);
+    }
+
+    private static void withAutomaticWorkbenchIndex(GameTestHelper h, GameType mode, WildEncounters.Density density,
+                                                    int scenarioTicks) {
+        // Cover the full candidate band, including the template footprint around each possible center.
+        int extent = density.maxDistance() + 16;
+        var min = new BlockPos(4 - extent, 24, 4 + AUTOMATIC_WILD_TEST_OFFSET - extent);
+        var max = new BlockPos(5 + extent, 25, 5 + AUTOMATIC_WILD_TEST_OFFSET + extent);
+        withWorkbenchIndex(h, min, max, scenarioTicks, test -> automaticPlayerSpawn(test, mode, density));
     }
 
     private static void automaticPlayerSpawn(GameTestHelper h,GameType mode,WildEncounters.Density density) throws Exception {
@@ -1652,15 +2133,7 @@ public final class BlueprintSpawnGameTests {
         var restored = WildEncounters.load(encounters.save(new CompoundTag(), level.registryAccess()), level.registryAccess());
         h.assertTrue(faction.equals(restored.snapshot(level, name).getUUID("Faction")), "Encounter faction did not survive reload");
         java.nio.file.Files.deleteIfExists(path);
-        var point = h.absoluteVec(new Vec3(4.5, 7, 4.5));
-        int chunkX = BlockPos.containing(point).getX() >> 4;
-        int chunkZ = BlockPos.containing(point).getZ() >> 4;
-        var forced = new java.util.ArrayList<net.minecraft.world.level.ChunkPos>();
-        for (int x = -7; x <= 7; x++) for (int z = -7; z <= 7; z++) {
-            var chunk = new net.minecraft.world.level.ChunkPos(chunkX + x, chunkZ + z);
-            if (level.setChunkForced(chunk.x, chunk.z, true)) forced.add(chunk);
-            level.getChunk(chunk.x, chunk.z);
-        }
+        var point = h.absoluteVec(new Vec3(4.5, 7, 4.5 + AUTOMATIC_WILD_TEST_OFFSET));
         var player = TestActors.creative(level);
         player.setGameMode(mode==GameType.CREATIVE?GameType.SPECTATOR:mode);
         player.setNoGravity(true);
@@ -1689,13 +2162,17 @@ public final class BlueprintSpawnGameTests {
                 try{encounters.configure(level,name,2,0,10,false,false,faction);}catch(java.io.IOException failure){throw new java.io.UncheckedIOException(failure);}
                 core.expireWildEncounter();
                 player.discard();
-                for (var chunk : forced) level.setChunkForced(chunk.x, chunk.z, false);
             });
         });
     }
 
-    @GameTest(template="combat",batch="wild_legacy_once_removed",timeoutTicks=100)
-    public static void LegacyCompletedOnceRulesCanTestAndAutomaticallyReplenishAgain(GameTestHelper h)throws Exception{
+    @GameTest(template="combat",batch="wild_legacy_once_removed", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void LegacyCompletedOnceRulesCanTestAndAutomaticallyReplenishAgain(GameTestHelper h) {
+        withWorkbenchIndex(h, 100,
+                BlueprintSpawnGameTests::verifyLegacyCompletedOnceRulesCanTestAndAutomaticallyReplenishAgain);
+    }
+
+    private static void verifyLegacyCompletedOnceRulesCanTestAndAutomaticallyReplenishAgain(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();var source=template(h,0,8);String name="legacy_once_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);java.nio.file.Files.createDirectories(path.getParent());NbtIo.writeCompressed(source.tag,path);
         var container=dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(level);var before=container.getAllSubLevels().stream().map(b->b.getUniqueId()).collect(java.util.stream.Collectors.toSet());
@@ -1784,8 +2261,13 @@ public final class BlueprintSpawnGameTests {
         }
     }
 
-    @GameTest(template="combat",batch="wild_forest_rules",timeoutTicks=80)
-    public static void ForestPlacementCopiesRulesAndDeletesOnlyConfirmedBlueprint(GameTestHelper h) throws Exception {
+    @GameTest(template="combat",batch="wild_forest_rules", timeoutTicks = WORKBENCH_INDEX_TICKS + 80)
+    public static void ForestPlacementCopiesRulesAndDeletesOnlyConfirmedBlueprint(GameTestHelper h) {
+        withWorkbenchIndex(h, 80,
+                BlueprintSpawnGameTests::verifyForestPlacementCopiesRulesAndDeletesOnlyConfirmedBlueprint);
+    }
+
+    private static void verifyForestPlacementCopiesRulesAndDeletesOnlyConfirmedBlueprint(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();var source=template(h,1,8);
         String first="forest_a_"+UUID.randomUUID(),second="forest_b_"+UUID.randomUUID();
         var firstPath=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,first);
@@ -1861,11 +2343,15 @@ public final class BlueprintSpawnGameTests {
             h.assertTrue(data.snapshot(level,name).getCompound("Conditions").getBoolean("ClearObstacles"),"New clearing flag did not save");h.succeed();
         }finally{java.nio.file.Files.deleteIfExists(path);}
     }
-    @GameTest(template="combat",batch="wild_over_water",timeoutTicks=100)
-    public static void LiquidBelowSpawnDoesNotBlockAirbornePlacementButOverlapStillRejects(GameTestHelper h)throws Exception{aboveLiquid(h,Blocks.WATER);}
+    @GameTest(template="combat",batch="wild_over_water", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void LiquidBelowSpawnDoesNotBlockAirbornePlacementButOverlapStillRejects(GameTestHelper h) {
+        withWorkbenchIndex(h, 100, test -> aboveLiquid(test, Blocks.WATER));
+    }
 
-    @GameTest(template="combat",batch="wild_over_lava",timeoutTicks=100)
-    public static void LavaBelowSpawnDoesNotBlockAirbornePlacementButOverlapStillRejects(GameTestHelper h)throws Exception{aboveLiquid(h,Blocks.LAVA);}
+    @GameTest(template="combat",batch="wild_over_lava", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void LavaBelowSpawnDoesNotBlockAirbornePlacementButOverlapStillRejects(GameTestHelper h) {
+        withWorkbenchIndex(h, 100, test -> aboveLiquid(test, Blocks.LAVA));
+    }
 
     private static void aboveLiquid(GameTestHelper h,net.minecraft.world.level.block.Block liquid)throws Exception{
         var level=h.getLevel();var player=admin(h);var source=template(h,0,8);var name="over_liquid_"+UUID.randomUUID();
@@ -1955,8 +2441,13 @@ public final class BlueprintSpawnGameTests {
         }
     }
 
-    @GameTest(template="combat",batch="wild_forest_self_clear")
-    public static void ForestPlacementCanLeaveTreesForTheCoreToBreak(GameTestHelper h) throws Exception {
+    @GameTest(template="combat",batch="wild_forest_self_clear", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
+    public static void ForestPlacementCanLeaveTreesForTheCoreToBreak(GameTestHelper h) {
+        withWorkbenchIndex(h, 100,
+                BlueprintSpawnGameTests::verifyForestPlacementCanLeaveTreesForTheCoreToBreak);
+    }
+
+    private static void verifyForestPlacementCanLeaveTreesForTheCoreToBreak(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();var source=template(h,1,8);var player=admin(h);
         String name="forest_self_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);
@@ -1983,5 +2474,53 @@ public final class BlueprintSpawnGameTests {
             h.assertTrue(level.getBlockState(ground.above()).is(Blocks.OAK_LOG),"Spawner pre-cleared a tree with pre-clearing off");
             h.succeed();
         }finally{java.nio.file.Files.deleteIfExists(path);}
+    }
+
+    @FunctionalInterface
+    private interface IndexedWildScenario {
+        void run(GameTestHelper test) throws Exception;
+    }
+
+    private static void withWorkbenchIndex(GameTestHelper test, int scenarioTicks, IndexedWildScenario scenario) {
+        // Covers the aiming points and nearby placements used by the manual wild-spawn fixtures.
+        withWorkbenchIndex(test, new BlockPos(-25, 24, -25), new BlockPos(42, 25, 42), scenarioTicks, scenario);
+    }
+
+    private static void withWorkbenchIndex(GameTestHelper test, BlockPos min, BlockPos max, int scenarioTicks,
+                                           IndexedWildScenario scenario) {
+        var level = test.getLevel();
+        var footprint = new AABB(Vec3.atLowerCornerOf(test.absolutePos(min)),
+                Vec3.atLowerCornerOf(test.absolutePos(max)));
+        int radius = dev.sablelife.SableLifeServerConfig.wildWorkbenchProtectionRadius();
+        var tickets = new GameTestChunkTickets(test);
+        var minChunk = new ChunkPos(BlockPos.containing(footprint.minX - radius, 0, footprint.minZ - radius));
+        var maxChunk = new ChunkPos(BlockPos.containing(footprint.maxX + radius, 0, footprint.maxZ + radius));
+        for (int x = minChunk.x; x <= maxChunk.x; x++) {
+            for (int z = minChunk.z; z <= maxChunk.z; z++) {
+                tickets.load(x, z);
+            }
+        }
+
+        var started = new boolean[1];
+        test.runAfterDelay(WORKBENCH_INDEX_TICKS, () -> {
+            if (!started[0]) {
+                test.fail("Workbench index did not become ready: " + WildWorkbenchProtection.check(level, footprint));
+            }
+        });
+        test.startSequence().thenWaitUntil(() -> {
+            String reason = WildWorkbenchProtection.check(level, footprint);
+            test.assertTrue(reason.isEmpty(), "Workbench index not ready for the fixture: " + reason);
+        }).thenExecute(() -> {
+            started[0] = true;
+            // Retain the scenario's original time budget once its index precondition is met.
+            test.runAfterDelay(scenarioTicks + 1L, () -> test.fail("Wild scenario timed out after indexing"));
+            try {
+                scenario.run(test);
+            } catch (GameTestAssertException failure) {
+                throw failure;
+            } catch (Exception failure) {
+                test.fail("Wild scenario setup failed: " + failure);
+            }
+        });
     }
 }

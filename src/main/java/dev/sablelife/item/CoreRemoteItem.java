@@ -99,7 +99,7 @@ public final class CoreRemoteItem extends Item {
         var oldMenu = player.containerMenu;
         MarkingSessions.cancel(player);
         SESSIONS.put(serverPlayer, new Session(core, hand));
-        core.openDashboard(player);
+        if (!core.reopenLastPreview(player)) core.openDashboard(player);
         if (player.containerMenu == oldMenu) {
             SESSIONS.remove(serverPlayer);
             return InteractionResultHolder.fail(stack);
@@ -155,7 +155,7 @@ public final class CoreRemoteItem extends Item {
         if (!SESSIONS.isEmpty() && event.getEntity() instanceof ServerPlayer player
                 && player.containerMenu == player.inventoryMenu && !MarkingSessions.isMarking(player)) {
             var session = SESSIONS.get(player);
-            if (session != null && !MarkingSessions.isPreviewingChannelFace(player, session.core())) {
+            if (session != null && !MarkingSessions.isPreviewing(player, session.core())) {
                 SESSIONS.remove(player);
             }
         }

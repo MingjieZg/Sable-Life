@@ -1,5 +1,6 @@
 package dev.sablelife.heart;
 
+import dev.sablelife.SableLifeServerConfig;
 import dev.sablelife.module.VirtualModule;
 import java.util.List;
 import java.util.Set;
@@ -16,6 +17,10 @@ public final class SurvivalLifeCorePolicy {
                 &&!key.startsWith("crush")&&!key.startsWith("defense");
     }
 
+    public static boolean allowsTerrainBreaking(HeartBlockEntity core) {
+        return !core.isSurvivalCore() || SableLifeServerConfig.allowSurvivalHeartCoreTerrainBreaking();
+    }
+
     public static boolean allowsCast(VirtualModule module){
         return targetModeAllowed(module,"releasePosition",module.value("releasePosition"))
                 &&targetModeAllowed(module,"quakeOrigin",module.value("quakeOrigin"))
@@ -25,7 +30,7 @@ public final class SurvivalLifeCorePolicy {
     public static boolean targetModeAllowed(VirtualModule module,String key,double value){
         // Restrict target-position origins, not projectiles aimed from their marked muzzle.
         return switch(key){
-            case "releasePosition" -> !Set.of("sphere_blast","pull","freeze","pulse").contains(module.type())||value==0;
+            case "releasePosition" -> !Set.of("sphere_blast","pull","freeze","pulse", VirtualModule.SENSOR_MINE).contains(module.type())||value==0;
             case "quakeOrigin" -> !module.type().equals("quake")||value==0;
             case "strikeMode" -> !module.type().equals("ground_strike")||value!=2;
             default -> true;

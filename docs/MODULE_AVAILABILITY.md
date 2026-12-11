@@ -17,6 +17,9 @@ allowEditHeartCoreUnderSurvivalMode = false
 # Natural blueprint spawning master switch.
 enableWildEncounters = true
 
+[modules]
+allowBlockInteractionPlacement = true
+
 [modules.heartCore]
 melee = true
 health_phase = true
@@ -40,6 +43,8 @@ block_interaction = true
 Ordinary Heart Core Survival editing includes loot, experience and terrain destruction. Virtual Command Block editing and ordinary Heart Core Message Display editing require Creative mode and operator permissions. Server blueprint selection also requires operator permissions.
 
 When enabled on a Survival Heart Core, Message Display can send chat, title and action bar messages to players within its recipient radius in the same dimension. Server-wide broadcast is available on ordinary Heart Cores.
+
+In `[modules]`, `allowBlockInteractionPlacement` controls Block Interaction’s placement action for all three cores in World and Structure modes. It defaults to `true`. Set it to `false` to allow dye and empty-hand interactions only. Existing block stacks can be withdrawn and are skipped when the module selects dye.
 
 Each core table has its own `disabledAddonModules` list for Java addon and Datapack module IDs. The existing `modules.disabledAddonModules` list still disables those IDs across all cores. Both lists preserve saved module settings.
 

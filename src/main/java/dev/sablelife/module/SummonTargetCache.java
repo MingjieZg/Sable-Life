@@ -14,6 +14,7 @@ public final class SummonTargetCache {
     private List<AABB> coverage=List.of();
     private List<LivingEntity> candidates=List.of();
     private Map<UUID,LivingEntity> entities=Map.of();
+    private Map<UUID, Double> damageScores = Map.of();
     private final Map<UUID,Vec3> centers=new LinkedHashMap<>();
     private long nextSearch=Long.MIN_VALUE,queries,revision;
     private int category=-1;
@@ -21,7 +22,7 @@ public final class SummonTargetCache {
     public long queries(){return queries;}
     public long revision(){return revision;}
     public Vec3 point(UUID id){if(id==null)return null;var e=entities.get(id);return e!=null&&!e.isRemoved()&&e.isAlive()?centers.get(id):null;}
-    public void suspend(){coverage=List.of();candidates=List.of();entities=Map.of();centers.clear();nextSearch=Long.MIN_VALUE;category=-1;}
+    public void suspend(){coverage=List.of();candidates=List.of();entities=Map.of();damageScores=Map.of();centers.clear();nextSearch=Long.MIN_VALUE;category=-1;}
     private static boolean contains(AABB outer,Vec3 point,double range){return outer.minX<=point.x-range&&outer.minY<=point.y-range&&outer.minZ<=point.z-range&&outer.maxX>=point.x+range&&outer.maxY>=point.y+range&&outer.maxZ>=point.z+range;}
     /** Separate distant search islands instead of scanning a large empty bounding box. */
     private static List<AABB> clusters(List<Vec3> points,double range){
@@ -41,6 +42,7 @@ public final class SummonTargetCache {
             coverage=clusters(positions,range);category=mode;var unique=new LinkedHashMap<UUID,LivingEntity>();
             for(var box:coverage){queries++;for(var target:ModuleTargets.query(level,owner,box,e->ModuleTargets.matches(e,mode)))unique.putIfAbsent(target.getUUID(),target);}
             candidates=List.copyOf(unique.values());entities=unique;centers.clear();nextSearch=now+REFRESH_TICKS;revision++;
+            cacheDamage(now);
         }
         // Between searches, validate/refresh candidates once per group rather than per weapon.
         for(var entity:candidates){
@@ -48,6 +50,19 @@ public final class SummonTargetCache {
             if(entity.level()==level&&!entity.isRemoved()&&loaded&&dev.sablelife.heart.CoreRelations.targetAllowed(level,owner,entity)&&ModuleTargets.matches(entity,mode))centers.put(id,entity.getBoundingBox().getCenter());else centers.remove(id);
         }
     }
+    private void cacheDamage(long now) {
+        damageScores = Map.of();
+        if (policyOwner == null || !policyOwner.relations().targetDamagePriority() || entities.isEmpty()) return;
+        // Sample only the bounded damage ledger once per shared search for every member.
+        for (var id : policyOwner.recentAttackers(now)) {
+            if (!entities.containsKey(id)) continue;
+            double damage = policyOwner.targetDamageScore(id, now);
+            if (damage <= 0) continue;
+            if (damageScores.isEmpty()) damageScores = new HashMap<>();
+            damageScores.put(id, damage);
+        }
+    }
+
     public UUID select(UUID current,Vec3 origin,double range,boolean reselect){
         return select(current, origin, range, reselect, null);
     }
@@ -64,6 +79,9 @@ public final class SummonTargetCache {
         UUID chosen = null;
         int bestRank = Integer.MAX_VALUE;
         double bestDistance = rangeSquared;
+        double bestDamage = 0;
+        boolean prioritizeDamage = reselect && !damageScores.isEmpty()
+                && policyOwner != null && policyOwner.relations().targetDamagePriority();
         for (var entry : centers.entrySet()) {
             UUID id = entry.getKey();
             if (point(id) == null) continue;
@@ -71,10 +89,13 @@ public final class SummonTargetCache {
             if (distance > rangeSquared) continue;
             var candidate = entities.get(id);
             int rank = ModuleTargets.rank(policyOwner, candidate);
-            if (chosen != null && (rank > bestRank || rank == bestRank && distance >= bestDistance)) continue;
+            double damage = prioritizeDamage ? damageScores.getOrDefault(id, 0.0) : 0;
+            if (chosen != null && (damage < bestDamage || damage == bestDamage
+                    && (rank > bestRank || rank == bestRank && distance >= bestDistance))) continue;
             if (!visible(sightSource, origin, candidate)) continue;
             bestDistance = distance;
             bestRank = rank;
+            bestDamage = damage;
             chosen = id;
         }
         return chosen;

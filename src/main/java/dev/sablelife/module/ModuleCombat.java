@@ -3,8 +3,11 @@ package dev.sablelife.module;
 import dev.sablelife.attack.*;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.heart.HeartBlockEntity;
+import dev.sablelife.heart.SurvivalLifeCorePolicy;
 import dev.sablelife.heart.SurvivalTokens;
 import dev.sablelife.SableLifeServerConfig;
+import dev.sablelife.sense.SensorGeometry;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -23,6 +26,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
 import org.joml.Quaterniond;
+import org.jetbrains.annotations.Nullable;
 import java.util.*;
 
 /** Per-core server runtime. Motion history never survives an inactive interval or reload. */
@@ -41,11 +45,18 @@ public final class ModuleCombat {
         final Map<UUID, Integer> meleeHitCounts = new HashMap<>();
         MeleeGeometry.Frame meleeFrame;
         MeleeBlockBreaker.Cursor terrainCursor;
+        void finishFlames(boolean normalEnd) {
+            for (var front : flames) front.finish(normalEnd);
+        }
     }
     private final Map<UUID, State> states = new HashMap<>();
     private final MeleeBlockBreaker terrain = new MeleeBlockBreaker();
     public boolean pulseTarget(UUID id) { var state = states.get(id); return state != null && state.pulseTarget; }
-    public void clear() { states.clear(); terrain.clear(); }
+    public void clear() {
+        states.values().forEach(state -> state.finishFlames(false));
+        states.clear();
+        terrain.clear();
+    }
     public void tick(HeartBlockEntity heart) {
         if (!(heart.getLevel() instanceof ServerLevel level)) return;
         var world = level.getServer().getLevel(level.dimension()); if (world == null) return;
@@ -53,16 +64,20 @@ public final class ModuleCombat {
         for (var module : heart.modules().all()) {
             if(heart.isControlCore()&&!module.type().equals("particles"))continue;
             if (supported(module.type())) HeartModules.latchDetachedMark(module, heart);
-            if (!supported(module.type()) || !HeartModules.triggered(module, heart)) { states.remove(module.id()); continue; }
+            if (!supported(module.type()) || !HeartModules.triggered(module, heart)) {
+                var previous = states.remove(module.id());
+                if (previous != null) previous.finishFlames(true);
+                continue;
+            }
             active.add(module.id()); var state = states.computeIfAbsent(module.id(), ignored -> new State());
             switch (module.type()) {
                 case "particles" -> particles(world, heart, module, state);
                 case "melee" -> melee(world, heart, module, state);
                 case "flame" -> flame(world, heart, module, state);
-                case "mortar" -> { if (ready(world, heart, module, state)) shots(world, heart, module, List.of()); }
+                case "mortar" -> { if (ready(world, heart, module, state)) mortars(world, heart, module, ShotTrajectory.firingVelocities(world, heart, module)); }
                 case "gun", "arrow" -> { if(world.getGameTime()>=state.due){var directions=ProjectileAim.directions(heart,module,nozzle(heart,module));if(!directions.isEmpty()&&ready(world,heart,module,state)){if(module.type().equals("gun"))shots(world,heart,module,directions);else arrows(world,heart,module,directions);}} }
                 case "pulse" -> {
-                    var centers=TargetCastOrigin.targeted(module)?TargetCastOrigin.points(heart,module):List.of(origin(heart,module,false));
+                    var centers=TargetCastOrigin.targeted(module)?TargetCastOrigin.castPoints(heart,module,ModuleTargets.attackAim(heart,module)):List.of(origin(heart,module,false));
                     var groups=centers.stream().map(center->pulseTargets(world,heart,module,center)).toList();state.pulseTarget=groups.stream().anyMatch(group->group.stream().anyMatch(e->dev.sablelife.heart.CoreRelations.targetAllowed(world,heart.creatureId(),e)));
                     // A whole batch shares one cooldown; no target means no target-position cast.
                     if(!centers.isEmpty()&&(module.value("pulseStart")==0||state.pulseTarget)&&ready(world,heart,module,state)&&dev.sablelife.heart.SurvivalTokens.chargeCast(heart,module,centers.size()))
@@ -70,7 +85,11 @@ public final class ModuleCombat {
                 }
             }
         }
-        states.keySet().retainAll(active);
+        states.entrySet().removeIf(entry -> {
+            if (active.contains(entry.getKey())) return false;
+            entry.getValue().finishFlames(false);
+            return true;
+        });
     }
     /** A summon owns this engine; the referenced module's trigger, Marks and aim are not consulted. */
     public void tickEmitter(HeartBlockEntity heart,VirtualModule module){
@@ -79,6 +98,33 @@ public final class ModuleCombat {
         if(module.type().equals("pulse")){var center=module.emitter().position();var targets=pulseTargets(world,heart,module,center);state.pulseTarget=targets.stream().anyMatch(e->dev.sablelife.heart.CoreRelations.targetAllowed(world,heart.creatureId(),e));if((module.value("pulseStart")==0||state.pulseTarget)&&ready(world,heart,module,state)&&dev.sablelife.heart.SurvivalTokens.chargeCast(heart,module,1))pulse(world,heart,module,center,targets);}
         else if(module.type().equals("flame"))flame(world,heart,module,state);
         else if(ready(world,heart,module,state)){var directions=List.of(module.emitter().direction());if(module.type().equals("arrow"))arrows(world,heart,module,directions);else if(module.type().equals("gun"))shots(world,heart,module,directions);}
+    }
+
+    @Nullable ModuleShot tickMortarEmitter(HeartBlockEntity heart, VirtualModule module, UUID selectedTarget, boolean tracking) {
+        if (!(heart.getLevel() instanceof ServerLevel world) || module.emitter() == null
+                || !world.hasChunkAt(BlockPos.containing(nozzle(heart, module)))) return null;
+        boolean targetPosition = tracking && module.value("aimMode") == 1;
+        if (targetPosition && selectedTarget == null) return null;
+        var state = states.computeIfAbsent(module.id(), ignored -> new State());
+        if (!ready(world, heart, module, state)) return null;
+        var velocity = targetPosition ? ShotTrajectory.summonedVelocity(world, heart, module, selectedTarget)
+                : ShotTrajectory.velocity(heart, module);
+        if (velocity == null) return null;
+        long cost = heart.isSurvivalCore() ? SurvivalTokens.mortarCost(module, SableLifeServerConfig.castTokenRate(module.type())) : 0;
+        if (!heart.spendAttackTokens(cost)) return null;
+        var origin = nozzle(heart, module);
+        ModuleShot shell;
+        boolean spawned = false;
+        try {
+            shell = new ModuleShot(world, origin, velocity, module, heart);
+            spawned = world.addFreshEntity(shell);
+        } finally {
+            if (!spawned) heart.refundAttackTokens(cost);
+        }
+        if (!spawned) return null;
+        fireSound(world, module, origin);
+        mortarWarning(world, module, origin, velocity);
+        return shell;
     }
     private boolean ready(ServerLevel world, HeartBlockEntity heart, VirtualModule module, State state) {
         if (world.getGameTime() < state.due) return false;
@@ -139,13 +185,18 @@ public final class ModuleCombat {
     }
     private void melee(ServerLevel world, HeartBlockEntity heart, VirtualModule module, State state) {
         var frame=MeleeGeometry.frame(heart,module);long now=world.getGameTime();
+        var outcome = moveOutcome(heart, module);
         var previous=state.meleeFrame;
         // A far limb tip can move >8 blocks during an ordinary rotation. Check the body origin instead.
         if(previous==null||now!=state.tick+1||!previous.signature().equals(frame.signature())||previous.position().distanceToSqr(frame.position())>64)previous=frame;
         long cost=heart.isSurvivalCore()?SurvivalTokens.meleeCost(module,SableLifeServerConfig.meleeTokenRate()):0;
         int steps=MeleeGeometry.samples(previous,frame),limit=(int)module.value("meleeHitLimit");
+        boolean disableShield = module.value(ModuleFields.MELEE_DISABLE_SHIELD) == 1;
+        double knockback = module.value("knockback");
+        boolean suppressVanillaKnockback = knockback == 0 && module.value(ModuleFields.MELEE_VANILLA_KNOCKBACK) == 0;
         double sag=MeleeGeometry.arcRadius(previous,frame)*(1-Math.cos(MeleeGeometry.angular(previous,frame)/2));
         var candidates=new AABB(previous.center(),frame.center()).inflate(frame.half().length()+sag+1);
+        boolean evaluated = cost == 0;
         state.hits.entrySet().removeIf(e->e.getValue()<=now);
         for(var victim:ModuleTargets.damageQuery(world,heart.creatureId(),candidates,this::target)){
             UUID id=victim.getUUID();
@@ -153,29 +204,38 @@ public final class ModuleCombat {
             for(int i=0;i<=steps;i++){
                 var sample=MeleeGeometry.sample(previous,frame,i/(double)steps);
                 if(!ContactBox.intersects(sample.center(),frame.half(),sample.rotation(),victim.getBoundingBox()))continue;
-                var source=new dev.sablelife.attack.BodyMeleeSource(world,previous.position().lerp(frame.position(),i/(double)steps),heart.creatureName());
+                var source = new BodyMeleeSource(world, previous.position().lerp(frame.position(), i / (double) steps),
+                        heart.creatureName(), disableShield, suppressVanillaKnockback);
                 if(!heart.spendAttackTokens(cost))break;
+                evaluated = true;
+                float before = outcome == null ? 0 : victim.getHealth();
                 boolean hit=false;
                 try{
                     hit=ModuleDamage.hurt(victim,source,(float)module.value("damage"),heart,module);
+                    if (source.tryDisableBlockedShield()) {
+                        var sound = module.soundTimeline(ModuleFields.MELEE_SHIELD_BREAK_SOUND);
+                        ModuleAudio.playExcept(world, module.audioId(), sound, SableBodyProbe.toWorld(world, victim.position()), id);
+                    }
                 }finally{
                     if(!hit)heart.refundAttackTokens(cost);
                 }
                 if(hit||source.wasBlocked())state.hits.put(id,now+Math.max(1,(int)module.value("interval")));
                 if(hit){
+                    if (outcome != null && before > victim.getHealth()) outcome.recordHit();
                     if(limit>0)state.meleeHitCounts.merge(id,1,Integer::sum);
-                    push(victim,sample.center(),module.value("knockback"));effect(victim,module,heart);
+                    push(victim,sample.center(),knockback);effect(victim,module,heart);
                     if (module.value("burn") > 0) victim.igniteForSeconds((int) module.value("burn"));
                     ModuleParticles.send(world,ParticleTypes.CRIT,victim.getX(),victim.getY()+victim.getBbHeight()/2,victim.getZ(),5,.15,.15,.15,.1);
                 }
                 break;
             }
         }
-        if(module.value("meleeBreakBlocks")==1){
+        if (module.value("meleeBreakBlocks") == 1 && SurvivalLifeCorePolicy.allowsTerrainBreaking(heart)) {
             boolean starting=state.terrainCursor==null;
             if(starting)state.terrainCursor=new MeleeBlockBreaker.Cursor();
             terrain.sweep(world,heart,module,starting?frame:previous,frame,state.terrainCursor,cost);
         }else state.terrainCursor=null;
+        if (outcome != null && evaluated && loaded(world, candidates)) outcome.evaluated();
         state.meleeFrame=frame;state.tick=now;
     }
     private void push(LivingEntity victim, Vec3 origin, double strength) {
@@ -220,56 +280,90 @@ public final class ModuleCombat {
         Vec3 point;
         final Vec3 direction;
         final FlameFanGeometry fan;
-        boolean terrainImpact;
+        final MoveOutcome.Attempt outcome;
+        boolean terrainImpact, evaluated;
         double distance;
-        FlameFront(Vec3 point, Vec3 direction, FlameFanGeometry fan) {
+        FlameFront(Vec3 point, Vec3 direction, FlameFanGeometry fan, MoveOutcome.Run outcome) {
             this.point = point;
             this.direction = direction;
             this.fan = fan;
+            this.outcome = outcome == null ? null : outcome.attempt();
+            if (this.outcome != null) this.outcome.start();
         }
+        void evaluated(ServerLevel world, AABB bounds) {
+            if (outcome != null && !evaluated) evaluated = loaded(world, bounds);
+        }
+        void finish(boolean normalEnd) {
+            if (outcome == null) return;
+            if (normalEnd && evaluated) outcome.resolve();
+            else outcome.abandon();
+        }
+    }
+    private static boolean loaded(ServerLevel world, AABB bounds) {
+        return world.hasChunksAt(BlockPos.containing(bounds.minX, bounds.minY, bounds.minZ),
+                BlockPos.containing(bounds.maxX, bounds.maxY, bounds.maxZ));
+    }
+    private static MoveOutcome.Run moveOutcome(HeartBlockEntity heart, VirtualModule module) {
+        return module.emitter() == null && module.value("trigger") == 4 ? heart.modules().moveOutcome(module.id()) : null;
     }
     private void flame(ServerLevel world, HeartBlockEntity heart, VirtualModule module, State state) {
         var start = nozzle(heart, module); var direction = direction(heart, module);
         double range = module.value("range"), width = module.value("width"), speed = module.value("flameSpeed");
+        boolean extended = range > 32;
         int emissionPeriod = Math.max(2, (int) Math.ceil(.4 / speed));
         boolean emitted=(ModuleHurt.once(module) || world.getGameTime() % emissionPeriod == 0) && (module.emitter()!=null||heart.modules().hurtTriggers.start(module));
         double fanAngle = FlameFanGeometry.angle(module);
         boolean funded=emitted&&dev.sablelife.heart.SurvivalTokens.chargeCast(heart,module,1);
         if (funded) state.flames.add(new FlameFront(start, direction,
-                fanAngle > 0 ? FlameFanGeometry.create(start, direction, range, width, fanAngle) : null));
+                fanAngle > 0 ? FlameFanGeometry.create(start, direction, range, width, fanAngle) : null,
+                moveOutcome(heart, module)));
         if ((!heart.isSurvivalCore()||funded)&&ready(world, heart, module, state)) fireSound(world, module, start);
         state.hits.entrySet().removeIf(e -> e.getValue() <= world.getGameTime());
         var iterator = state.flames.iterator();
         while (iterator.hasNext()) {
             var flame = iterator.next();
             if (flame.fan != null) {
-                if (fanStep(world, heart, module, state, flame, speed)) iterator.remove();
+                if (fanStep(world, heart, module, state, flame, speed)) {
+                    flame.finish(true);
+                    iterator.remove();
+                }
                 continue;
             }
             var previous = flame.point;
             var intended = previous.add(flame.direction.scale(Math.min(speed, range - flame.distance)));
+            if (extended && !ModuleShot.loadedProjectilePath(world, previous, intended, 0)) {
+                flame.finish(false);
+                iterator.remove();
+                continue;
+            }
             var terrainHit=world.clip(new ClipContext(previous,intended,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
             var end=terrainHit.getType()==HitResult.Type.MISS?intended:SableBodyProbe.toWorld(world,terrainHit.getLocation());
             if(terrainHit.getType()==HitResult.Type.BLOCK)heart.modules().surfaceFields.impact(heart,module,end,Vec3.atLowerCornerOf(terrainHit.getDirection().getNormal()),flame.direction);
             double radius = .25 + (width - .25) * Math.min(1, (flame.distance + speed) / range);
-            for (var victim : ModuleTargets.damageQuery(world, heart.creatureId(), new AABB(previous, end).inflate(radius + 1), this::target)) {
+            var bounds = new AABB(previous, end).inflate(radius + 1);
+            for (var victim : ModuleTargets.damageQuery(world, heart.creatureId(), bounds, this::target)) {
                 if (victim instanceof ModuleTargets.LifeTarget || victim.fireImmune() || state.hits.containsKey(victim.getUUID())) continue;
                 var point = SableBodyProbe.toWorld(world, victim.getBoundingBox().getCenter());
                 var delta = point.subtract(previous); double along = delta.dot(flame.direction);
                 double half = victim.getBbWidth() / 2;
                 if (along < -half || along > previous.distanceTo(end) + half
                         || delta.subtract(flame.direction.scale(Math.clamp(along, 0, previous.distanceTo(end)))).lengthSqr() > Math.pow(radius + half, 2)
+                        || extended && !ModuleShot.loadedProjectilePath(world, previous, point, 0)
                         || clip(world, previous, point).distanceToSqr(point) > .0001) continue;
-                hurtFlameTarget(world, heart, module, state, victim);
+                hurtFlameTarget(world, heart, module, state, victim, flame.outcome);
             }
             for (var hit : dev.sablelife.combat.BodySphereQuery.querySweep(world, heart.creatureId(), previous, end, radius))
-                hurtFlameBody(world, heart, module, state, hit);
+                hurtFlameBody(world, heart, module, state, hit, flame.outcome);
+            flame.evaluated(world, bounds);
             flame.distance += previous.distanceTo(end); flame.point = end;
-            if (end.distanceToSqr(intended) > .0001 || flame.distance >= range - .001) iterator.remove();
+            if (end.distanceToSqr(intended) > .0001 || flame.distance >= range - .001) {
+                flame.finish(true);
+                iterator.remove();
+            }
         }
         if(!ModuleHurt.once(module)||emitted){
             var packet=new ModuleNetworking.FlameJet(start,direction,speed,range,width,0,1F,module.id().getLeastSignificantBits()^world.getGameTime()*0x9E3779B97F4A7C15L,module.particleEntries(),fanAngle);
-            for(var player:world.players())if(player.position().distanceToSqr(start)<=128*128&&VisualBudget.allow(player,1))
+            for(var player:world.players())if(FlameJetGeometry.inVisualRange(packet,SableBodyProbe.toWorld(world,player.position()))&&VisualBudget.allow(player,1))
                 net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,packet);
         }
         if(state.flames.isEmpty()&&module.emitter()==null) heart.modules().hurtTriggers.completed(module);
@@ -277,23 +371,30 @@ public final class ModuleCombat {
     private boolean fanStep(ServerLevel world, HeartBlockEntity heart, VirtualModule module, State state,
                             FlameFront front, double speed) {
         var fan = front.fan;
+        boolean extended = fan.range() > 32;
         double end = Math.min(fan.range(), front.distance + speed);
         var volumes = fan.sweep(front.distance, end);
         AABB bounds = volumes.getFirst().bounds();
         for (var volume : volumes) bounds = bounds.minmax(volume.bounds());
-        for (var victim : ModuleTargets.damageQuery(world, heart.creatureId(), bounds.inflate(1), this::target)) {
+        bounds = bounds.inflate(1);
+        for (var victim : ModuleTargets.damageQuery(world, heart.creatureId(), bounds, this::target)) {
             if (victim instanceof ModuleTargets.LifeTarget || victim.fireImmune() || state.hits.containsKey(victim.getUUID())) continue;
             var box = victim.getBoundingBox();
             var point = SableBodyProbe.toWorld(world, box.getCenter());
             var hitbox = new AttackVolume(point, new Vec3(box.getXsize() / 2, 0, 0),
                     new Vec3(0, box.getYsize() / 2, 0), new Vec3(0, 0, box.getZsize() / 2));
-            if (volumes.stream().noneMatch(volume -> volume.intersects(hitbox)) || clip(world, fan.origin(), point).distanceToSqr(point) > .0001) continue;
-            hurtFlameTarget(world, heart, module, state, victim);
+            if (volumes.stream().noneMatch(volume -> volume.intersects(hitbox))
+                    || extended && !SensorGeometry.loadedRay(world, fan.origin(), point)
+                    || clip(world, fan.origin(), point).distanceToSqr(point) > .0001) continue;
+            hurtFlameTarget(world, heart, module, state, victim, front.outcome);
         }
         for (var hit : dev.sablelife.combat.BodySphereQuery.queryVolumes(world, heart.creatureId(), fan.origin(), volumes))
-            hurtFlameBody(world, heart, module, state, hit);
-        if (!front.terrainImpact) {
-            var terrain = world.clip(new ClipContext(fan.point(front.distance, 0, 0), fan.point(end, 0, 0),
+            hurtFlameBody(world, heart, module, state, hit, front.outcome);
+        front.evaluated(world, bounds);
+        var from = fan.point(front.distance, 0, 0);
+        var to = fan.point(end, 0, 0);
+        if (!front.terrainImpact && (!extended || ModuleShot.loadedProjectilePath(world, from, to, 0))) {
+            var terrain = world.clip(new ClipContext(from, to,
                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
             if (terrain.getType() == HitResult.Type.BLOCK) {
                 front.terrainImpact = true;
@@ -305,9 +406,12 @@ public final class ModuleCombat {
         return end >= fan.range() - .001;
     }
 
-    private void hurtFlameTarget(ServerLevel world, HeartBlockEntity heart, VirtualModule module, State state, LivingEntity victim) {
+    private void hurtFlameTarget(ServerLevel world, HeartBlockEntity heart, VirtualModule module, State state,
+                                LivingEntity victim, MoveOutcome.Attempt outcome) {
         var damage = module.value("flameDirectHit") == 1 ? ModuleDamage.physical(world) : world.damageSources().inFire();
+        float before = outcome == null ? 0 : victim.getHealth();
         if (ModuleDamage.hurt(victim, ModuleDamage.named(damage, heart), (float) module.value("damage"), heart, module)) {
+            if (outcome != null && before > victim.getHealth()) outcome.recordHit();
             state.hits.put(victim.getUUID(), world.getGameTime() + Math.max(1, (int) module.value("interval")));
             if (module.value("burn") > 0) victim.igniteForSeconds((int) module.value("burn"));
             effect(victim,module,heart);
@@ -315,13 +419,15 @@ public final class ModuleCombat {
     }
 
     private void hurtFlameBody(ServerLevel world, HeartBlockEntity heart, VirtualModule module, State state,
-                               dev.sablelife.combat.BodySphereQuery.Hit hit) {
+                               dev.sablelife.combat.BodySphereQuery.Hit hit, MoveOutcome.Attempt outcome) {
         var id = hit.core().creatureId();
         if (state.hits.containsKey(id)) return;
         float before = hit.core().health().current();
-        if (hit.core().damageAt(hit.block(), (float) module.value("damage"))) {
+        if (hit.core().damageAtFromCreature(hit.block(), (float) module.value("damage"), heart.creatureId(), ArmorRules.HitType.OTHER)) {
             CombatEventHooks.killed(heart, module.id(), hit.core());
-            heart.modules().hitCounter.record(heart, module.id(), Math.max(0, before - hit.core().health().current()));
+            float loss = Math.max(0, before - hit.core().health().current());
+            heart.modules().hitCounter.record(heart, module.id(), loss);
+            if (outcome != null && loss > 0) outcome.recordHit();
             state.hits.put(id, world.getGameTime() + Math.max(1, (int) module.value("interval")));
         }
     }
@@ -364,29 +470,72 @@ public final class ModuleCombat {
     private void fireSound(ServerLevel world, VirtualModule module, Vec3 origin) {
         ModuleAudio.play(world,module,"fireSound",origin);
     }
-    private void shots(ServerLevel world, HeartBlockEntity heart, VirtualModule module, List<Vec3> directions) {
+
+    private void mortars(ServerLevel world, HeartBlockEntity heart, VirtualModule module, List<Vec3> velocities) {
+        if (velocities.isEmpty()) return;
         var origin = nozzle(heart, module);
-        if (module.type().equals("mortar")) {
-            var velocities = ShotTrajectory.firingVelocities(world, heart, module);
-            if (velocities.isEmpty()||!dev.sablelife.heart.SurvivalTokens.chargeCast(heart,module,velocities.size())) return;
-            fireSound(world, module, origin);
+        int rate = heart.isSurvivalCore() ? SableLifeServerConfig.castTokenRate(module.type()) : 0;
+        long cost = SurvivalTokens.mortarCost(module, velocities.size(), rate);
+        if (!heart.spendAttackTokens(cost)) return;
+        int spawned = 0;
+        try {
             for (var velocity : velocities) {
-                world.addFreshEntity(new ModuleShot(world, origin, velocity, module, heart));
-                ShotTrajectory.ring(world, null, ShotTrajectory.trace(world, origin, velocity).landing(), module.value("blastRadius"), dev.sablelife.module.ModuleColors.packed(module,"mortarWarningColor"));
+                if (!world.addFreshEntity(new ModuleShot(world, origin, velocity, module, heart))) continue;
+                if (++spawned == 1) fireSound(world, module, origin);
+                mortarWarning(world, module, origin, velocity);
             }
-            return;
+        } finally {
+            if (rate != 0 && spawned != velocities.size())
+                heart.refundAttackTokens(cost - SurvivalTokens.mortarCost(module, spawned, rate));
         }
-        if(directions.isEmpty()||!dev.sablelife.heart.SurvivalTokens.chargeCast(heart,module,directions.size()))return;
-        fireSound(world, module, origin);
-        for(var direction:directions) {
-        var side = direction.cross(Math.abs(direction.y) > .9 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0)).normalize();
-        var up = side.cross(direction).normalize(); int count = (int) module.value("arrows");
-        double phase = world.random.nextDouble() * Math.PI * 2;
-        for (int i = 0; i < count; i++) {
-            double radius = i == 0 ? 0 : Math.sqrt((double) i / (count - 1)) * module.value("endRadius"), angle = phase + Math.PI * 2 * i / Math.max(1, count - 1);
-            var velocity = direction.scale(8).add(side.scale(radius * Math.cos(angle))).add(up.scale(radius * Math.sin(angle))).normalize().scale(module.value("speed"));
-            world.addFreshEntity(new ModuleShot(world, origin, velocity, module, heart));
-        }
+    }
+
+    private static void mortarWarning(ServerLevel world, VirtualModule module, Vec3 origin, Vec3 velocity) {
+        if (module.emitter() != null && world.players().isEmpty()) return;
+        ShotTrajectory.ring(world, null, ShotTrajectory.trace(world, origin, velocity).landing(),
+                module.value("blastRadius"), ModuleColors.packed(module, "mortarWarningColor"));
+    }
+
+    private void shots(ServerLevel world, HeartBlockEntity heart, VirtualModule module, List<Vec3> directions) {
+        if (directions.isEmpty()) return;
+        var origin = nozzle(heart, module);
+        int count = (int) module.value("arrows");
+        int rate = heart.isSurvivalCore() ? SableLifeServerConfig.castTokenRate(module.type()) : 0;
+        double volleyCost = rate == 0 ? 0 : SurvivalTokens.gunVolleyCost(module, count);
+        long cost = (long) Math.ceil(volleyCost * directions.size() * rate);
+        if (!heart.spendAttackTokens(cost)) return;
+        int fullVolleys = 0;
+        double partialCost = 0;
+        boolean sounded = false;
+        try {
+            for (var direction : directions) {
+                var side = direction.cross(Math.abs(direction.y) > .9 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0)).normalize();
+                var up = side.cross(direction).normalize();
+                double phase = world.random.nextDouble() * Math.PI * 2;
+                int spawned = 0;
+                try {
+                    for (int i = 0; i < count; i++) {
+                        double radius = i == 0 ? 0 : Math.sqrt((double) i / (count - 1)) * module.value("endRadius");
+                        double angle = phase + Math.PI * 2 * i / Math.max(1, count - 1);
+                        var velocity = direction.scale(8).add(side.scale(radius * Math.cos(angle)))
+                                .add(up.scale(radius * Math.sin(angle))).normalize().scale(module.value("speed"));
+                        if (!world.addFreshEntity(new ModuleShot(world, origin, velocity, module, heart))) continue;
+                        spawned++;
+                        if (!sounded) {
+                            sounded = true;
+                            fireSound(world, module, origin);
+                        }
+                    }
+                } finally {
+                    if (spawned == count) fullVolleys++;
+                    else if (rate != 0) partialCost += SurvivalTokens.gunVolleyCost(module, spawned);
+                }
+            }
+        } finally {
+            if (rate != 0 && fullVolleys != directions.size()) {
+                long actualCost = (long) Math.ceil((fullVolleys * volleyCost + partialCost) * rate);
+                heart.refundAttackTokens(cost - actualCost);
+            }
         }
     }
     private List<LivingEntity> pulseTargets(ServerLevel world, HeartBlockEntity heart, VirtualModule module,Vec3 center) {
@@ -401,10 +550,16 @@ public final class ModuleCombat {
     }
     private void pulse(ServerLevel world, HeartBlockEntity heart, VirtualModule module, Vec3 center,List<LivingEntity> targets) {
         double radius = module.value("radius");
+        var outcome = moveOutcome(heart, module);
         ModuleAudio.play(world,module,"sound",center);
         PulseVisual.send(world,module,center);
         for (var victim : targets) {
-            if (ModuleDamage.hurt(victim, ModuleDamage.named(ModuleDamage.physical(world),heart), (float) module.value("damage"),heart,module)) { push(victim, center, module.value("knockback")); effect(victim,module,heart); }
+            float before = outcome == null ? 0 : victim.getHealth();
+            if (ModuleDamage.hurt(victim, ModuleDamage.named(ModuleDamage.physical(world),heart), (float) module.value("damage"),heart,module)) {
+                if (outcome != null && before > victim.getHealth()) outcome.recordHit();
+                push(victim, center, module.value("knockback")); effect(victim,module,heart);
+            }
         }
+        if (outcome != null && loaded(world, new AABB(center, center).inflate(radius + 2))) outcome.evaluated();
     }
 }

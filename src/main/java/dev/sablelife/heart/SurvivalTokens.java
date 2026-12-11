@@ -1,6 +1,7 @@
 package dev.sablelife.heart;
 
 import dev.sablelife.SableLifeServerConfig;
+import dev.sablelife.module.VirtualModule;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -8,7 +9,7 @@ import net.minecraft.world.item.Items;
 
 public final class SurvivalTokens {
     public static final java.util.List<String> CAST_TYPES=java.util.List.of("flame","gun","mortar","homing","laser","sphere_blast",
-            "slash","ground_strike","quake","pull","freeze","grab","pulse","surface_field","summoned_weapon");
+            "slash","ground_strike","quake","pull","freeze","grab","pulse","surface_field","summoned_weapon",VirtualModule.SENSOR_MINE);
 
     public static boolean chargeCast(HeartBlockEntity heart,dev.sablelife.module.VirtualModule module,int units){
         return !heart.isSurvivalCore()||heart.spendAttackTokens(castCost(module,units,SableLifeServerConfig.castTokenRate(module.type())));
@@ -31,9 +32,9 @@ public final class SurvivalTokens {
         double damage=m.value("damage");
         double blast=impactBlastCost(m);
         double cost=switch(m.type()){
-            case "gun" -> m.value("arrows")*(m.value("speed")*damage*(m.value("range")/64)+blast);
+            case "gun" -> gunVolleyCost(m, (int) m.value("arrows"));
             case "mortar" -> m.value("speed")*damage+blast;
-            case "homing" -> m.value("homingCount")*((1+m.value("speed"))*damage*(m.value("homingLife")/200)+blast);
+            case "homing" -> m.value("homingCount")*homingShotCost(m,blast);
             case "flame" -> flameArea(m)*seconds(m.value("range")/.8)*(m.value("flameSpeed")/.8)*(damage+m.value("burn"));
             case "laser" -> m.value("beamLength")*m.value("beamWidth")*seconds(m.value("beamHits")*10)*(10/m.value("hitInterval"))*damage;
             case "sphere_blast" -> m.value("blastRadius")*damage*(m.value("sphereChargeSpeed")/2);
@@ -51,6 +52,9 @@ public final class SurvivalTokens {
             case "surface_field" -> fieldCost(m,m.value("fieldDuration"))
                     +(m.value("fieldBlast")==1?fieldReach(m,"fieldRadius")*m.value("blastDamage"):0);
             case "summoned_weapon" -> m.value("summonCount")*seconds(m.value("summonDuration"));
+            // Runtime passes the number of accepted sites. The dashboard estimates one mine.
+            case VirtualModule.SENSOR_MINE -> m.value("blastRadius") * m.value("blastDamage")
+                    + m.value("mineDetectRadius") * seconds(m.value("mineLifetime")) / 10;
             default -> throw new IllegalArgumentException("Missing Token formula for "+m.type());
         };
         return roundedCost(cost,units,rate);
@@ -146,6 +150,29 @@ public final class SurvivalTokens {
 
     public static long arrowCost(dev.sablelife.module.VirtualModule module,int count,int rate){
         return (long)Math.ceil(count*(module.value("speed")*module.value("damage")+impactBlastCost(module))*rate);
+    }
+
+    public static double gunVolleyCost(VirtualModule module, int shots) {
+        if (shots <= 0) return 0;
+        double perShot = module.value("speed") * module.value("damage") * (module.value("range") / 64)
+                + impactBlastCost(module);
+        return Math.max(1, shots * perShot);
+    }
+
+    public static long homingCost(VirtualModule module, int count, int rate) {
+        return count <= 0 ? 0 : roundedCost(count * homingShotCost(module, impactBlastCost(module)), 1, rate);
+    }
+
+    public static long mortarCost(VirtualModule module, int rate) {
+        return mortarCost(module, 1, rate);
+    }
+
+    public static long mortarCost(VirtualModule module, int shells, int rate) {
+        return castCost(module, shells, rate);
+    }
+
+    private static double homingShotCost(VirtualModule module, double blast) {
+        return (1 + module.value("speed")) * module.value("damage") * (module.value("homingLife") / 200) + blast;
     }
 
     private static double impactBlastCost(dev.sablelife.module.VirtualModule module){

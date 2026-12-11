@@ -1,7 +1,10 @@
 package dev.sablelife.testing;
 
 import java.util.*;
+import java.util.function.Consumer;
 import dev.sablelife.SableLife;
+import dev.sablelife.api.BodyCombatApi;
+import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.combat.*;
 import dev.sablelife.heart.*;
 import dev.sablelife.module.*;
@@ -10,12 +13,15 @@ import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.*;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.*;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.gametest.*;
 
 @GameTestHolder("sablelife_hitbox_tests") @PrefixGameTestTemplate(false)
@@ -25,6 +31,36 @@ public final class EntityHitboxGameTests {
     private static VirtualModule module(HeartBlockEntity c){var m=c.modules().add("entity_hitbox");m.edit("hitboxDamageMode",0,"");m.anchors(List.of(ModuleAnchor.create(c,c.getBlockPos().east(),Direction.UP)));return m;}
     private static List<EntityHitbox> boxes(HeartBlockEntity c){c.modules().damageBoxes.tick(c);return c.modules().damageBoxes.entities();}
     private static void hp(GameTestHelper h,HeartBlockEntity c,float expected){h.assertTrue(Math.abs(c.health().current()-expected)<.001,"Expected HP "+expected+", got "+c.health().current());}
+
+    @GameTest(template = "combat", batch = "hitbox_physical_environment", timeoutTicks = 40)
+    public static void IncidentalCollisionDoesNotDamageCoreThroughReceivers(GameTestHelper test) {
+        var level = test.getLevel();
+        var sources = level.damageSources();
+        for (int mode = 0; mode <= 1; mode++) {
+            var heart = core(test, mode * 8);
+            module(heart).edit("hitboxDamageMode", mode, "");
+            var receiver = boxes(heart).getFirst();
+
+            test.assertTrue(!receiver.hurt(sources.flyIntoWall(), 1000),
+                    "Unattributed wall impact should be ignored");
+            test.assertTrue(!receiver.hurt(sources.inWall(), 8),
+                    "Unattributed block suffocation should be ignored");
+            heart.modules().damageBoxes.flush(heart);
+            hp(test, heart, 1000);
+            test.assertTrue(receiver.isAlive() && heart.health().state() == HeartState.ALIVE,
+                    "Physical overlap should leave the receiver and core active");
+
+            receiver.hurt(sources.arrow(arrow(test), null), 13);
+            heart.modules().damageBoxes.flush(heart);
+            hp(test, heart, 987);
+
+            var attributedImpact = new DamageSource(sources.flyIntoWall().typeHolder(), arrow(test));
+            receiver.hurt(attributedImpact, 7);
+            heart.modules().damageBoxes.flush(heart);
+            hp(test, heart, 980);
+        }
+        test.succeed();
+    }
 
     @GameTest(template="combat",batch="hitbox_whitelisted_attacker",timeoutTicks=320)
     public static void WhitelistedReceiverAttackersBecomeEligibleWithoutChangingTargetPriority(GameTestHelper h) {
@@ -255,6 +291,173 @@ public final class EntityHitboxGameTests {
         var other=TestActors.creative(h.getLevel());b.hurt(h.getLevel().damageSources().playerAttack(other),15);c.modules().damageBoxes.flush(c);
         h.assertTrue(!BodyDamageBridge.melee(other,c,block(c).getBlockPos(),block(c).getLocation(),50),"Body melee duplicated settled entity melee");hp(h,c,975);h.succeed();
     }
+    @GameTest(template = "combat", batch = "hitbox_native_melee_scope", timeoutTicks = 30)
+    public static void IndependentNativeMeleeCallbacksPreserveOrdinaryHurtWindow(GameTestHelper test) {
+        var heart = core(test);
+        mixed(heart);
+        module(heart);
+        var receivers = boxes(heart);
+        var receiver = receivers.getFirst();
+        var otherReceiver = receivers.getLast();
+        var attacker = TestActors.creative(test.getLevel());
+        var source = test.getLevel().damageSources().playerAttack(attacker);
+        var otherSource = new DamageSource(source.typeHolder(), attacker);
+        var damage = heart.modules().damageBoxes;
+
+        receiver.hurt(source, 10);
+        try (var strike = NativeMeleeStrike.receiver(receiver, incoming -> incoming == source)) {
+            otherReceiver.hurt(source, 30);
+            receiver.hurt(otherSource, 40);
+            receiver.hurt(source, 7);
+            receiver.hurt(source, 50);
+            test.assertTrue(strike.queued(), "First native melee callback did not queue its hit");
+        }
+        try (var strike = NativeMeleeStrike.receiver(receiver, incoming -> incoming == source)) {
+            receiver.hurt(source, 7);
+            test.assertTrue(strike.queued(), "Second native melee callback did not queue its hit");
+        }
+        damage.flush(heart);
+        hp(test, heart, 976);
+
+        receiver.hurt(source, 80);
+        damage.flush(heart);
+        hp(test, heart, 976);
+        test.runAfterDelay(1, () -> {
+            receiver.hurt(source, 10);
+            damage.flush(heart);
+            hp(test, heart, 976);
+            test.succeed();
+        });
+    }
+
+    @GameTest(template = "combat", batch = "hitbox_api_melee_hybrid", timeoutTicks = 30)
+    public static void PublicMeleePhaseDeduplicatesHybridAndOverlappingReceivers(GameTestHelper test) {
+        var heart = core(test);
+        var attacker = TestActors.creative(test.getLevel());
+        try {
+            mixed(heart);
+            mixed(heart);
+            var receivers = boxes(heart);
+            test.assertTrue(receivers.size() == 2
+                    && receivers.getFirst().getBoundingBox().intersects(receivers.getLast().getBoundingBox()),
+                    "Expected two overlapping Hybrid receivers");
+            var first = receivers.getFirst();
+            var last = receivers.getLast();
+            var hit = block(heart);
+            var center = SableBodyProbe.toWorld(test.getLevel(), hit.getLocation());
+            attacker.setPos(center.add(0, 0, -2));
+            var source = test.getLevel().damageSources().playerAttack(attacker);
+            var bounds = new AABB(center, center).inflate(0.45);
+
+            try (var phase = BodyCombatApi.beginMeleePhase(attacker)) {
+                test.assertTrue(phase.hitBody(source, hit, 12) == 12, "Hybrid body contact did not return its actual damage");
+                test.assertTrue(phase.hitBodies(source, bounds, 30) == 0, "A second body scan charged the same phase");
+                test.assertTrue(!phase.hitEntity(first, source, () -> {
+                    test.fail("Hybrid receiver callback ran after the same phase hit its body");
+                    return first.hurt(source, 40);
+                }, false), "Hybrid receiver did not return the skipped result");
+            }
+            hp(test, heart, 988);
+
+            try (var phase = BodyCombatApi.beginMeleePhase(attacker)) {
+                test.assertTrue(phase.hitEntity(first, source, () -> first.hurt(source, 7), false),
+                        "An independent phase did not run the first receiver callback");
+                test.assertTrue(!phase.hitEntity(last, source, () -> {
+                    test.fail("Overlapping receiver callback ran after the same phase hit another receiver");
+                    return last.hurt(source, 40);
+                }, false), "Duplicate receiver did not return the skipped result");
+                test.assertTrue(phase.hitBody(source, hit, 40) == 0, "Body contact ran after the same phase hit a receiver");
+            }
+            try (var phase = BodyCombatApi.beginMeleePhase(attacker)) {
+                test.assertTrue(phase.hitEntity(last, source, () -> last.hurt(source, 9), false),
+                        "Separate phase was treated as a duplicate native hit");
+            }
+            heart.modules().damageBoxes.flush(heart);
+            hp(test, heart, 972);
+
+            int[] cancellations = {0};
+            Consumer<LivingIncomingDamageEvent> cancel = event -> {
+                if (event.getEntity() == first && event.getSource() == source) {
+                    cancellations[0]++;
+                    event.setCanceled(true);
+                }
+            };
+            NeoForge.EVENT_BUS.addListener(cancel);
+            try (var phase = BodyCombatApi.beginMeleePhase(attacker)) {
+                test.assertTrue(!phase.hitEntity(first, source, () -> first.hurt(source, 25), true)
+                                && cancellations[0] == 1,
+                        "Cancelled receiver did not keep its native result");
+                test.assertTrue(phase.hitBody(source, hit, 40) == 0,
+                        "Hybrid body contact bypassed a cancelled native receiver");
+            } finally {
+                NeoForge.EVENT_BUS.unregister(cancel);
+            }
+            heart.modules().damageBoxes.flush(heart);
+            hp(test, heart, 972);
+        } finally {
+            heart.resetForCreative(attacker);
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = "combat", batch = "hitbox_api_melee_modes", timeoutTicks = 30)
+    public static void PublicMeleePhaseHonorsBodyModesAndLeavesOrdinaryTargetsNative(GameTestHelper test) {
+        var structure = core(test);
+        var entityOnly = core(test, 8);
+        var level = test.getLevel();
+        var body = block(structure);
+        var otherBody = block(entityOnly);
+        var first = SableBodyProbe.toWorld(level, body.getLocation());
+        var second = SableBodyProbe.toWorld(level, otherBody.getLocation());
+        var attacker = TestActors.creative(level);
+        var origin = first.lerp(second, 0.5).add(0, 0, -2);
+        attacker.setPos(origin);
+        var source = level.damageSources().playerAttack(attacker);
+        var otherSource = level.damageSources().playerAttack(TestActors.creative(level));
+        var bounds = new AABB(first, second).inflate(0.45);
+        var cow = target(test, EntityType.COW, origin.add(0, 0, -2));
+        try {
+            module(entityOnly);
+            var receiver = boxes(entityOnly).getFirst();
+            float cowHealth = cow.getHealth();
+            var phase = BodyCombatApi.beginMeleePhase(attacker);
+            try (phase) {
+                var miss = BlockHitResult.miss(body.getLocation(), Direction.UP, body.getBlockPos());
+                test.assertTrue(phase.hitBody(source, miss, 10) == 0 && phase.hitBody(source, body, Float.NaN) == 0,
+                        "An invalid contact did damage");
+                test.assertTrue(phase.hitBody(otherSource, body, 10) == 0, "A different attacker's source damaged the structure");
+                test.assertTrue(phase.hitBody(null, body, 10) == 0 && phase.hitBodies(null, bounds, 10) == 0,
+                        "A missing exact source damaged the structure");
+                test.assertTrue(phase.hitBody(source, otherBody, 10) == 0, "Entity-only mode accepted a direct body hit");
+                test.assertTrue(phase.hitBodies(source, bounds, 11) == 1, "World-space scan did not hit only the structure");
+                test.assertTrue(!phase.hitEntity(receiver, otherSource, () -> {
+                    test.fail("Different attacker's source ran the receiver callback");
+                    return receiver.hurt(otherSource, 30);
+                }, false), "A foreign attack source entered the receiver phase");
+                test.assertTrue(!phase.hitEntity(receiver, null, () -> true, false), "A missing exact source entered the receiver phase");
+                test.assertTrue(phase.hitEntity(receiver, source, () -> receiver.hurt(source, 7), false),
+                        "Rejected contacts consumed the Entity-only receiver's valid strike");
+
+                String nativeResult = phase.hitEntity(cow, otherSource,
+                        () -> cow.hurt(otherSource, 3) ? "native hit" : "native miss", "skipped");
+                test.assertTrue(nativeResult.equals("native hit") && cow.getHealth() == cowHealth - 3,
+                        "Ordinary target lost its native damage or return value");
+                test.assertTrue(phase.hitEntity(cow, source, () -> "native retry", "skipped").equals("native retry"),
+                        "Ordinary target picked up virtual phase deduplication");
+            }
+            test.assertTrue(phase.hitBody(source, body, 10) == 0 && phase.hitBodies(source, bounds, 10) == 0,
+                    "Closed phase still accepted body contacts");
+            entityOnly.modules().damageBoxes.flush(entityOnly);
+            hp(test, structure, 989);
+            hp(test, entityOnly, 993);
+        } finally {
+            cow.discard();
+            entityOnly.resetForCreative(attacker);
+            structure.resetForCreative(attacker);
+        }
+        test.succeed();
+    }
+
     @GameTest(template="combat",batch="hybrid_continuous",timeoutTicks=30)
     public static void ContinuousBodyApiKeepsActualDamageAndItsOwnCadence(GameTestHelper h){
         var c=core(h);mixed(c);var b=boxes(c).getFirst();var source=EntityType.AREA_EFFECT_CLOUD.create(h.getLevel());var ds=new net.minecraft.world.damagesource.DamageSource(h.getLevel().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.DAMAGE_TYPE).getOrThrow(net.minecraft.world.damagesource.DamageTypes.MAGIC),source);

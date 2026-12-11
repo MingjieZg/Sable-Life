@@ -16,6 +16,7 @@ import java.util.*;
 public final class ManualScreen extends Screen {
     private record Bar(String module, double start, double duration) {}
     private record Chapter(String id, String title, String module, Map<String,List<String>> sections, List<Bar> timeline, Map<String,String> figures) {}
+    private static final List<String> CATEGORIES = List.of("all", "guides", "signal", "weapon", "function");
     private static final List<String> TABS = List.of("usage", "example", "troubleshooting");
     private final Screen parent;
     private final String initial;
@@ -33,6 +34,7 @@ public final class ManualScreen extends Screen {
     private String category = "all", query = "";
     private EditBox search;
     private int x, y, panelWidth, panelHeight, sidebar, bodyX, bodyY, bodyWidth, bodyHeight, listSlots;
+    private int headerTitleWidth;
     private boolean loaded;
     private ManualTextStyle textStyle;
 
@@ -82,6 +84,13 @@ public final class ManualScreen extends Screen {
     private net.minecraft.client.gui.components.Button button(Component label,int bx,int by,int w,Runnable action) {
         return addRenderableWidget(LifeUiStyle.button(label,bx,by,w,18,action));
     }
+    private net.minecraft.client.gui.components.Button categoryColumnButton(Component label, String column, int top, Runnable action) {
+        int index = CATEGORIES.indexOf(column);
+        int start = bodyWidth * index / CATEGORIES.size();
+        int end = bodyWidth * (index + 1) / CATEGORIES.size();
+        int gap = index + 1 < CATEGORIES.size() ? 3 : 0;
+        return button(label, bodyX + start, top, end - start - gap, action);
+    }
     private List<Chapter> matches() {
         String needle=query.strip().toLowerCase(Locale.ROOT);
         return chapters.stream().filter(c->category.equals("all") || category.equals("guides") && c.module.isEmpty() || !c.module.isEmpty() && ModuleCategory.of(c.module).key.equals(category))
@@ -94,14 +103,19 @@ public final class ManualScreen extends Screen {
         panelWidth=Math.min(620,width-12);panelHeight=Math.min(370,height-12);x=(width-panelWidth)/2;y=(height-panelHeight)/2;
         sidebar=Math.min(165,Math.max(92,panelWidth/3));bodyX=x+sidebar+12;bodyY=y+88;bodyWidth=panelWidth-sidebar-20;bodyHeight=panelHeight-111;
         listRowHeight=Math.max(14,Math.round(21*textScale()));listSlots=Math.max(1,(panelHeight-87)/listRowHeight);listPage=Math.clamp(listPage,0,Math.max(0,(matches().size()-1)/listSlots));
-        button(Component.translatable("language_picker.sablelife.button"),x+panelWidth-253,y+8,70,()->minecraft.setScreen(new LanguagePickerScreen(this))).setTooltip(Tooltip.create(Component.translatable("language_picker.sablelife.help")));
-        var density=button(tr("density",Component.translatable("dashboard.sablelife.density_"+LifeUiStyle.density())),x+panelWidth-178,y+8,107,()->changeDensity(1));LifeUiStyle.reverse(density,()->changeDensity(-1));density.setTooltip(Tooltip.create(Component.translatable("dashboard.sablelife.density_help")));
-        button(tr("back"),x+panelWidth-66,y+8,58,this::onClose);
+        var language = categoryColumnButton(Component.translatable("language_picker.sablelife.button"),
+                "signal", y + 8, () -> minecraft.setScreen(new LanguagePickerScreen(this)));
+        language.setTooltip(Tooltip.create(Component.translatable("language_picker.sablelife.help")));
+        headerTitleWidth = language.getX() - x - 14;
+        var density = categoryColumnButton(tr("density", Component.translatable("dashboard.sablelife.density_"+LifeUiStyle.density())),
+                "weapon", y + 8, () -> changeDensity(1));
+        LifeUiStyle.reverse(density, () -> changeDensity(-1));
+        density.setTooltip(Tooltip.create(Component.translatable("dashboard.sablelife.density_help")));
+        categoryColumnButton(tr("back"), "function", y + 8, this::onClose);
         search=addRenderableWidget(new EditBox(font,x+8,y+34,sidebar-8,18,tr("search")));search.setMaxLength(80);search.setHint(tr("search"));search.setValue(query);
         search.setResponder(value->{query=value;listPage=0;refreshList();});
-        String[] categories={"all","guides","signal","weapon","function"};
-        for(int i=0;i<categories.length;i++) {
-            String key=categories[i];int start=bodyWidth*i/categories.length,end=bodyWidth*(i+1)/categories.length;var b=addRenderableWidget(LifeUiStyle.button(tr(key),bodyX+start,y+34,end-start-(i+1<categories.length?3:0),18,()->{category=key;listPage=0;rebuildWidgets();}));
+        for (String key : CATEGORIES) {
+            var b = categoryColumnButton(tr(key), key, y + 34, () -> {category=key;listPage=0;rebuildWidgets();});
             if(List.of("weapon","function","signal").contains(key))LifeUiStyle.bookmark(b,ModuleCategory.valueOf(key.toUpperCase(Locale.ROOT)).color);
             b.setTooltip(Tooltip.create(tr(key)));b.active=!category.equals(key);
         }
@@ -172,7 +186,7 @@ public final class ManualScreen extends Screen {
     @Override public void renderBackground(GuiGraphics g,int mx,int my,float partial) {
         // Screen.render calls this before widgets; blur only the scene behind the panel.
         super.renderBackground(g,mx,my,partial);g.fill(x-2,y-2,x+panelWidth+2,y+panelHeight+2,0xFF9B614E);g.fill(x,y,x+panelWidth,y+panelHeight,0xFF242632);
-        drawText(g,font.plainSubstrByWidth(title.getString(),(int)((panelWidth-269)/textScale())),x+8,y+12,0xFFFFFF);
+        drawText(g,font.plainSubstrByWidth(title.getString(),(int)(headerTitleWidth/textScale())),x+8,y+12,0xFFFFFF);
         if(selected!=null){var name=font.plainSubstrByWidth(localized(selected.title).getString(),bodyWidth);drawText(g,Component.literal(name).withStyle(style->style.withColor(0xFFFFFF).withBold(true)),bodyX,y+79,0xFFFFFF);}
         var lines=lines();int pitch=pitch();boolean timeline=TABS.get(tab).equals("example")&&selected!=null&&!selected.timeline.isEmpty();int chartHeight=timeline?selected.timeline.size()*26+30:0;
         contentHeight=lines.size()*pitch+chartHeight;scroll=Math.clamp(scroll,0,Math.max(0,contentHeight-bodyHeight));

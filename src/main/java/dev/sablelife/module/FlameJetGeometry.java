@@ -7,6 +7,23 @@ import java.util.List;
 /** Births occupy the nozzle plane; velocity, rather than spawned positions, forms the cone. */
 public final class FlameJetGeometry {
     public record Birth(Vec3 origin, Vec3 velocity, double phase) {}
+    public static boolean inVisualRange(ModuleNetworking.FlameJet jet, Vec3 viewer) {
+        var offset = viewer.subtract(jet.origin());
+        double distanceSquared = offset.lengthSqr();
+        if (distanceSquared <= 128 * 128) return true;
+        double farthest = jet.range() + 64;
+        if (jet.range() <= 128 || distanceSquared > farthest * farthest) return false;
+
+        var ray = jet.direction();
+        if (jet.fanAngle() > 0) {
+            var fan = FlameFanGeometry.create(jet.origin(), ray, jet.range(), jet.width(), jet.fanAngle());
+            double angle = Math.atan2(offset.dot(fan.side()), offset.dot(fan.forward()));
+            ray = fan.ray(Math.clamp(angle, -fan.halfAngle(), fan.halfAngle()));
+        }
+        double along = Math.clamp(offset.dot(ray), 0, jet.range());
+        return offset.distanceToSqr(ray.scale(along)) <= 64 * 64;
+    }
+
     public static List<Birth> births(ModuleNetworking.FlameJet jet) {
         if (jet.fanAngle() > 0) return fanBirths(jet);
         var forward=jet.direction().normalize();

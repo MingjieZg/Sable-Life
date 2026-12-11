@@ -100,6 +100,8 @@ public final class SableLife {
             MENUS.register("module_effects", () -> new MenuType<>(dev.sablelife.module.EffectSelectionMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     public static final DeferredHolder<MenuType<?>, MenuType<dev.sablelife.module.ProjectileItemMenu>> PROJECTILE_MENU =
             MENUS.register("projectile_item", () -> new MenuType<>(dev.sablelife.module.ProjectileItemMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
+    public static final DeferredHolder<MenuType<?>, MenuType<dev.sablelife.module.BlockInteractionItemMenu>> BLOCK_INTERACTION_ITEM_MENU =
+            MENUS.register("block_interaction_item", () -> new MenuType<>(dev.sablelife.module.BlockInteractionItemMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     public static final DeferredHolder<MenuType<?>, MenuType<dev.sablelife.module.ModuleFrequencyMenu>> MODULE_FREQUENCY_MENU =
             MENUS.register("module_frequency", () -> new MenuType<>(dev.sablelife.module.ModuleFrequencyMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
     public static final DeferredHolder<MenuType<?>, MenuType<dev.sablelife.module.SignalRuleMenu>> SIGNAL_RULE_MENU =
@@ -137,6 +139,8 @@ public final class SableLife {
             () -> new dev.sablelife.item.CoreRemoteItem(new Item.Properties().stacksTo(1)));
     public static final DeferredItem<dev.sablelife.item.CommandWandItem> COMMAND_WAND = ITEMS.register("command_wand",
             () -> new dev.sablelife.item.CommandWandItem(new Item.Properties().stacksTo(1)));
+    public static final DeferredItem<dev.sablelife.item.OverrideToolItem> OVERRIDE_TOOL = ITEMS.register("override_tool",
+            () -> new dev.sablelife.item.OverrideToolItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
     public static final DeferredItem<dev.sablelife.item.InspectionSpyglass> INSPECTION_TOOL = ITEMS.register("inspection_tool",
             () -> new dev.sablelife.item.InspectionSpyglass(new Item.Properties().stacksTo(1)));
     public static final DeferredBlock<dev.sablelife.heart.RedstoneCoreBlock> REDSTONE_CORE=BLOCKS.register("redstone_core",()->new dev.sablelife.heart.RedstoneCoreBlock(BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_PURPLE).strength(4,6).sound(SoundType.METAL)));
@@ -158,6 +162,7 @@ public final class SableLife {
                         output.accept(DATA_COPIER.get());
                         output.accept(CORE_REMOTE.get());
                         output.accept(COMMAND_WAND.get().getDefaultInstance());
+                        output.accept(OVERRIDE_TOOL.get());
                         output.accept(INSPECTION_TOOL.get());
                         output.accept(WILD_ENCOUNTER_TOOL.get());
                     }).build());
@@ -201,10 +206,13 @@ public final class SableLife {
         NeoForge.EVENT_BUS.addListener(dev.sablelife.heart.DeathSignals::tick);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.module.ModuleMessageDisplay::tickDeathPlaybacks);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.module.ModuleMessageDisplay::stopped);
+        NeoForge.EVENT_BUS.addListener(dev.sablelife.module.ModuleItemDisplay::flush);
+        NeoForge.EVENT_BUS.addListener(dev.sablelife.module.ModuleItemDisplay::stopped);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.combat.EntityHitboxes::endTick);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.ownership.BlueprintSpawns::tick);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.ownership.CommandBlueprintSpawns::tick);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.ownership.WildEncounters::tick);
+        NeoForge.EVENT_BUS.addListener(dev.sablelife.ownership.BlueprintCleanup::tick);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.ownership.ArenaRespawns::beforeTick);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.ownership.ArenaRespawns::tick);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.ownership.ArenaRespawns::commands);
@@ -226,6 +234,7 @@ public final class SableLife {
         NeoForge.EVENT_BUS.addListener(dev.sablelife.attack.ModuleBlast::stopped);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST,dev.sablelife.attack.ProjectileBudget::joined);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.attack.ProjectileBudget::left);
+        NeoForge.EVENT_BUS.addListener(dev.sablelife.attack.ProjectileBudget::finishTracking);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.attack.ProjectileBudget::stopped);
     }
 }

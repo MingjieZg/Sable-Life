@@ -4,13 +4,21 @@ import dev.rew1nd.sableschematicapi.api.blueprint.*;
 import dev.sablelife.SableLife;
 import dev.sablelife.heart.HeartBlock;
 import dev.sablelife.heart.HeartBlockEntity;
+import dev.sablelife.heart.ManualFootProtection;
+import dev.sablelife.module.ArmorWeakPoint;
+import dev.sablelife.module.HeartModules;
 import dev.sablelife.module.ModuleAnchor;
+import dev.sablelife.module.VirtualModule;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
+import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 /** Plot offsets alone are not portable: serialize blueprint-local references instead. */
 public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
@@ -20,7 +28,10 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
     public static void register() {
         SableBlueprintEventRegistry.register(new SableBlueprintEvent(){
             @Override public net.minecraft.resources.ResourceLocation id(){return net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("sablelife","respawn_placement");}
-            @Override public void onPlaceBeforeBlocks(BlueprintPlaceSession session,CompoundTag data){PhotomancyRespawnBridge.observePlacement(session);}
+            @Override public void onPlaceBeforeBlocks(BlueprintPlaceSession session, CompoundTag data) {
+                BlueprintFactionPlacement.observe(session.level(), session);
+                PhotomancyRespawnBridge.observePlacement(session);
+            }
         });
         SableBlueprintMapperRegistry.register(SableLife.HEART_ENTITY.get(), new HeartBlueprintMapper());
         com.mojang.logging.LogUtils.getLogger().info("Registered Sable Life Heart blueprint mapper for Photomancy");
@@ -30,6 +41,7 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
         if (defaultTag == null || !(context.blockEntity() instanceof HeartBlockEntity heart)) return defaultTag;
         var tag = defaultTag.copy();
         resetRuntime(tag);
+        BlueprintFactionTags.export(context, heart, tag);
         var references = dev.sablelife.ownership.BlueprintSpawns.references(heart);
         if (!references.isEmpty()) tag.put(dev.sablelife.ownership.BlueprintSpawns.SAVED_REFERENCES,references);
         var parts = dev.ryanhcode.sable.api.SubLevelHelper.getConnectedChain(context.subLevel()).stream()
@@ -39,15 +51,8 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
         tag.putIntArray(CONNECTED_PARTS, parts);
         for (var entry : tag.getCompound("VirtualModules").getList("Modules", 10)) {
             var module = (CompoundTag) entry;
-            for (String key : java.util.List.of("Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "WatchedPart")) {
-                if (!module.contains(key)) continue;
-                var marks = new ListTag();
-                for (var mark : module.getList(key, 10)) {
-                    var saved = saveMark(context, heart, (CompoundTag)mark);
-                    if (saved != null) marks.add(saved);
-                }
-                module.put(key, marks);
-            }
+            mapMarks(module, mark -> saveMark(context, heart, mark));
+            mapMoveMarks(module, mark -> saveMark(context, heart, mark, true));
             if (module.contains("ImportSource")) {
                 var saved = saveMark(context, heart, module.getCompound("ImportSource"));
                 module.remove("ImportSource");
@@ -66,7 +71,26 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
             module.remove("ArenaCenter");
         }
         mapWirelessFaces(tag, mark -> saveMark(context, heart, mark));
+        mapFootAreas(tag, mark -> saveMark(context, heart, mark, true));
         return tag;
+    }
+
+    private static void mapFootAreas(CompoundTag tag, UnaryOperator<CompoundTag> mapper) {
+        var terrain = tag.getCompound("TerrainBreaking");
+        var key = ManualFootProtection.AREAS_TAG;
+        if (!terrain.contains(key, Tag.TAG_LIST)) return;
+        var areas = new ListTag();
+        for (var value : terrain.getList(key, Tag.TAG_COMPOUND)) {
+            var area = (CompoundTag) value;
+            var first = mapper.apply(area.getCompound("First"));
+            var second = mapper.apply(area.getCompound("Second"));
+            if (first == null || second == null) continue;
+            var mapped = area.copy();
+            mapped.put("First", first);
+            mapped.put("Second", second);
+            areas.add(mapped);
+        }
+        terrain.put(key, areas);
     }
 
     private static void mapWirelessFaces(CompoundTag tag, java.util.function.UnaryOperator<CompoundTag> mapper) {
@@ -88,13 +112,51 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
         }
     }
 
+    private static void mapMarks(CompoundTag module, UnaryOperator<CompoundTag> mapping) {
+        for (String key : List.of("Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "WatchedPart", ArmorWeakPoint.RECTANGLE_ANCHORS)) {
+            if (!module.contains(key)) continue;
+            boolean rectangle = key.equals(ArmorWeakPoint.RECTANGLE_ANCHORS);
+            var incoming = module.getList(key, Tag.TAG_COMPOUND);
+            if (rectangle && (incoming.size() != 2 || module.getBoolean(VirtualModule.ARMOR_RECTANGLE_INVALIDATED)
+                    || module.getBoolean(VirtualModule.ARMOR_RECTANGLE_DETACHED))) {
+                module.remove(key);
+                continue;
+            }
+            var marks = new ListTag();
+            for (var mark : incoming) {
+                var mapped = mapping.apply((CompoundTag) mark);
+                if (mapped != null) marks.add(mapped);
+            }
+            if (rectangle && marks.size() != 2) module.remove(key);
+            else module.put(key, marks);
+        }
+        module.remove(VirtualModule.ARMOR_RECTANGLE_INVALIDATED);
+        module.remove(VirtualModule.ARMOR_RECTANGLE_DETACHED);
+    }
+
+    private static void mapMoveMarks(CompoundTag module, UnaryOperator<CompoundTag> mapping) {
+        for (var row : module.getList("Moves", Tag.TAG_COMPOUND)) {
+            var config = ((CompoundTag) row).getCompound("Config");
+            for (String key : List.of(dev.sablelife.module.MoveRules.DAMAGE_MARK, dev.sablelife.module.MoveRules.GROUND_MARK)) {
+                if (!config.contains(key, Tag.TAG_COMPOUND)) continue;
+                var mapped = mapping.apply(config.getCompound(key));
+                if (mapped == null) config.remove(key);
+                else config.put(key, mapped);
+            }
+        }
+    }
+
     private static CompoundTag saveMark(BlueprintBlockSaveContext context, HeartBlockEntity heart, CompoundTag original) {
+        return saveMark(context, heart, original, false);
+    }
+
+    private static CompoundTag saveMark(BlueprintBlockSaveContext context, HeartBlockEntity heart, CompoundTag original, boolean allowEmpty) {
         var anchor = ModuleAnchor.load(original);
         if (anchor == null) return null;
         var body = anchor.body(heart);
         if (body == null || body.isRemoved()) return null;
         var pos = anchor.position(body);
-        if (context.level().getBlockState(pos).isAir()) return null;
+        if (!allowEmpty && context.level().getBlockState(pos).isAir()) return null;
         var ref = context.blockRef(pos);
         if (ref.isEmpty() || context.subLevelRef(anchor.bodyId()).isEmpty()) return null;
         var result = new CompoundTag();
@@ -108,7 +170,9 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
         resetRuntime(tag);
         tag.remove(dev.sablelife.ownership.BlueprintSpawns.SAVED_REFERENCES);
         tag.putUUID("CreatureId", UUID.randomUUID());
+        BlueprintFactionTags.restore(context, tag);
         mapWirelessFaces(tag, mark -> placeMark(context, mark));
+        mapFootAreas(tag, mark -> placeMark(context, mark));
         for (var entry : tag.getCompound("VirtualModules").getList("Modules", 10)) {
             var module = (CompoundTag) entry;
             if (module.hasUUID("Id")) module.putUUID("Id", context.allocateMappedUuid(module.getUUID("Id")));
@@ -131,15 +195,8 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
             }
             for(var value:module.getList("SignalRules",10)){var row=(CompoundTag)value;if(row.hasUUID("Source"))row.putUUID("Source",context.allocateMappedUuid(row.getUUID("Source")));}
             module.remove("RewardOwner"); module.remove("Detached"); module.remove("Invalidated");
-            for (String key : java.util.List.of("Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "WatchedPart")) {
-                if (!module.contains(key)) continue;
-                var marks = new ListTag();
-                for (var mark : module.getList(key, 10)) {
-                    var mapped = placeMark(context, (CompoundTag)mark);
-                    if (mapped != null) marks.add(mapped);
-                }
-                module.put(key, marks);
-            }
+            mapMarks(module, mark -> placeMark(context, mark));
+            mapMoveMarks(module, mark -> placeMark(context, mark));
             if (module.contains("ImportSource")) {
                 var mapped = placeMark(context, module.getCompound("ImportSource"));
                 module.remove("ImportSource");
@@ -148,6 +205,37 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
             // Arena migration is finalized after all body poses and block entities are placed.
             module.remove("ArenaCenter");
         }
+        stageDisplayItems(context, tag);
+    }
+
+    // The placement session owns these tags until this specific heart loads successfully.
+    // Photomancy passes copies to the mapper, so the original blueprint remains reusable.
+    private static String displayItemsKey(UUID placedHeart) {
+        return "sablelife:pending_display_items/" + placedHeart;
+    }
+
+    private static void stageDisplayItems(BlueprintBlockPlaceContext context, CompoundTag tag) {
+        var modules = tag.getCompound("VirtualModules").getList("Modules", 10);
+        var items = new CompoundTag();
+        var seen = new HashSet<UUID>();
+        for (int i = 0; i < Math.min(modules.size(), HeartModules.LIMIT); i++) {
+            var row = modules.getCompound(i);
+            String type = row.getString("Type");
+            if (type.equals("dispatch")) continue;
+            var id = row.getUUID("Id");
+            // HeartModules.load keeps the first row for a duplicate UUID.
+            if (!seen.add(id) || row.getInt("Version") > 1
+                    || !(type.equals("item_display") || type.equals(VirtualModule.SENSOR_MINE))) continue;
+            var item = row.getCompound("ProjectileItem");
+            if (!item.isEmpty()) {
+                items.put(id.toString(), item);
+                row.remove("ProjectileItem");
+            }
+        }
+        var sessionData = context.session().globalExtraData();
+        var key = displayItemsKey(tag.getUUID("CreatureId"));
+        if (items.isEmpty()) sessionData.remove(key);
+        else sessionData.put(key, items);
     }
 
     private static CompoundTag placeMark(BlueprintBlockPlaceContext context, CompoundTag original) {
@@ -163,6 +251,18 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
 
     @Override public void afterLoadBlockEntity(BlueprintBlockPlaceContext context, BlockEntity entity, CompoundTag loadedTag) {
         if (!(entity instanceof HeartBlockEntity heart)) return;
+        BlueprintFactionPlacement.recordPendingFaction(context.level(), context.session(), heart);
+        var sessionData = context.session().globalExtraData();
+        var key = displayItemsKey(heart.creatureId());
+        if (sessionData.contains(key, 10)) {
+            var items = sessionData.getCompound(key);
+            for (var module : heart.modules().all()) {
+                var item = items.get(module.id().toString());
+                if (item instanceof CompoundTag model) module.restoreBlueprintDisplayItem(model);
+            }
+            sessionData.remove(key);
+            heart.setChanged();
+        }
         // Synaxis can publish its connections several ticks after Photomancy places the bodies.
         heart.blueprintPlaced();
         for (int id : loadedTag.getIntArray(CONNECTED_PARTS)) {
@@ -173,12 +273,14 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
         context.deferAfterBlockEntities(() -> {
             for (var entry : modules) {
                 var tag = (CompoundTag) entry;
-                if (!tag.contains(ARENA) || !tag.hasUUID("Id")) continue;
+                if (!tag.contains(ARENA, Tag.TAG_COMPOUND) || !tag.hasUUID("Id")) continue;
                 var module = heart.modules().find(tag.getUUID("Id"));
                 if (module == null || !module.supportsFixedPoint() || module.type().equals("arena")) continue;
                 var offset = tag.getCompound(ARENA);
+                if (module.type().equals("navigation") && (!offset.contains("X", Tag.TAG_ANY_NUMERIC)
+                        || !offset.contains("Y", Tag.TAG_ANY_NUMERIC) || !offset.contains("Z", Tag.TAG_ANY_NUMERIC))) continue;
                 var local = context.storagePos().getCenter().add(offset.getDouble("X"), offset.getDouble("Y"), offset.getDouble("Z"));
-                if (module.type().equals("linear_movement")) {
+                if (module.type().equals("linear_movement") || module.type().equals("navigation")) {
                     // Photomancy finalizes the body's center of mass and pose after the block entity hooks.
                     heart.deferBlueprintWaypoint(module.id(), local);
                 } else {
@@ -198,6 +300,7 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
         boolean survival=tag.contains("SurvivalTokens",4);
         if(survival)tag.putLong("SurvivalTokens",0);
         dev.sablelife.heart.SurvivalFuel.clearBlueprintContents(tag);
+        tag.remove(dev.sablelife.module.InteractionStock.TAG);
         tag.putString("LifeState", "DORMANT"); tag.putFloat("Health", survival?0:tag.getFloat("MaxHealth"));
         tag.putInt("RemainingDeathTicks", 0);
         tag.getCompound("Wireless").putLong("Elapsed", 0);

@@ -21,7 +21,12 @@ final class ManualIllustrations {
     private static void item(GuiGraphics g,ItemStack stack,int x,int y){g.pose().pushPose();g.pose().translate(x,y,0);g.pose().scale(1.7f,1.7f,1);g.renderItem(stack,0,0);g.pose().popPose();}
     private static void core(GuiGraphics g,int x,int y){item(g,new ItemStack(SableLife.HEART.get()),x,y);}
     private static void arrow(GuiGraphics g,int x,int y,int length,int color){g.fill(x,y,x+length,y+2,color);for(int i=0;i<6;i++)g.fill(x+length-6+i,y-5+i,x+length-5+i,y+7-i,color);}
-    private static void button(GuiGraphics g,String key,int x,int y,int width,int color){g.fill(x,y,x+width,y+21,0xFF15121C);g.fill(x+2,y+2,x+width-2,y+19,color);g.drawCenteredString(Minecraft.getInstance().font,tr(key),x+width/2,y+7,TEXT);}
+    private static void button(GuiGraphics g, String key, int x, int y, int width, int color) {
+        int height = 21;
+        g.fill(x, y, x + width, y + height, 0xFF15121C);
+        g.fill(x + 2, y + 2, x + width - 2, y + height - 2, color);
+        LifeUiStyle.drawButtonLabel(g, tr(key), x, y, width, height, TEXT);
+    }
     static void render(GuiGraphics g,String id,int x,int y,int width){
         if(!IDS.contains(id))return;
         float scale=Math.min(1.5f,width/320f);

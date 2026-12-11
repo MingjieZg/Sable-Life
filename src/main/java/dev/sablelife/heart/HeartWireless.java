@@ -3,16 +3,28 @@ package dev.sablelife.heart;
 import com.simibubi.create.Create;
 import com.simibubi.create.content.redstone.link.IRedstoneLinkable;
 import com.simibubi.create.content.redstone.link.RedstoneLinkNetworkHandler.Frequency;
+import com.simibubi.create.infrastructure.config.AllConfigs;
+import dev.sablelife.api.core.CoreSignalApi;
+import dev.sablelife.compat.sable.SableBodyProbe;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 /** Registers real Create transmitters; Sable's Create mixin projects plot coordinates for range checks. */
 public final class HeartWireless {
     public static final int CHANNELS = 65535;
+    private static final String OVERRIDE_OUTPUT = "core_override";
+    private static final int OVERRIDE_PULSE_TICKS = 20;
+    private static final int INTERNAL_PROGRAM_MODE = 3;
     private final HeartBlockEntity heart;
     private final java.util.List<WirelessChannel> channels = new java.util.ArrayList<>();
     private final java.util.Map<Integer, Transmitter> transmitters = new java.util.HashMap<>();
@@ -20,6 +32,7 @@ public final class HeartWireless {
     private boolean master = true;
     private boolean legacyChannels;
     private long elapsed, lastTick = Long.MIN_VALUE;
+    private long overrideOutputUntil = Long.MIN_VALUE;
     private java.util.List<Integer> configuredChannels;
     private java.util.List<Integer> faceChannels;
     private int faceRevision;
@@ -57,6 +70,7 @@ public final class HeartWireless {
     }
     private final dev.sablelife.module.ProgramSignals programSources = new dev.sablelife.module.ProgramSignals();
     private java.util.Map<Integer, Integer> programOutputs = java.util.Map.of();
+    private @Nullable AddonWirelessSignals addonSignals;
     public record ModuleOutput(net.minecraft.world.item.ItemStack red, net.minecraft.world.item.ItemStack blue, int power) {}
     private final java.util.Map<java.util.UUID,Transmitter> moduleTransmitters=new java.util.HashMap<>();
     private static final class Latch { int held; boolean armed=true;
@@ -67,21 +81,82 @@ public final class HeartWireless {
     private int powerAt(int index,long time){var c=channels.get(index);if(c.value(7)!=0&&!c.receiving())return c.configured()?latches.containsKey(index)?latches.get(index).held:0:0;return rawPowerAt(index,time);}
     private int rawPowerAt(int index, long time) {
         var channel = channels.get(index);
-        if (channel.programmed()) return channel.configured() ? programOutputs.getOrDefault(index, 0) : 0;
+        if (channel.programmed()) {
+            if (!channel.configured()) return 0;
+            int power = programOutputs.getOrDefault(index, 0);
+            return addonSignals != null && channel.value(6) == INTERNAL_PROGRAM_MODE
+                    ? Math.max(power, addonSignals.strength(index)) : power;
+        }
         return channel.powerAt(time);
+    }
+
+    private static boolean addonChannel(WirelessChannel channel) {
+        return channel.value(6) == INTERNAL_PROGRAM_MODE && channel.configured();
+    }
+
+    private boolean addonAccess() {
+        return master && !heart.isRemoved() && heart.getLevel() instanceof ServerLevel level
+                && level.getServer().isSameThread() && heart.operational();
+    }
+
+    public boolean addonInternalChannel(int channel) {
+        return channel >= 1 && channel <= channels.size() && addonAccess()
+                && addonChannel(channels.get(channel - 1));
+    }
+
+    public int addonInternalStrength(int channel) {
+        return addonInternalChannel(channel) ? powerAt(channel - 1, Math.max(0, elapsed - 1)) : 0;
+    }
+
+    public boolean queueAddonPulse(ResourceLocation source, int channel, int strength, int ticks) {
+        if (source == null || strength < 1 || strength > 15 || ticks < 1 || ticks > CoreSignalApi.MAX_PULSE_TICKS
+                || !addonInternalChannel(channel)) return false;
+        if (addonSignals == null) addonSignals = new AddonWirelessSignals();
+        addonSignals.pulse(source, channel - 1, strength, ticks);
+        return true;
+    }
+
+    /** Replaces the addon's module output frame at the start of the next wireless tick. */
+    public void publishAddonModuleSignals(Map<UUID, Map<Integer, Integer>> outputs) {
+        if (outputs.isEmpty()) {
+            if (addonSignals != null) addonSignals.stageModuleSignals(Map.of());
+            return;
+        }
+        if (!addonAccess()) return;
+        var valid = new HashMap<UUID, Map<Integer, Integer>>();
+        outputs.forEach((id, signals) -> {
+            var row = new HashMap<Integer, Integer>();
+            signals.forEach((channel, power) -> {
+                if (channel >= 1 && channel <= channels.size() && addonChannel(channels.get(channel - 1))
+                        && power >= 1 && power <= 15) row.put(channel - 1, power);
+            });
+            if (!row.isEmpty()) valid.put(id, Map.copyOf(row));
+        });
+        if (addonSignals == null && !valid.isEmpty()) addonSignals = new AddonWirelessSignals();
+        if (addonSignals != null) addonSignals.stageModuleSignals(valid);
+    }
+
+    /** Stops module holds without touching timed pulses or the built-in producers. */
+    public void clearAddonModuleSignals() {
+        if (addonSignals == null) return;
+        addonSignals.clearModuleSignals();
+        if (addonSignals.empty()) addonSignals = null;
     }
     /** Snapshot reset inputs before sampling: no recursive channel evaluation or order-dependent reset chains. */
     private void refreshLatches(long time){
         if(!master||!heart.operational()){latches.clear();return;}
         if(latchChannels==null)latchChannels=java.util.stream.IntStream.range(0,size()).filter(i->channels.get(i).configured()&&!channels.get(i).receiving()&&channels.get(i).value(7)!=0).boxed().toList();
         var resets=new boolean[latchChannels.size()];
-        for(int n=0;n<resets.length;n++){int reset=channels.get(latchChannels.get(n)).value(8)-1;resets[n]=reset>=0&&reset<size()&&(channels.get(reset).receiving()?input(reset):powerAt(reset,time))>0;}
+        for(int n=0;n<resets.length;n++){int reset=channels.get(latchChannels.get(n)).value(8)-1;resets[n]=resetStrengthAt(reset,time)>0;}
         for(int n=0;n<resets.length;n++){int i=latchChannels.get(n);latches.computeIfAbsent(i,k->new Latch()).sample(rawPowerAt(i,time),resets[n]);}
     }
     private final java.util.Map<String,java.util.Map<java.util.UUID,java.util.Map<Integer,Integer>>> contributionSources=new java.util.HashMap<>();
     public java.util.Map<java.util.UUID,Integer> moduleContributions(int channel){
         var result=new java.util.LinkedHashMap<java.util.UUID,Integer>();if(!master||!heart.operational())return result;
-        contributionSources.values().forEach(rows->rows.forEach((id,values)->{int power=values.getOrDefault(channel,0);if(power>0)result.merge(id,power,Math::max);}));return java.util.Map.copyOf(result);
+        contributionSources.values().forEach(rows->rows.forEach((id,values)->{int power=values.getOrDefault(channel,0);if(power>0)result.merge(id,power,Math::max);}));
+        if (addonSignals != null && channel >= 0 && channel < channels.size() && addonChannel(channels.get(channel)))
+            addonSignals.addContributions(channel, result);
+        return java.util.Map.copyOf(result);
     }
     public void programOutputs(String source,java.util.Map<Integer,Integer> outputs,java.util.Map<java.util.UUID,java.util.Map<Integer,Integer>> details){
         programOutputs(source,outputs);var accepted=new java.util.HashMap<java.util.UUID,java.util.Map<Integer,Integer>>();
@@ -144,7 +219,7 @@ public final class HeartWireless {
         if (channels.size() >= limit()) return -1;
         var channel = new WirelessChannel();
         channel.set(0, 1);
-        channel.onChange(this::configurationChanged);
+        channel.onChange(() -> configurationChanged(channel));
         channel.onFacesChanged(this::facesChanged);
         channels.add(channel);
         facesChanged();
@@ -156,10 +231,14 @@ public final class HeartWireless {
     public boolean remove(int index) {
         if (index < 0 || index >= channels.size()) return false;
         stop(); channels.remove(index); facesChanged();
-        for(var c:channels){int reset=c.value(8);if(reset==index+1)c.set(8,0);else if(reset>index+1)c.set(8,reset-1);}
+        for (var channel : channels) channel.channelRemoved(index);
         configuredChannels=null;latchChannels=null;
         boolean changed = false;
         for (var module : heart.modules().all()) changed |= module.wirelessChannelDeleted(index);
+        heart.modules().summonedWeapons.mineOutputChannelDeleted(index);
+        heart.modules().sensorMine().outputChannelDeleted(index);
+        heart.overrideChannelDeleted(index);
+        if (heart.terrainSettings().channelDeleted(index)) heart.terrainBreaker().clear();
         if (changed) heart.modules().changed();
         heart.setChanged(); return true;
     }
@@ -189,11 +268,41 @@ public final class HeartWireless {
         var receiver = receivers.get(index);
         return receiver == null || !master || !heart.operational() ? 0 : receiver.power;
     }
+
+    /** RX channels use received power. Other configured channels use effective output, including latch state. */
+    public int resetStrength(int index) {
+        return master && heart.operational() ? resetStrengthAt(index, Math.max(0, elapsed - 1)) : 0;
+    }
+
+    private int resetStrengthAt(int index, long time) {
+        if (index < 0 || index >= size()) return 0;
+        var channel = channels.get(index);
+        if (!channel.configured()) return 0;
+        return channel.receiving() ? input(index) : powerAt(index, time);
+    }
+
+    void overrideSucceeded() {
+        int index = heart.overrideSettings().outputChannel() - 1;
+        if (!master || !heart.operational() || index < 0 || index >= size()) return;
+        var channel = channels.get(index);
+        if (!channel.configured() || !channel.programmed()) return;
+        overrideOutputUntil = heart.getLevel().getGameTime() + OVERRIDE_PULSE_TICKS;
+        programOutputs(OVERRIDE_OUTPUT, java.util.Map.of(index, 15));
+    }
+
     public void start() { stop(); elapsed = 0; lastTick = Long.MIN_VALUE; }
     public void tick(ServerLevel level) {
         if (!heart.operational() || heart.isRemoved()) { stop(); return; }
         if (lastTick == level.getGameTime()) return;
         lastTick = level.getGameTime();
+        if (addonSignals != null) {
+            addonSignals.tick();
+            if (addonSignals.empty()) addonSignals = null;
+        }
+        if (overrideOutputUntil != Long.MIN_VALUE && lastTick >= overrideOutputUntil) {
+            overrideOutputUntil = Long.MIN_VALUE;
+            programOutputs(OVERRIDE_OUTPUT, java.util.Map.of());
+        }
         if (configuredChannels == null) configuredChannels = java.util.stream.IntStream.range(0, channels.size())
                 .filter(i -> channels.get(i).configured()).boxed().toList();
         refreshLatches(elapsed);
@@ -201,8 +310,10 @@ public final class HeartWireless {
             if (!master || !channels.get(i).configured()) continue;
             if (channels.get(i).receiving()) {
                 if (!receivers.containsKey(i)) {
-                    receivers.put(i, new Receiver(channels.get(i), level));
-                    Create.REDSTONE_LINK_NETWORK_HANDLER.addToNetwork(level, receivers.get(i));
+                    var receiver = new Receiver(channels.get(i), level);
+                    receivers.put(i, receiver);
+                    Create.REDSTONE_LINK_NETWORK_HANDLER.addToNetwork(level, receiver);
+                    receiver.readInitialPower();
                 } else if (level.getGameTime() % 5 == 0) Create.REDSTONE_LINK_NETWORK_HANDLER.updateNetworkOf(level, receivers.get(i));
                 continue;
             }
@@ -223,7 +334,49 @@ public final class HeartWireless {
         heart.setChanged();
     }
     public void configurationChanged() { configuredChannels=null;latchChannels=null; stop(); }
+    /** Rebuild only the edited channel; independent live signals and Override keep their clocks. */
+    private void configurationChanged(WirelessChannel channel) {
+        int index = channels.indexOf(channel);
+        if (index < 0) return;
+        configuredChannels = null;
+        latchChannels = null;
+        latches.remove(index);
+        if (addonSignals != null && !addonChannel(channel)) {
+            addonSignals.removeChannel(index);
+            if (addonSignals.empty()) addonSignals = null;
+        }
+        var receiver = receivers.remove(index);
+        if (receiver != null) {
+            receiver.power = 0;
+            if (receiver.level.getServer().isRunning())
+                Create.REDSTONE_LINK_NETWORK_HANDLER.removeFromNetwork(receiver.level, receiver);
+        }
+        var transmitter = transmitters.remove(index);
+        if (transmitter != null) removeModuleTransmitter(transmitter);
+        if ((!channel.programmed() || !channel.configured()) && programOutputs.containsKey(index)) {
+            programSources.removeChannel(index);
+            programOutputs = programSources.combined();
+            var sources = contributionSources.entrySet().iterator();
+            while (sources.hasNext()) {
+                var source = sources.next();
+                if (source.getValue().values().stream().noneMatch(values -> values.containsKey(index))) continue;
+                var rows = new java.util.HashMap<java.util.UUID,java.util.Map<Integer,Integer>>();
+                source.getValue().forEach((id, values) -> {
+                    if (!values.containsKey(index)) rows.put(id, values);
+                    else {
+                        var remaining = new java.util.HashMap<>(values);
+                        remaining.remove(index);
+                        if (!remaining.isEmpty()) rows.put(id, java.util.Map.copyOf(remaining));
+                    }
+                });
+                if (rows.isEmpty()) sources.remove(); else source.setValue(java.util.Map.copyOf(rows));
+            }
+        }
+        heart.setChanged();
+    }
     public void stop() {
+        overrideOutputUntil = Long.MIN_VALUE;
+        addonSignals = null;
         latches.clear();
         contributionSources.clear();programSources.clear();
         programOutputs = java.util.Map.of();
@@ -259,7 +412,7 @@ public final class HeartWireless {
         configuredChannels=null;latchChannels=null;
         // Old saves retain all 16 numbers, including disabled slots referenced by modules.
         int count = tag.getBoolean("DynamicChannels") ? list.size() : list.isEmpty() ? 0 : Math.max(16, list.size());
-        for (int i = 0; i < Math.min(CHANNELS, count); i++) { var channel=i < list.size() ? WirelessChannel.load(list.getCompound(i), registries) : new WirelessChannel(); channel.onChange(this::configurationChanged);channel.onFacesChanged(this::facesChanged);channels.add(channel); }
+        for (int i = 0; i < Math.min(CHANNELS, count); i++) { var channel=i < list.size() ? WirelessChannel.load(list.getCompound(i), registries) : new WirelessChannel(); channel.onChange(() -> configurationChanged(channel));channel.onFacesChanged(this::facesChanged);channels.add(channel); }
     }
     private final class Transmitter implements IRedstoneLinkable {
         private final ServerLevel level;
@@ -281,6 +434,25 @@ public final class HeartWireless {
         private final Couple<Frequency> key;
         private int power;
         private Receiver(WirelessChannel channel, ServerLevel level) { this.level = level; key = Couple.create(Frequency.of(channel.first()), Frequency.of(channel.second())); }
+
+        private void readInitialPower() {
+            // Create sends the initial power to its own link blocks. Sample it once for custom receivers.
+            // Use world positions just as Sable does for Create's normal network updates.
+            var position = SableBodyProbe.toWorld(level, Vec3.atCenterOf(getLocation()));
+            double range = AllConfigs.server().logistics.linkRange.get();
+            double rangeSquared = range * range;
+            int strength = 0;
+            for (var link : Create.REDSTONE_LINK_NETWORK_HANDLER.getNetworkOf(level, this)) {
+                if (link == this || !link.isAlive()) continue;
+                var source = SableBodyProbe.toWorld(level, Vec3.atCenterOf(link.getLocation()));
+                if (position.distanceToSqr(source) < rangeSquared) {
+                    strength = Math.max(strength, link.getTransmittedStrength());
+                    if (strength >= 15) break;
+                }
+            }
+            setReceivedStrength(strength);
+        }
+
         @Override public int getTransmittedStrength() { return 0; }
         @Override public void setReceivedStrength(int value) { power = Math.clamp(value, 0, 15); }
         @Override public boolean isListening() { return true; }

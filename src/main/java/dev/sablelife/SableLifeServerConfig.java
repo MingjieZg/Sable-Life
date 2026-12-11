@@ -20,6 +20,7 @@ public final class SableLifeServerConfig {
             "minecraft:emerald_block=1080",
             "minecraft:diamond_block=2700",
             "minecraft:netherite_block=27000");
+    public static final java.util.List<String> DEFAULT_FLUID_VALUES = java.util.List.of("minecraft:lava=60");
     public static final ModConfigSpec SPEC;
     public static final net.neoforged.fml.config.IConfigSpec LOADER_SPEC;
     private static final java.util.Map<String,ModConfigSpec.IntValue> CAST_RATES=new java.util.LinkedHashMap<>();
@@ -29,11 +30,14 @@ public final class SableLifeServerConfig {
     private static final ModConfigSpec.ConfigValue<java.util.List<String>> DISABLED_ADDON_MODULES;
     private static final java.util.Map<Core, ModConfigSpec.ConfigValue<java.util.List<String>>> DISABLED_CORE_ADDONS = new java.util.EnumMap<>(Core.class);
     private static final ModConfigSpec.BooleanValue SURVIVAL_LIFE_CORE_EDITING, WILD_ENCOUNTERS, UNSUPPORTED_REMOTE_CLAIMS;
+    private static final ModConfigSpec.BooleanValue SURVIVAL_TERRAIN_BREAKING;
+    private static final ModConfigSpec.BooleanValue BLOCK_INTERACTION_PLACEMENT;
     private static final ModConfigSpec.IntValue CHANNELS, PARTICLES, CLEANUP, MODULES;
     private static final ModConfigSpec.IntValue FACTIONS_PER_PLAYER, REDSTONE_OUTPUT_FACES;
     private static final ModConfigSpec.IntValue PROJECTILES, CREATURE_PROJECTILES, ENTITY_HITBOXES, BLUEPRINT_PROJECTION;
     private static final int DEFAULT_ENTITY_HITBOXES=8;
     private static final ModConfigSpec.ConfigValue<java.util.List<String>> TOKEN_VALUES;
+    private static final ModConfigSpec.ConfigValue<java.util.List<String>> FLUID_VALUES;
     private static final ModConfigSpec.IntValue ACTIVATION_RATE, HEAL_RATE, ARROW_RATE, MELEE_RATE, ARMOR_RATE;
     private static final ModConfigSpec.IntValue WILD_ACTIVE, WILD_NEARBY;
     private static final ModConfigSpec.IntValue WILD_WORKBENCH_RADIUS;
@@ -70,13 +74,18 @@ public final class SableLifeServerConfig {
                 .defineInRange("arenaCaptureScanVoxels",dev.sablelife.ownership.ArenaRespawnLimits.SCAN_VOXELS,262144,16777216);
         ARENA_BLOCKS=builder.comment("Actual blocks permitted in one administrator Arena record. Also bounds the work of native one-call respawn placement; this is not a per-tick construction budget.").defineInRange("arenaCaptureBlocks",dev.sablelife.ownership.ArenaRespawnLimits.BLOCKS,1024,1048576);
         ARENA_BLOCK_ENTITIES=builder.comment("Block entities permitted in one administrator Arena record. Limits NBT restoration work during native one-call placement.").defineInRange("arenaCaptureBlockEntities",dev.sablelife.ownership.ArenaRespawnLimits.BLOCK_ENTITIES,256,131072);
-        ARENA_TEMPLATE_BYTES=builder.comment("Uncompressed estimated bytes permitted per Arena template at capture and saved-data admission. Required for native one-call respawn memory limits.").defineInRange("arenaTemplateBytes",dev.sablelife.ownership.ArenaRespawnLimits.TEMPLATE_BYTES,1048576,134217728);
-        ARENA_WORLD_BYTES=builder.comment("Total uncompressed estimated bytes permitted across world Arena templates.").defineInRange("arenaWorldTemplateBytes",dev.sablelife.ownership.ArenaRespawnLimits.WORLD_TEMPLATE_BYTES,1048576,536870912);
+        ARENA_TEMPLATE_BYTES=builder.comment("Uncompressed estimated bytes permitted when admitting a new Arena or structure blueprint template. Existing saved templates retain their data.").defineInRange("arenaTemplateBytes",dev.sablelife.ownership.ArenaRespawnLimits.TEMPLATE_BYTES,1048576,dev.sablelife.ownership.ArenaRespawnLimits.MAX_TEMPLATE_BYTES);
+        ARENA_WORLD_BYTES=builder.comment("Total uncompressed estimated bytes when admitting a new template to a saved template store. Lowering this value preserves existing templates.").defineInRange("arenaWorldTemplateBytes",dev.sablelife.ownership.ArenaRespawnLimits.WORLD_TEMPLATE_BYTES,1048576,dev.sablelife.ownership.ArenaRespawnLimits.MAX_WORLD_TEMPLATE_BYTES);
         SURVIVAL_LIFE_CORE_EDITING = builder.comment(
                 "WARNING: Enable this only if you know what you are doing.",
                 "Survival players gain Heart Core editing, including loot and experience rewards and terrain destruction.",
                 "Players can farm items and experience or destroy terrain. These effects can be difficult to control.")
                 .define("allowEditHeartCoreUnderSurvivalMode", false);
+        SURVIVAL_TERRAIN_BREAKING = builder.comment(
+                "Allow Survival Heart Core modules to break terrain. Default true.",
+                "Set false to disable melee, laser and blast terrain damage while retaining attacks and module settings.")
+                .translation("config.sablelife.survival_terrain_breaking")
+                .define("allowSurvivalHeartCoreTerrainBreaking", true);
         UNSUPPORTED_REMOTE_CLAIMS = builder.comment(
                 "Allow Core Remote use when a detected claim mod has no supported permission integration. Default true.",
                 "Set false to reject remote access when a claim integration is unavailable. Existing saved values are retained.",
@@ -108,6 +117,8 @@ public final class SableLifeServerConfig {
         WILD_CLEAR=builder.comment("Maximum blocks removed by one natural-spawn Clear obstacles operation. Protected blocks reject the entire candidate. Zero disables pre-clearing.")
                 .defineInRange("maximumWildClearedBlocks",131072,0,1048576);
         builder.comment("Server-owned module switches. False hides new modules and suspends existing modules without deleting their settings.").push("modules");
+        BLOCK_INTERACTION_PLACEMENT = builder.comment("Allow Block Interaction to place items as blocks in World and Structure mode. Turning this off keeps dye and empty-hand interaction available.")
+                .define("allowBlockInteractionPlacement", true);
         builder.push("heartCore");
         for(String type:dev.sablelife.module.VirtualModule.AVAILABLE_TYPES)LIFE_MODULES.put(type,builder.define(type,true));
         defineCoreAddonSwitches(builder, Core.HEART);
@@ -127,9 +138,15 @@ public final class SableLifeServerConfig {
                 .define("disabledAddonModules", java.util.List.of(), SableLifeServerConfig::validAddonIds);
         builder.pop();
         builder.push("survivalTokens");
-        TOKEN_VALUES=builder.comment("All refueling materials as item_id=energy_value, including copper. Later duplicate entries override earlier ones. An empty list disables refueling.")
+        TOKEN_VALUES=builder.comment("Item refueling materials as item_id=energy_value, including copper. Later duplicate entries override earlier ones. An empty list disables item refueling; fluid refueling is configured separately in fluidDepositValues.")
                 .define("depositValues",DEFAULT_TOKEN_VALUES,value->value instanceof java.util.List<?> entries&&entries.size()<=257
                         &&entries.stream().allMatch(entry->entry instanceof String text&&text.matches("[a-z0-9_.-]+:[a-z0-9/_.-]+=[1-9][0-9]{0,6}")&&Integer.parseInt(text.substring(text.indexOf('=')+1))<=1000000));
+        FLUID_VALUES = builder.comment(
+                "Fluid refueling prices as fluid_id=Energy or #fluid_tag=Energy per 1000 mB. Range: 1-1000000.",
+                "Exact fluid IDs take priority over tags. For duplicate IDs or overlapping tags, the last entry wins.",
+                "An empty list disables fluid refueling. Unpriced fluids can still be stored in the tank.")
+                .define("fluidDepositValues", DEFAULT_FLUID_VALUES, value -> value instanceof java.util.List<?> entries
+                        && entries.size() <= 257 && entries.stream().allMatch(String.class::isInstance));
         ACTIVATION_RATE=builder.comment("Energy per missing health point when activating. Costs round up.")
                 .defineInRange("activationTokensPerHealth",1,1,1000000);
         HEAL_RATE=builder.comment("Energy per health point actually restored while active. Costs round up.")
@@ -176,6 +193,12 @@ public final class SableLifeServerConfig {
     public static boolean allowSurvivalLifeCoreEditing() {
         return SPEC.isLoaded() && SURVIVAL_LIFE_CORE_EDITING.get();
     }
+    public static boolean allowSurvivalHeartCoreTerrainBreaking() {
+        return !SPEC.isLoaded() || SURVIVAL_TERRAIN_BREAKING.get();
+    }
+    public static boolean allowBlockInteractionPlacement() {
+        return !SPEC.isLoaded() || BLOCK_INTERACTION_PLACEMENT.get();
+    }
     public static int maximumModulesPerCreature(){return SPEC.isLoaded()?MODULES.get():DEFAULT_MODULES_PER_CREATURE;}
     public static boolean moduleEnabled(boolean redstoneCore,String type){
         var setting=(redstoneCore?REDSTONE_MODULES:LIFE_MODULES).get(type);
@@ -192,6 +215,9 @@ public final class SableLifeServerConfig {
         return !SPEC.isLoaded() || addonModuleEnabled(type) && !DISABLED_CORE_ADDONS.get(core).get().contains(type);
     }
     public static java.util.List<String> tokenValues(){return SPEC.isLoaded()?TOKEN_VALUES.get():DEFAULT_TOKEN_VALUES;}
+    public static java.util.List<String> fluidTokenValues() {
+        return SPEC.isLoaded() ? FLUID_VALUES.get() : DEFAULT_FLUID_VALUES;
+    }
     public static int activationTokenRate(){return SPEC.isLoaded()?ACTIVATION_RATE.get():1;}
     public static int castTokenRate(String type){return SPEC.isLoaded()?CAST_RATES.get(type).get():1;}
     public static int arrowTokenRate(){return SPEC.isLoaded()?ARROW_RATE.get():1;}

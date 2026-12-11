@@ -49,6 +49,41 @@ public final class RedstonePreviewGameTests {
   h.succeed();
  }
 
+ @GameTest(template="combat",batch="redstone_preview_distance")
+ public static void SelectedPreviewFaceIncludesExactly256Blocks(GameTestHelper h) {
+  var core = fixture(h);
+  var root = core.getBlockPos();
+  var module = core.modules().add("wireless_redstone");
+  var first = ModuleAnchor.create(core, root, Direction.EAST);
+  var selected = ModuleAnchor.create(core, root.north(), Direction.EAST);
+  module.anchors(List.of(first, selected));
+  var player = TestActors.creative(h.getLevel());
+  var outlines = new ArrayList<MarkOutline>();
+  player.connection = new ServerGamePacketListenerImpl(h.getLevel().getServer(),
+    new Connection(PacketFlow.SERVERBOUND), player, CommonListenerCookie.createInitial(player.getGameProfile(), false)) {
+   @Override public void send(Packet<?> packet) {
+    if (packet instanceof ClientboundCustomPayloadPacket custom && custom.payload() instanceof MarkOutline outline)
+     outlines.add(outline);
+   }
+  };
+
+  var point = selected.world(core, false);
+  player.setPos(point.add(256, -player.getEyeHeight(), 0));
+  h.assertTrue(player.getEyePosition().distanceToSqr(point) == 256 * 256,
+    "Fixture eye is not exactly 256 blocks from the selected mark");
+  h.assertTrue(!core.editorInRange(player, 64), "Fixture accidentally bypassed the physical editor range");
+  h.assertTrue(!MarkingSessions.showOutputFace(player, core, module, 0) && outlines.isEmpty(),
+    "A closer unselected mark incorrectly admitted a different face preview");
+  h.assertTrue(MarkingSessions.showOutputFace(player, core, module, 1) && outlines.size() == 2,
+    "The selected output did not preview at exactly 256 blocks");
+
+  outlines.clear();
+  player.setPos(point.add(256.25, -player.getEyeHeight(), 0));
+  h.assertTrue(!MarkingSessions.showOutputFace(player, core, module, 1) && outlines.isEmpty(),
+    "The selected output preview emitted past 256 blocks");
+  h.succeed();
+ }
+
  @GameTest(template="combat",batch="channel_output_faces")
  public static void ChannelPublishesNineFacesAndReloadClearsRemovedOutput(GameTestHelper h) {
   var core=fixture(h);

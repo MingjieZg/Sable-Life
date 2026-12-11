@@ -19,11 +19,19 @@ final class ShaderParticleCompat {
     }
 
     static boolean active() {
-        if (IN_USE == null) return false;
+        return Boolean.TRUE.equals(shaderPackInUse());
+    }
+
+    static boolean packStateAvailable() {
+        return shaderPackInUse() != null;
+    }
+
+    private static Boolean shaderPackInUse() {
+        if (IN_USE == null) return null;
         try {
             return (boolean) IN_USE.invokeExact();
         } catch (Throwable unavailable) {
-            return false;
+            return null;
         }
     }
 }

@@ -1,6 +1,9 @@
 package dev.sablelife.module;
 
 import dev.sablelife.SableLife;
+import dev.sablelife.api.core.CoreSetting;
+import dev.sablelife.api.core.CoreSettingsPage;
+import dev.sablelife.heart.CoreRelations;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -68,7 +71,25 @@ public final class ModuleNetworking {
                 case "add_preset" -> ModulePreset.MAX_TEXT;
                 case "commands" -> CommandProgram.MAX_TEXT + 8;
                 case "msg_row" -> MessageProgram.MAX_TEXT;
-                case "edit" -> ModuleFields.arenaText(key) ? ModuleFields.ARENA_ANNOUNCEMENT_LENGTH : 80;
+                case "edit" -> switch (key) {
+                    case ModuleLightSource.TIMELINE -> LightTimeline.MAX_TEXT;
+                    default -> ModuleFields.arenaText(key) ? ModuleFields.ARENA_ANNOUNCEMENT_LENGTH : 80;
+                };
+                case "core" -> switch (key) {
+                    case dev.sablelife.heart.ManualFootProtection.SAVE, dev.sablelife.heart.ManualFootProtection.SAVE_MODE ->
+                            dev.sablelife.heart.ManualFootProtection.SAVE_TEXT_LIMIT;
+                    case dev.sablelife.heart.CoreOverrideSettings.PROTECT_MODULE -> dev.sablelife.heart.CoreOverrideSettings.MODULE_ID_LENGTH;
+                    case "addonPage" -> CoreSettingsPage.MAX_ID_LENGTH;
+                    case "addonSetting" -> CoreSettingsPage.MAX_ID_LENGTH + 1 + CoreSetting.MAX_KEY_LENGTH;
+                    case "addonChoice" -> CoreSettingsPage.MAX_ID_LENGTH + 1 + CoreSetting.MAX_KEY_LENGTH
+                            + 1 + CoreSetting.MAX_CHOICE_ID_LENGTH;
+                    case "relation:excludeMob", "relation:removeMob", "relation:prioritizeMob", "relation:removePriorityMob" ->
+                            CoreRelations.MOB_RULE_TEXT_LIMIT;
+                    default -> 80;
+                };
+                case "move_set" -> key.equals(MoveRules.ADDON_CONDITION)
+                        ? Integer.toString(MoveSet.LIMIT - 1).length() + 1
+                                + dev.sablelife.api.moveset.MoveSetConditionRegistry.MAX_ID_LENGTH : 80;
                 case "sound_timeline" -> 256;
                 case "wild_encounter" -> key.equals("conditions") || key.endsWith("_rule") ? 16000 : 80;
                 case GROUP_BATCH, GROUP_MEMBERS -> GROUP_BATCH_TEXT_LIMIT;
@@ -116,13 +137,27 @@ public final class ModuleNetworking {
         @Override public Type<FlameJet> type(){return TYPE;}
     }
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("50");
+        // Core mob-rule actions use a larger text limit than earlier builds.
+        var registrar = event.registrar("54");
+        if (dev.sablelife.compat.sablecollision.EntityPassThroughMixinPlugin.supported()) {
+            registrar.optional().playToClient(EntityPassThroughPacket.TYPE, EntityPassThroughPacket.CODEC,
+                    (packet, context) -> EntityPassThroughState.receive(context.player(), packet));
+        }
         registrar.optional().playToServer(dev.sablelife.item.CommandWandItem.Input.TYPE,
                 dev.sablelife.item.CommandWandItem.Input.CODEC, (packet, context) -> {
                     if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) {
                         dev.sablelife.item.CommandWandItem.handle(player, packet);
                     }
                 });
+        registrar.optional().playToServer(dev.sablelife.item.OverrideToolItem.Input.TYPE,
+                dev.sablelife.item.OverrideToolItem.Input.CODEC, (packet, context) -> {
+                    if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) {
+                        dev.sablelife.item.OverrideToolItem.handle(player, packet);
+                    }
+                });
+        registrar.optional().playToClient(dev.sablelife.item.OverrideToolItem.Hud.TYPE,
+                dev.sablelife.item.OverrideToolItem.Hud.CODEC,
+                (packet, context) -> dev.sablelife.client.OverrideToolClient.receive(packet));
         registrar.playToClient(DatapackModuleCatalog.TYPE, DatapackModuleCatalog.CODEC,
                 (packet, context) -> DatapackModules.receive(packet));
         registrar.playToClient(MovementPreview.TYPE,MovementPreview.CODEC,(packet,ctx)->dev.sablelife.client.MovementPreviewClient.receive(packet));
@@ -133,6 +168,8 @@ public final class ModuleNetworking {
                 (packet, ctx) -> dev.sablelife.client.ProjectileTracerClient.receive(packet));
         registrar.playToClient(BlueprintProjection.TYPE,BlueprintProjection.CODEC,(p,ctx)->dev.sablelife.client.BlueprintPreviewClient.receive(p));
         registrar.playToClient(MarkOutline.TYPE,MarkOutline.CODEC,(p,ctx)->dev.sablelife.client.BlueprintPreviewClient.receive(p));
+        registrar.optional().playToClient(MineItemPreviewPacket.TYPE, MineItemPreviewPacket.CODEC,
+                (packet, context) -> dev.sablelife.client.MineItemPreviewClient.receive(packet));
         registrar.playToClient(BlueprintPreview.TYPE,BlueprintPreview.CODEC,(p,ctx)->dev.sablelife.client.BlueprintPreviewClient.receive(p));
         registrar.playToServer(Action.TYPE, Action.CODEC, (p, ctx) -> {
             if (p.operation.equals("cancel")) { MarkingSessions.cancel(ctx.player()); return; }
@@ -159,7 +196,7 @@ public final class ModuleNetworking {
             else if(ctx.player().containerMenu instanceof ArenaBuffMenu menu&&menu.containerId==p.container&&p.operation.equals("arena_buff_edit"))
                 menu.action(ctx.player(),p.revision,p.module,p.key,p.value);
             else if (ctx.player().containerMenu instanceof SequenceMenu menu && menu.containerId == p.container && p.operation.equals("seq_edit"))
-                menu.action(ctx.player(), p.module, p.key, p.value, p.text);
+                menu.action(ctx.player(), p.revision, p.module, p.key, p.value, p.text);
             else if (ctx.player().containerMenu instanceof dev.sablelife.sound.SoundTimelineMenu menu && menu.containerId == p.container && p.operation.equals("sound_timeline"))
                 menu.action(ctx.player(),p.revision,p.key,p.module,p.value,p.text);
             else if (ctx.player().containerMenu instanceof dev.sablelife.ownership.WildEncounterMenu menu && menu.containerId == p.container && p.operation.equals("wild_encounter"))
@@ -169,12 +206,26 @@ public final class ModuleNetworking {
         });
         registrar.playToClient(FreezeStatePacket.TYPE,FreezeStatePacket.CODEC,(p,ctx)->dev.sablelife.client.FreezeClient.receive(p));
         registrar.playToClient(TerrainDebrisPacket.TYPE,TerrainDebrisPacket.CODEC,(p,ctx)->dev.sablelife.client.TerrainDebrisClient.receive(p));
+        registrar.optional().playToClient(LightSourceState.TYPE, LightSourceState.CODEC,
+                (packet, context) -> dev.sablelife.client.LightSourceClient.receive(packet));
+        registrar.optional().playToClient(LightSourceState.Extended.TYPE, LightSourceState.Extended.CODEC,
+                (packet, context) -> dev.sablelife.client.LightSourceClient.receive(packet.state()));
         registrar.playToClient(DistortionTrailPacket.TYPE,DistortionTrailPacket.CODEC,(p,ctx)->dev.sablelife.client.DistortionTrailClient.receive(p));
+        registrar.optional().playToClient(WingtipTrailPacket.TYPE, WingtipTrailPacket.CODEC,
+                (packet, context) -> dev.sablelife.client.WingtipTrailClient.receive(packet));
+        registrar.optional().playToClient(WingtipTrailSyncPacket.TYPE, WingtipTrailSyncPacket.CODEC,
+                (packet, context) -> dev.sablelife.client.WingtipTrailClient.receive(packet));
+        registrar.optional().playToClient(WingtipTrailTintPacket.TYPE, WingtipTrailTintPacket.CODEC,
+                (packet, context) -> dev.sablelife.client.WingtipTrailClient.receive(packet));
         registrar.playToClient(VisualFilterPacket.TYPE,VisualFilterPacket.CODEC,(p,ctx)->dev.sablelife.client.ShockwaveClient.receive(p));
         registrar.playToClient(ShockwaveZoomPacket.TYPE,ShockwaveZoomPacket.CODEC,(p,ctx)->dev.sablelife.client.ShockwaveClient.receive(p));
         registrar.playToClient(PatternVisual.TYPE,PatternVisual.CODEC,(p,ctx)->dev.sablelife.client.PatternVisualClient.receive(p));
+        registrar.optional().playToClient(ShieldVisualPacket.TYPE, ShieldVisualPacket.CODEC,
+                (packet, context) -> dev.sablelife.client.PatternVisualClient.receiveShield(packet));
         registrar.playToClient(ShockwavePacket.TYPE,ShockwavePacket.CODEC,(p,ctx)->dev.sablelife.client.ShockwaveClient.receive(p));
         registrar.playToClient(ItemDisplayPacket.TYPE,ItemDisplayPacket.CODEC,(p,ctx)->dev.sablelife.client.ModuleItemDisplayClient.receive(p));
+        registrar.optional().playToClient(ItemDisplayPacket.Part.TYPE, ItemDisplayPacket.Part.CODEC,
+                (p, ctx) -> dev.sablelife.client.ModuleItemDisplayClient.receive(p));
         registrar.playToClient(FlameJet.TYPE,FlameJet.CODEC,(p,ctx)->dev.sablelife.client.FlameJetParticle.receive(p));
         registrar.playToClient(ParticleVisual.TYPE, ParticleVisual.CODEC, (p, ctx) -> dev.sablelife.client.ParticleVisualClient.receive(p));
         registrar.playToClient(SlashVisualPacket.TYPE,SlashVisualPacket.CODEC,(p,ctx)->dev.sablelife.client.SlashVisualClient.receive(p));

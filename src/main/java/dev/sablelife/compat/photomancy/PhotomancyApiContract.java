@@ -8,9 +8,17 @@ import java.util.function.Function;
 /** Inspect bytecode without loading or initializing the optional mod's classes. */
 public final class PhotomancyApiContract {
     static final String API = "dev/rew1nd/sableschematicapi/";
+    public static final String FILE_LOAD = "load(Lnet/minecraft/server/MinecraftServer;Lnet/minecraft/server/level/ServerLevel;"
+            + "Lnet/minecraft/world/phys/Vec3;Ljava/lang/String;)L" + API + "blueprint/tool/BlueprintToolResult;";
+    private static final String TOOL_SERVICE = API + "blueprint/tool/BlueprintToolService";
+    private static final String BYTES_LOAD = "loadBytes(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/phys/Vec3;[BLjava/lang/String;)L" + API + "blueprint/tool/BlueprintToolResult;";
+    public static final String FILE_LOAD_INVOKE = "L" + TOOL_SERVICE + ";" + FILE_LOAD;
+    public static final String BYTES_LOAD_INVOKE = "L" + TOOL_SERVICE + ";" + BYTES_LOAD;
+    public static final String COMMAND_LOAD = "loadSchematic(Lcom/mojang/brigadier/context/CommandContext;)I";
+    public static final String TOOL_LOAD = "handleLoadBlueprint(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/nbt/CompoundTag;)V";
     private static final String BRIDGE = "dev/sablelife/compat/photomancy/";
     private static final List<String> CONSUMERS = List.of(BRIDGE+"HeartBlueprintMapper", BRIDGE+"HeartBlueprintMapper$1",
-            BRIDGE+"SpawnTemplateBridge", BRIDGE+"PhotomancyRespawnBridge", BRIDGE+"PhotomancyRespawnBridge$Build", "dev/sablelife/mixin/RespawnBlueprintNbtMixin");
+            BRIDGE+"BlueprintFactionTags", BRIDGE+"SpawnTemplateBridge", BRIDGE+"PhotomancyRespawnBridge", BRIDGE+"PhotomancyRespawnBridge$Build", "dev/sablelife/mixin/RespawnBlueprintNbtMixin");
     public record Result(boolean compatible, String reason) {}
     private record Member(String owner, String name, String descriptor, boolean field, boolean isStatic, Boolean interfaceOwner) {}
 
@@ -30,6 +38,21 @@ public final class PhotomancyApiContract {
             return new Result(true,"Required blueprint API and trusted-template NBT hook are present");
         } catch (RuntimeException failure) {
             return new Result(false,"Cannot inspect blueprint API: "+failure.getClass().getSimpleName());
+        }
+    }
+
+    static Result inspectOptionalBridge(Function<String,byte[]> consumers, Function<String,byte[]> provider, String... names) {
+        try {
+            var api = new HashMap<String,ClassNode>();
+            for (String name : names) {
+                var node = read(consumers, name.replace('.', '/'));
+                if (node == null) return new Result(false, "Missing bridge bytecode: " + name);
+                String failure = inspectConsumer(node, provider, api);
+                if (failure != null) return new Result(false, failure);
+            }
+            return new Result(true, "Optional blueprint API is present");
+        } catch (RuntimeException failure) {
+            return new Result(false, "Cannot inspect optional blueprint API: " + failure.getClass().getSimpleName());
         }
     }
 
@@ -93,20 +116,36 @@ public final class PhotomancyApiContract {
             if(consumer==null||inspectConsumer(consumer,provider,new HashMap<>())!=null)return false;
             String owner=switch(simple){
                 case "RespawnBuildDiagnosticsMixin" -> API+"survival/SableBlueprintIncrementalPlacer";
-                case "BlueprintToolFailureDiagnosticsMixin" -> API+"blueprint/tool/BlueprintToolService";
-                case "BlueprintToolFailureMessageMixin" -> API+"network/BlueprintToolServerActions";
+                case "BlueprintToolFailureDiagnosticsMixin", "BlueprintFileLoadDiagnosticsMixin" -> API+"blueprint/tool/BlueprintToolService";
+                case "BlueprintToolFailureMessageMixin", "BlueprintToolFactionActorMixin" -> API+"network/BlueprintToolServerActions";
+                case "BlueprintCommandFactionActorMixin" -> API+"command/SableBlueprintCommands";
                 default -> "";
             };
             var node=read(provider,owner);if(node==null)return false;
             for(var m:node.methods) {
                 if((m.access&Opcodes.ACC_STATIC)==0)continue;
+                if(simple.equals("BlueprintCommandFactionActorMixin")&&(m.name+m.desc).equals(COMMAND_LOAD)
+                        &&callsExactlyOnce(m, TOOL_SERVICE, FILE_LOAD))return true;
+                if(simple.equals("BlueprintToolFactionActorMixin")&&(m.name+m.desc).equals(TOOL_LOAD)
+                        &&callsExactlyOnce(m, TOOL_SERVICE, BYTES_LOAD))return true;
                 if(simple.equals("BlueprintToolFailureDiagnosticsMixin")&&m.name.equals("loadBytes")&&m.desc.equals("(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/phys/Vec3;[BLjava/lang/String;)L"+API+"blueprint/tool/BlueprintToolResult;"))return true;
+                if(simple.equals("BlueprintFileLoadDiagnosticsMixin")&&(m.name+m.desc).equals(FILE_LOAD)
+                        &&calls(m,"java/lang/Exception","getMessage","()Ljava/lang/String;"))return true;
                 if(simple.equals("RespawnBuildDiagnosticsMixin")&&m.name.equals("step")&&m.desc.startsWith("(Lnet/minecraft/server/level/ServerLevel;L"+API+"blueprint/SableBlueprint;")&&calls(m,"java/lang/RuntimeException","getMessage","()Ljava/lang/String;"))return true;
                 if(simple.equals("BlueprintToolFailureMessageMixin")&&m.name.equals("handleLoadBlueprint")&&m.desc.equals("(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/nbt/CompoundTag;)V")&&calls(m,API+"blueprint/tool/BlueprintToolResult","success","()Z")&&m.localVariables!=null&&m.localVariables.stream().filter(v->v.desc.equals("L"+API+"blueprint/tool/BlueprintToolResult;")).count()==1)return true;
             }
         }catch(RuntimeException ignored){}
         return false;
     }
+    private static boolean callsExactlyOnce(MethodNode method, String owner, String selector) {
+        int matches = 0;
+        for (var instruction : method.instructions) {
+            if (instruction instanceof MethodInsnNode call && call.getOpcode() == Opcodes.INVOKESTATIC
+                    && call.owner.equals(owner) && (call.name + call.desc).equals(selector)) matches++;
+        }
+        return matches == 1;
+    }
+
     private static boolean calls(MethodNode method,String owner,String name,String descriptor){for(var i:method.instructions)if(i instanceof MethodInsnNode m&&m.owner.equals(owner)&&m.name.equals(name)&&m.desc.equals(descriptor))return true;return false;}
     private static ClassNode read(Function<String,byte[]> source,String name){var data=source.apply(name);if(data==null)return null;var node=new ClassNode();new ClassReader(data).accept(node,0);return node;}
     private PhotomancyApiContract(){}

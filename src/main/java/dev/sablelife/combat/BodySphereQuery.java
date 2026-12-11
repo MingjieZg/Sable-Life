@@ -30,10 +30,18 @@ public final class BodySphereQuery {
   return queryVolumes(level,null,eye,volumes);
  }
  public static List<Hit> queryVolumes(ServerLevel level,UUID attacker,Vec3 eye,java.util.List<dev.sablelife.attack.AttackVolume> volumes){
-  if(level==null||eye==null||!Double.isFinite(eye.lengthSqr())||volumes==null||volumes.isEmpty()||volumes.size()>16)return List.of();
+  if(eye==null||!Double.isFinite(eye.lengthSqr()))return List.of();
+  return queryVolumesInternal(level,attacker,eye,volumes);
+ }
+ /** Native volume damage that does not test line of sight against terrain. */
+ public static List<Hit> queryUnoccludedVolume(ServerLevel level,dev.sablelife.attack.AttackVolume volume){
+  return volume==null?List.of():queryVolumesInternal(level,null,null,List.of(volume));
+ }
+ private static List<Hit> queryVolumesInternal(ServerLevel level,UUID attacker,Vec3 eye,java.util.List<dev.sablelife.attack.AttackVolume> volumes){
+  if(level==null||volumes==null||volumes.isEmpty()||volumes.size()>16)return List.of();
   AABB bounds=null;for(var v:volumes){if(v==null||!v.valid())return List.of();bounds=bounds==null?v.bounds():bounds.minmax(v.bounds());}
   var center=bounds.getCenter();double radius=Math.sqrt(bounds.getXsize()*bounds.getXsize()+bounds.getYsize()*bounds.getYsize()+bounds.getZsize()*bounds.getZsize())/2;
-  if(!Double.isFinite(radius)||radius<=0||radius>256||center.distanceToSqr(eye)>256*256||Math.abs(center.x)>30000000||Math.abs(center.y)>30000000||Math.abs(center.z)>30000000)return List.of();
+  if(!Double.isFinite(radius)||radius<=0||radius>256||eye!=null&&center.distanceToSqr(eye)>256*256||Math.abs(center.x)>30000000||Math.abs(center.y)>30000000||Math.abs(center.z)>30000000)return List.of();
   var hits=new ArrayList<Hit>();var budget=CollisionWorkBudget.begin(level);
   for(var entry:candidates(level,bounds).entrySet()){
    var core=entry.getKey();
@@ -118,12 +126,13 @@ public final class BodySphereQuery {
       if(pose.transformPosition(localPoint).distanceToSqr(sweep.start.lerp(sweep.end,contact.fraction()))>sweep.radius*sweep.radius+1e-8)continue;
      }
      var point=pose.transformPosition(localPoint);double distance=point.distanceTo(center);if(distance>radius||best!=null&&distance>=best.distance)continue;
-     var inside=pose.transformPosition(localPoint.lerp(box.getCenter().add(x,y,z),.001));
-     if(!loadedPath(level,eye,inside,budget))continue;
-     var ray=level.clip(new ClipContext(eye,inside,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
-     if(ray.getType()==HitResult.Type.MISS||ray.getBlockPos().equals(pos)||ownsRay(level,ownership,core,ray.getBlockPos(),legs)){
-      best=new Hit(core,pos,point,distance);
+     if(eye!=null){
+      var inside=pose.transformPosition(localPoint.lerp(box.getCenter().add(x,y,z),.001));
+      if(!loadedPath(level,eye,inside,budget))continue;
+      var ray=level.clip(new ClipContext(eye,inside,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
+      if(ray.getType()!=HitResult.Type.MISS&&!ray.getBlockPos().equals(pos)&&!ownsRay(level,ownership,core,ray.getBlockPos(),legs))continue;
      }
+     best=new Hit(core,pos,point,distance);
     }
    }
   }return best;

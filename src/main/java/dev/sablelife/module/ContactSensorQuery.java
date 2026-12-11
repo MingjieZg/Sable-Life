@@ -158,6 +158,10 @@ public final class ContactSensorQuery {
         }
         return true;
     }
+    static int terrain(ServerLevel level, AttackVolume volume) {
+        return blocks(level, volume, null, work(level));
+    }
+
     /** -1 means incomplete, 0 clear, 1 actual collision shape contact. */
     private static int blocks(ServerLevel level, AttackVolume volume, SubLevel body, Work work) {
         var bounds = volume.bounds();

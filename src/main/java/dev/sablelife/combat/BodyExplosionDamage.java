@@ -24,26 +24,46 @@ public final class BodyExplosionDamage {
  public static void terrainOnly(Explosion explosion){if(explosion!=null)TERRAIN_ONLY.put(explosion,true);}
  public static boolean routedTerrainSource(net.minecraft.world.damagesource.DamageSource source,long tick){return Objects.equals(TERRAIN_SOURCES.get(source),tick);}
  public static boolean nativeExplosionSource(net.minecraft.world.damagesource.DamageSource source,long tick){return Objects.equals(NATIVE_SOURCES.get(source),tick);}
- private static final Map<Explosion,Set<UUID>> SEEN=Collections.synchronizedMap(new WeakHashMap<>());
+ private static final Map<Object,Set<UUID>> SEEN=Collections.synchronizedMap(new WeakHashMap<>());
  public static void detonate(ExplosionEvent.Detonate event){
-  if(!(event.getLevel() instanceof ServerLevel level))return;var explosion=event.getExplosion();var damageSource=((ExplosionDamageAccess)explosion).sablelife$damageSource();NATIVE_SOURCES.put(damageSource,level.getGameTime());if(TERRAIN_ONLY.containsKey(explosion)){TERRAIN_SOURCES.put(damageSource,level.getGameTime());return;}var source=explosion.getDirectSourceEntity();
+  if(!(event.getLevel() instanceof ServerLevel level))return;
+  var explosion=event.getExplosion();
+  var fallback=((ExplosionDamageAccess)explosion).sablelife$damageSource();
+  var damageSource=explosion instanceof BodyDamageBridge.BlastProfile profile?profile.sablelife$blastSource(fallback):fallback;
+  if(damageSource==null)damageSource=fallback;
+  NATIVE_SOURCES.put(damageSource,level.getGameTime());
+  if(TERRAIN_ONLY.containsKey(explosion)){TERRAIN_SOURCES.put(damageSource,level.getGameTime());return;}
+  var source=explosion.getDirectSourceEntity();
   // Our own modules already apply their configured damage. Their terrain/VFX explosion must not duplicate it.
   if(source!=null&&source.getPersistentData().hasUUID("SableLifeAttackOwner"))return;
   var calculator=((ExplosionDamageAccess)explosion).sablelife$calculator();if(calculator.getClass().getName().startsWith("dev.sablelife."))return;
   double range=BodyDamageBridge.explosionRange(explosion);
-  damageBodies(level,explosion,damageSource,range,distance->BodyDamageBridge.explosionDamage(explosion,distance,range));
+  damageBodies(level,explosion.center(),explosion,damageSource,range,distance->BodyDamageBridge.explosionDamage(explosion,distance,range),null);
  }
  public static void externalDetonation(ServerLevel level, Explosion explosion, net.minecraft.world.damagesource.DamageSource source, double range, float amount, boolean falloff) {
   if(source==null||!Float.isFinite(amount)||amount<=0)return;
   NATIVE_SOURCES.put(source,level.getGameTime());
-  damageBodies(level,explosion,source,range,distance->falloff?amount*Math.max(0,1-distance/range):amount);
+  damageBodies(level,explosion.center(),explosion,source,range,distance->falloff?amount*Math.max(0,1-distance/range):amount,null);
  }
- private static void damageBodies(ServerLevel level, Explosion explosion, net.minecraft.world.damagesource.DamageSource source, double range, DoubleUnaryOperator damageAtDistance) {
-  var center=SableBodyProbe.toWorld(level,explosion.center());if(!Double.isFinite(range)||range<=0||!Double.isFinite(center.lengthSqr()))return;
-  var seen=SEEN.computeIfAbsent(explosion,e->new HashSet<>());
+ /** A separate native damage phase of a blast, sharing its damage source with the native entity hits. */
+ public static void externalDetonationPhase(ServerLevel level, Vec3 center,
+         net.minecraft.world.damagesource.DamageSource source, double range, DoubleUnaryOperator damageAtDistance) {
+  externalDetonationPhase(level,center,source,range,damageAtDistance,null);
+ }
+ public static void externalDetonationPhase(ServerLevel level, Vec3 center,
+         net.minecraft.world.damagesource.DamageSource source, double range, DoubleUnaryOperator damageAtDistance, UUID excludedCore) {
+  if(source==null)return;
+  NATIVE_SOURCES.put(source,level.getGameTime());
+  damageBodies(level,center,source,source,range,damageAtDistance,excludedCore);
+ }
+ private static void damageBodies(ServerLevel level, Vec3 origin, Object phase,
+         net.minecraft.world.damagesource.DamageSource source, double range, DoubleUnaryOperator damageAtDistance, UUID excludedCore) {
+  var center=SableBodyProbe.toWorld(level,origin);if(!Double.isFinite(range)||range<=0||!Double.isFinite(center.lengthSqr()))return;
+  var seen=SEEN.computeIfAbsent(phase,e->new HashSet<>());
   for(var entry:BodySphereQuery.candidates(level,new AABB(center,center).inflate(range)).entrySet()){
    var core=entry.getKey();
-   if(core.isControlCore()||EntityHitboxes.blocksStructure(core)||core.health().state()!=HeartState.ALIVE||seen.contains(core.creatureId()))continue;var hit=nearestVisible(level,core,center,range,entry.getValue());if(hit==null)continue;seen.add(core.creatureId());float amount=(float)damageAtDistance.applyAsDouble(hit.distance);if(Float.isFinite(amount)&&amount>0){if(EntityHitboxes.hybrid(core))core.modules().damageBoxes.bodyExplosion(core,source,hit.block,Math.min(amount,HeartHealth.MAX_CONFIGURED_HEALTH));else core.damageAt(hit.block,Math.min(amount,HeartHealth.MAX_CONFIGURED_HEALTH),source.getEntity()!=null?source.getEntity():source.getDirectEntity());}
+   if (phase instanceof net.minecraft.world.damagesource.DamageSource && !EntityHitboxes.allowed(core, source)) continue;
+   if(core.creatureId().equals(excludedCore)||core.isControlCore()||EntityHitboxes.blocksStructure(core)||core.health().state()!=HeartState.ALIVE||seen.contains(core.creatureId()))continue;var hit=nearestVisible(level,core,center,range,entry.getValue());if(hit==null)continue;seen.add(core.creatureId());float amount=(float)damageAtDistance.applyAsDouble(hit.distance);if(Float.isFinite(amount)&&amount>0){if(EntityHitboxes.hybrid(core))core.modules().damageBoxes.bodyExplosion(core,source,hit.block,Math.min(amount,HeartHealth.MAX_CONFIGURED_HEALTH));else core.damageAt(hit.block,Math.min(amount,HeartHealth.MAX_CONFIGURED_HEALTH),source.getEntity()!=null?source.getEntity():source.getDirectEntity(),dev.sablelife.module.ArmorRules.HitType.OTHER,source,null);}
   }
  }
  private static Hit nearestVisible(ServerLevel level,HeartBlockEntity core,Vec3 center,double range,Set<SubLevel> legs){

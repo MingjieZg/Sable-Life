@@ -1,0 +1,8 @@
+{
+  "values": [
+    {
+      "id": "simulated:laser_pointer",
+      "required": false
+    }
+  ]
+}

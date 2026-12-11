@@ -39,9 +39,12 @@ final class InspectionGeometry {
                 }
             }
         } else if (type.equals("arena")) {
-            if (here(heart, module))
-                out.add(make(RING, null, null, true, module.arenaCenter().add(0, .2, 0),
-                        uniformly(module.value("arenaRadius")), aim(UP)));
+            if (here(heart, module)) {
+                double radius = module.value("arenaRadius");
+                boolean square = ModuleArena.square(module);
+                var size = square ? new Vec3(radius, radius, 0) : uniformly(radius);
+                out.add(make(square ? FACE : RING, null, null, true, module.arenaCenter().add(0, .2, 0), size, aim(UP)));
+            }
             coreShape(out, heart, RING, new Vec3(0, .2, 0), uniformly(module.value("warningRange")), aim(UP));
         } else if (type.equals("bgm")) {
             coreShape(out, heart, SPHERE, Vec3.ZERO, uniformly(module.value("bgmRadius")), IDENTITY);
@@ -51,6 +54,10 @@ final class InspectionGeometry {
             if (!module.invalidated() && first != null && ModulePartBreak.validSelection(module, marks)
                     && (!module.area() || second(heart, first, marks) != null)) markBox(out, heart, first, marks, false);
             watchedPart(out, heart, module);
+        } else if (TargetNavigation.worldPoint(module)) {
+            if (TargetNavigation.hasWorldPoint(heart, module))
+                out.add(make(CROSS, null, null, true, module.arenaCenter(), uniformly(.55), IDENTITY));
+            if (first != null && !module.invalidated()) marked(out, heart, module, first, marks);
         } else if (ModuleLinearMovement.worldDestination(module)) {
             if (ModuleLinearMovement.hasWorldDestination(heart, module))
                 out.add(make(CROSS, null, null, true, module.arenaCenter(), uniformly(.55), IDENTITY));
@@ -97,7 +104,11 @@ final class InspectionGeometry {
                     out.add(make(FRUSTUM, mark, null, false, Vec3.ZERO, new Vec3(.5, module.value("frontWidth"), radius), aim(forward)));
                 }
             }
-            case "armor", "loot" -> part(out, heart, mark);
+            case "armor" -> {
+                if (ArmorWeakPoint.selected(module)) weakPoint(out, heart, module, mark, marks);
+                else part(out, heart, mark);
+            }
+            case "loot" -> part(out, heart, mark);
             case "entity_hitbox" -> {
                 var center = dev.sablelife.combat.EntityHitboxes.center(heart, module);
                 if (center != null) out.add(atWorld(heart, mark, BOX, center,
@@ -112,7 +123,7 @@ final class InspectionGeometry {
             case "trigger_sound", "visual_shockwave" -> {
                 markBox(out, heart, mark, marks, false);
                 String key = module.type().equals("trigger_sound") ? "contactMode" : "shockContact";
-                if (module.value(key) == 1) {
+                if (module.value(key) == 1 && SurfaceFieldSettings.visible(module, key)) {
                     out.add(atWorld(heart, mark, ARROW, ModuleEvents.contactStart(heart, module),
                             uniformly(module.value("contactDistance")), aim(ModuleEvents.contactDirection(heart, module)), false));
                 }
@@ -133,7 +144,10 @@ final class InspectionGeometry {
                 var front = TargetNavigation.front(module);
                 for (var direction : List.of(front, front.getClockWise(), front.getCounterClockWise(), front.getOpposite(), Direction.UP, Direction.DOWN))
                     arrow(out, mark, Vec3.ZERO, Vec3.atLowerCornerOf(direction.getNormal()), direction == front ? 3 : 2.4);
-                sphere(out, mark, Vec3.ZERO, module.value("radius"));
+                if (!TargetNavigation.worldPoint(module)) {
+                    sphere(out, mark, Vec3.ZERO, module.value("radius"));
+                    sphere(out, mark, Vec3.ZERO, module.value("innerRadius"));
+                }
             }
             case "gyroscope" -> {
                 var down = UP.scale(-1);
@@ -283,8 +297,10 @@ final class InspectionGeometry {
 
     private static void interaction(List<InspectionSnapshot.Piece> out, HeartBlockEntity heart, VirtualModule module, ModuleAnchor mark) {
         var area = ModuleBlockInteraction.area(heart, module);
-        var half = uniformly(module.value("interactionSize") / 2 + .002);
-        var center = area.min().getCenter().add(half).subtract(.502, .502, .502);
+        var min = Vec3.atLowerCornerOf(area.min());
+        var max = Vec3.atLowerCornerOf(area.max()).add(1, 1, 1);
+        var half = max.subtract(min).scale(.5).add(.002, .002, .002);
+        var center = min.add(max).scale(.5);
         if (area.body() == null) out.add(atWorld(heart, mark, BOX, center, half, IDENTITY, true));
         else box(out, mark, center.subtract(mark.position(area.body()).getCenter()), half, IDENTITY);
     }
@@ -317,6 +333,21 @@ final class InspectionGeometry {
     private static void watchedPart(List<InspectionSnapshot.Piece> out, HeartBlockEntity heart, VirtualModule module) {
         var watched = module.listensToPart() ? valid(heart, module.watchedPart()) : null;
         if (watched != null) part(out, heart, watched);
+    }
+
+    private static void weakPoint(List<InspectionSnapshot.Piece> out, HeartBlockEntity heart, VirtualModule module,
+                                  ModuleAnchor mark, List<ModuleAnchor> marks) {
+        if (module.invalidated() || module.detached() || ArmorWeakPoint.rectangle(module) && second(heart, mark, marks) == null) return;
+        var edges = ArmorWeakPoint.outline(module, mark);
+        // A one-axis cross is a segment, so inspection can use the existing compact shape protocol.
+        for (int i = 0; i + 1 < edges.size() && out.size() < ModuleRedstone.MAX_OUTPUT_FACES; i += 2) {
+            var first = edges.get(i);
+            var second = edges.get(i + 1);
+            var delta = second.subtract(first);
+            double length = delta.length();
+            if (length > 1e-8) out.add(make(CROSS, mark, null, false, first.lerp(second, .5),
+                    new Vec3(0, 0, length / 2), aim(delta.scale(1 / length))));
+        }
     }
 
     private static void part(List<InspectionSnapshot.Piece> out, HeartBlockEntity heart, ModuleAnchor mark) {

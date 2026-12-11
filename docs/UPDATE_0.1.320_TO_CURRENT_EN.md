@@ -1,5 +1,383 @@
 # Updates from 0.1.320 to the current build
+
+## 0.1.500
+
+Existing server configurations keep their `maximumModulesPerCreature` setting. New configurations default to 256.
+
+Changes since the [0.1.440 stable release](releases/0.1.440_EN.md), including the intervening test builds.
+
+### Signal Modules and Wireless Channels
+
+#### Move Sets
+
+- The Add Module picker uses the same row height as the action list. Maximum target distance shows its input cap. Ground contact, damage-part and obstacle marking return to the same move's Conditions page.
+- Java addons can [register Move Set conditions](MODULE_ADDON_API.md#move-set-conditions). Enable them per move and combine them with built-in conditions for server-side selection and Priority interruption. Saved choices survive addon removal. Entry 180.
+
+- Open Conditions from a move to see its name above a paged, two-column editor. Priority mode, weight, cooldown and rest after the move are on the Timing tab. Conditions can check a wireless channel's power or rising edge, the previous move's hit, miss, interruption or completion, actual damage to a marked substructure, the core's motion or ground contact, and the number of uses in the current health phase. Existing moves keep their behavior. Enabled conditions must all pass, and a reaction move can also require a target. Entry 179.
+- Choose a wireless channel on this core, the required signal and an optional previous move result. Set the result to No requirement to use the channel alongside any other enabled conditions. Condition labels use consistent alignment and spacing.
+- Hit and Miss read confirmed outcomes from direct Flame, Melee, Pulse, Arrow, Gun, Mortar and Homing actions. In-flight attacks stay pending, and unresolved attacks stay unconfirmed. Completed and Interrupted follow the move timeline.
+- Interrupt current move now sits beside Consecutive repeats in Timing. Any eligible Priority reaction move can use the existing interruption rules.
+- In a move's Conditions editor, set up terrain obstacle detection by marking a face and setting the detection distance, width and height. The box follows the core and survives the loss of the marked block. A priority move with Interrupt current move enabled can take over from a weighted move or a later priority move when it detects terrain. Detection must clear before the same box can trigger another move. Entry 171.
+- Damage detection in a move's Conditions editor defaults to Off. When enabled, it counts actual HP lost, including during other moves, and qualifies the move at 80 HP lost in the most recent 4 seconds with the default settings. A zero window keeps accumulating while the Move Set is active. A move can qualify without a living target, subject to applicable health phase and obstacle conditions. Priority moves with Interrupt current move enabled use the existing interruption order. Minimum move time sets the reaction's minimum duration. The Move Set shares one damage history, clears it when a damage-triggered move starts, and resumes tracking after that move and its cooldown end. Entry 177.
+- Turn on Ignore conditions when selecting moves to bypass move conditions, including target, health phase, obstacle and damage checks. The condition controls, obstacle marking actions and conditional interruption are dimmed. Saved settings are kept, and accumulated damage and obstacle state clear. Priority, weight, cooldown, timing and action validity still apply. Entry 178.
+
+#### Wireless Redstone and Programmable Pulses
+
+- Marked faces on Wireless Redstone modules and Wireless Channels notify only the receiver on that face. This prevents an unrelated zero-strength update from cutting thrust on a Synaxis jet. Multiple marked faces still work together, shared faces use the highest signal strength, and All faces mode still updates all six neighbors.
+- Rapid forward and backward mode clicks on the Wireless Channel and Sequence screens apply in order, even before the previous change appears.
+- Editing a wireless channel keeps active signals on other channels running. Reapplying a setting with the same value leaves the signal state intact.
+- Renaming a Signal Logic module or changing its group preserves its input edge history and any pulse already in progress.
+- Programmable Pulse Sequence reset settings now use a channel number. Set 0 to disable reset. New bindings use the selected channel's mode. Existing bindings retain their input until the channel number is confirmed again. Manual revision 304.
+- All five Wireless Channel modes use the “Channel:” prefix. The two module-output modes use their original labels, “Channel: sequence / internal” and “Channel: sequence / external TX”. Both take output from signal-producing modules, including Pulse Sequence. Manual revision 302.
+- Wireless Redstone ramp endpoints and other redstone signal strength inputs display whole numbers. Scrolling adjusts strength one level at a time. Ramp, pulse, and buffer durations still show two decimal places.
+- Removed the lighter strip behind the red and blue frequency slots and made the space above and below that row equal.
+- Output buffer holds the last nonzero strength after output falls to zero. It defaults to 0 seconds, applies to Hold, Pulse, Ramp and inverted output at all destinations, and clears immediately on disable or lifecycle cleanup. In Ramp mode, a positive Release ramp duration takes over and lowers the current strength gradually to zero. A trigger during that fall resumes from the current strength. Entries 125 and 135.
+- Create Redstone Link receivers read the strength already held on their frequency when registering, so a signal that was already on can trigger a pulse.
+
+#### Signal Contact Sensor
+
+- Detect terrain, other Sable structures, players, mobs or projectiles using a marked box. Set its start distance, local X, Y and Z dimensions, and horizontal and vertical angles. It can hold output or send a timed pulse on first contact, including during a Move Set window. Its own connected parts and projectiles are excluded. Find it beside Target Sensor in the Add Module catalog. Entry 123.
+
+#### Target Sensor
+
+- Target Sensor groups Radius, Inner detection radius and Front end radius together.
+- Distance output maps the current target's distance to redstone strength 1–15 on the marked face, internal channel or external frequency. Zero means no target. Configure the distances for full and minimum power. The Fixed mode remains the default, and sight memory uses the last visible position. Forward sensors also detect targets across short, wide cones on rotated parts. Entry 144.
+
+#### Targeting and Facing
+
+- With Line of Sight enabled, supported modules can keep a sighted target for 0–60 seconds behind cover, with a default of 0. Target Alignment and Move Sets can share a Target Sensor's selection and expiry. Target Sensors check the player's chest and shoulders, tracking lasers follow the upper chest, and weapons check visibility from the muzzle. Previews can read live targeting state. Entry 129.
+- Target Alignment can exclude targets closer than a configurable inner radius of up to 31 blocks. The check applies to its own search, linked sensors and Move Set targets. Specified location uses a separate world mark, resumes after Command Wand orders and is remapped on blueprint placement. Entries 137 and 142.
+- Auto Facing supports local left/right and up/down aim-origin offsets, with a default of 0 and a scroll step of 0.1 blocks. Vertical offset follows Vertical tracking. Collision check defaults to Off for new Auto Facing and Signal Turning modules. Existing settings are retained. Entry 127.
+- Move Sets evaluate linked sensor producers first. Actions with the same start time follow the authored order, and delayed attacks use their original action and targeting state.
+
+### Attack Modules
+
+#### Attack Range, Targeting and Earthquake Wave
+
+- Lasers, sword slashes, flamethrowers, earthquake waves, ground strikes, sphere blasts and directional pulls support up to 256 blocks of reach. Mortars, homing shots, mines deployed at a target, and target-centered earthquake waves can acquire targets up to 256 blocks away. Explosion and mine detection radii are separate settings. Entry 167.
+- Newly added built-in attack modules with the shared Target type setting default to All. Grab and Movement Freeze default to Players and mobs. Target whitelists and faction filters still apply. Existing modules keep their saved target or their original default.
+- Earthquake wave can reverse its travel. Rings close inward from the outer edge, and lines travel from the far end to the release point. Damage and visuals follow the reversed front, and horizontal push follows its direction. Area takes effect all at once. Launch height goes up to 32 blocks, defaults to 3, and scrolls in 0.25-block steps. Entry 156, manual revision 300.
+- Enable Shield can block on a Laser to stop the beam, visuals and terrain cutting at a shield facing the attack. Shield wear follows the configured damage interval. The setting defaults to Off. Entry 149.
+
+#### Melee
+
+- Melee can break loaded terrain inside its attack box and sweep. Configure the module's own protected list, flying debris and item drops separately. Older modules without a terrain-breaking setting default to Off. Survival Heart Cores pay per block removed. Entry 124.
+- Enable shield disabling to apply the vanilla five-second cooldown after a blocked melee hit, with an optional positional sound. At zero Extra knockback, Vanilla hurt knockback can be turned off. Positive Extra knockback applies both types and preserves the saved option for when Extra knockback returns to zero. Entries 132 and 133.
+
+#### Sensor Mine
+
+- Each activation deploys a batch of mines from a marked face onto loaded ground below. Choose Point, Line, Rectangle or Ring, with even or random spacing. Preview shows available sites. A batch can deploy up to 32 mines and a core can keep up to 64 active.
+- Lifetime starts at deployment. Set the arming delay, detection radius and blast radius independently. Mines use faction and target lists, can pulse an internal wireless channel and can display an item or block sample. Terrain damage defaults to Off.
+- New mines default to Arc toss with a 0.75-block detection radius. With the new defaults and the default Energy multiplier, a Survival Heart Core pays 21 Energy to deploy one mine. Existing mines retain their deployment method and radius.
+- Choose Direct, Arc toss, or Effect then deploy. Triggering fixes the landing sites. The arc passes through the deploying build and leaves a customizable trail with thin smoke by default. Effect then deploy shows particles at the sites first. Both delayed modes have a deployment time, and skip sites that unload or lose support. Lifetime and arming delay start when mines land or appear. Older configurations without a saved method keep Direct.
+- Release position adds At target's feet. On trigger, the batch centers on an eligible target and lands on loaded ground below. A target assigned by Move set or a command must still qualify. The marked face sets layout direction and the arc launch point. Landing sites stay fixed once selected. Existing configurations and Survival Heart Cores use Marked point. Manual revision 285.
+- Line mode can rotate the layout around its deployment center from −180° to 180°. Preview and deployment use the same angle. Existing settings default to 0°. Manual revision 281.
+- Ring can fill its interior with 1–32 mines per batch using uniform or random placement. Edge placement still uses spacing. Pending and airborne mines count toward the 64-per-core cap. Blast knockback is adjustable and defaults to 0. Manual revision 282.
+- Added Release sound. Arc toss plays it at launch. Effect then deploy plays it at the first landing site before the effects start. It plays once per batch and defaults to a dispenser's empty click on new mines. Manual revision 291.
+- Choose trigger and arming sounds separately. New mines play a stone pressure plate click together with an explosion sound on detonation by default. Custom blast particles can use Center, Disk, Ring or Upper hemisphere. The pattern and visual radius affect the animation. Each blast applies the chosen status effects at their configured levels and durations once per eligible target in range, including at zero blast damage. The usual Survival Heart Core effect restrictions apply. Manual revision 284.
+- Vertical launch sets an approximate launch height on detonation independently of Blast knockback. It ranges from 0 to 32 blocks, defaults to 0, and scrolls in 0.25-block steps. Set Blast damage to 0 to make a single-use jump pad for eligible targets. Manual revision 300.
+- A triggered mine can release a linked Persistent area damage effect. Overlapping fields from the same mine module share the sustained damage interval. Survival Heart Cores pay per accepted landing site on activation and pay separately for the linked field. Entry 152, manual revision 279.
+- Preview shows red rings for the blast radii of up to three mines near the crosshair. Blast particles can use a separate range. All estimated landing points retain their pink markers. Yellow shows the detection radius in Single point mode and the layout in other modes. Manual revision 286.
+- Preview displays the configured item at up to three landing points marked with blast rings. On new mines, the default Heavy Weighted Pressure Plate is about 0.3 blocks across. Existing mines keep their saved size. Manual revision 287.
+
+#### Summoned Weapons and Projectiles
+
+- Mortar, Sphere Blast, Sensor Mine and Hovering Homing Salvo can be used as attack templates. Target-position mortars and homing shots can use the weapon's selected target. Sphere charges hold their cast position, and weapon expiry clears its pending charge and homing shots. Each weapon can deploy one mine batch. The mines outlive their weapon and share the core's 64-mine cap. Manual revision 288.
+- Deployed summoned mines and weapons waiting to deploy follow wireless channel renumbering. Deleting their output channel clears the output.
+- A summoned mortar shell can create its linked Surface Field after the weapon expires. The field keeps its own duration.
+- Summoned homing projectiles share the server limits for other projectiles. `maximumProjectilesPerCreature` defaults to 2048 per core, and `maximumProjectilesPerWorld` defaults to 8192 per dimension. A salvo waits until all its projectiles fit under both limits. Manual revision 289.
+- Gun shots, mortar shells and standalone homing salvos settle Energy for projectiles that spawn. The core receives an Energy refund for projectiles rejected by the shared limits.
+- Summoned mortar shells and homing shots are removed when their chunk stops tracking them, returning their shared capacity.
+- Hovering projectiles acquire and track targets from a fixed hover point once charged. Spread targets prefers different eligible targets within a salvo, and matching hover positions can share line-of-sight checks.
+
+### Function Modules
+
+#### Light Source
+
+- The Light Source function module casts colored light from a marked face as the structure moves. Each light has independent brightness and radius. Choose Steady, Flashing, or Color gradient and control activation with wireless channels or Move set. The flash period ranges from 0.10 to 60 seconds and defaults to 1 second.
+- The light radius can reach 48 blocks, matching the distance at which players receive the light. The default radius is 8 blocks. Older clients connected to an updated server render up to 16 blocks. Entry 170.
+- New Light Source modules default to brightness 15. The gradient editor button reads **+Add Color**.
+- A gradient supports up to 12 colors with separate hold and transition times. Loop gradient returns to the first color. Turn it off to hold the last color until the trigger ends. Mob spawning uses world lighting. Manual revision 303.
+- The gradient color list centers the slim reorder arrows and the grip to the left of each color.
+- Gradient colors, order, and timings save automatically. Back saves the last valid change before returning.
+- With Iris 1.8.14-beta.1, Light Source works with shader packs enabled or disabled. The client adds color to visible surfaces after the shader pack composites the scene. Manual revision 304.
+- Fixed Light Source failing to illuminate blocks with shaders disabled in modpacks that enable stencil on the main render target. The depth copy now uses the same format as the main target.
+
+#### Block Interaction
+
+- Enable Use item and open the item slots to use dyes or block items. Dyes recolor supported Create: Lightworks lamps and the Laser Pointer bundled with Create Aeronautics. Block items place once per trigger using the marked face. Use item defaults to Off for empty-hand right-clicks on vanilla wooden doors, trapdoors, fence gates, buttons, and levers.
+- The Use item control in the module panel now labels the supported items as “Block and Dye only.” The Russian manual covers stock, World placement and the server switch.
+- All three core types have a 9 × 3 stock grid. Load or withdraw items in the grid. The read-only Use item slot above it shows the item the module will use. The module uses the first occupied slot from left to right, top to bottom, and moves on when it empties. Each successful placement spends one item. Dye consumption follows the target's rules.
+- A Heart Core can keep using a sample saved in an older version until you load real stock. Adding stock switches the module to stock and saves the change. Once switched, an empty inventory skips the action. New modules use stock. Turning Use item off keeps the inventory contents. Entry 165, manual revision 306.
+- Datapacks can add blocks with native dye right-click interactions to the `sablelife:block_interaction_dye_targets` block tag. Blueprints and copied configurations carry module settings and saved samples. Real stock saves with the original core. Held item support was introduced in entry 150, manual revision 275.
+- In World mode, Block Interaction can place blocks in midair at Preview’s white cell. The placement cell is next to the reference block position on the marked side. Enlarging the interaction box does not add placement cells. Structure mode still needs a support block in the marked rigid body. Both modes follow native block placement rules and server permissions.
+- The `allowBlockInteractionPlacement` switch under `[modules]` in `sablelife-server.toml` defaults to `true`. Setting it to `false` disables placement in World and Structure modes on all three core types. Dye and empty-hand interactions stay available. Stored blocks can still be withdrawn and are skipped when the module selects dye. Entry 166, manual revision 307.
+- The interaction box has independent X, Y and Z side lengths from 1 to 30 blocks. Older cubic settings migrate to the same value on all three axes. Empty-hand mode uses the nearest supported block, and modules on the same core share a per-tick scan budget.
+
+#### Part Damage Modifier
+
+- New weak points default to Whole block and accept hits from any side of the marked block. Switch to Single face to reuse the marked side and optionally narrow it to a circle with a radius and offsets. Rectangle uses Melee's two-mark workflow to cover up to 32×32 blocks with aligned corner marks on the same part.
+- Vanilla melee, direct projectiles and attacks with a precise block impact can activate weak point rules. Matching weak point rules take precedence over whole-body and part rules. Existing saves retain their selected weak point area. Entry 151, manual revision 278.
+
+#### Visual Effects
+
+- Honeycomb Shield opens from the center of a marked face, holds while triggered and closes afterward. Set its color, size and animation speed, and choose whether it follows the marked part or stays where it appeared. Entry 134.
+- Shield Fracture follows the marked face's orientation. Cracks spread from the impact point, and shards tumble, scatter and fade.
+- Wingtip trail adds thin fading lines at moving marked points. Configure local X, Y and Z offsets, width, opacity, view range and preset or custom RGB color. New trails default to 2 seconds and support up to 8 seconds. Refraction Ribbon remains the default style, and previously drawn segments keep their colors as they fade. Entry 141.
+
+#### Arena Boundary and Entity Pass-Through
+
+- Arena Boundary supports a world-axis-aligned Square in addition to Circle. Boundary checks, preview, inherited stages and summon placement follow the selected shape. The player warning radius stays separate. Entry 139.
+- Entity Pass-Through allows players and mobs to pass through a marked substructure or the whole connected body while triggered. It supports always-on, signal and Move Set triggers. Structure physics and attack hitboxes retain their usual behavior. Entry 131.
+
+### Core Settings, Protection and Factions
+
+#### Terrain Collision and Floor Protection
+
+- Foot marking reopens the marked area's editor. Going back shows that area in the list, and canceling a new mark returns to the list.
+- The Foot Protection Area editor saves the name, dimensions and protection mode automatically. Preview shows the latest settings. Reopening the core returns to the same area's editor. Manual revision 317.
+
+- Protect supporting floor now checks for landings during the same movement sweep used for collision breaking. For unusual feet, Core Settings lets you mark one or more protected foot zones that follow their respective parts. Entry 172.
+- Mark a foot protection area with a single click, then name it and set its X, Y and Z dimensions in the editor. Existing areas keep their bounds. Entry 173.
+- Each core supports up to 32 foot protection areas. Marked Substructure uses the actual collisions of the marked part. The X, Y and Z inputs are disabled in this mode, and the saved dimensions are available when switching back to a custom area. Terrain breaking uses the structure's actual scale, and floor protection can recognize landings from the preceding physics pose. Entry 174.
+- Enable Complete Protection under Marked Substructure to skip all core collision terrain breaking caused by that part, including plant destruction. It works with Protect supporting floor off. Other parts follow the core's collision settings, and attack modules follow their own block breaking settings. Turning off Marked Substructure also clears Complete Protection. Entry 176.
+- Collision terrain breaking can pause while a selected channel is powered and resume when it clears. Module terrain breaking follows each module's settings. Entry 175.
+- Body collision breaking detects grass, flowers and other plants with no solid collision. An optional protection preset covers common plants. Server owners can use `allowSurvivalHeartCoreTerrainBreaking` to protect terrain from Survival Heart Core melee, lasers and blasts while their attacks remain usable. Entries 124 and 128.
+- Releasing a multipart creature with Force Chunk Loading removes its loading tickets. Other creatures retain their own tickets.
+
+#### Override and Factions
+
+- Allow Override and the charge, duration and cooldown inputs are available below Detached limb cleanup on page 7 of Creative Heart Core settings. Turning Allow Override off disables those inputs and keeps the saved times. Manual revision 297.
+- Aim the Override Tool at an active creature to check its status from up to 64 blocks away with a clear view. Hold Use within interaction range to charge. Moving, taking attack damage, releasing Use or leaving range interrupts charging. Charge, control and cooldown default to 5, 15 and 45 seconds. The controlled core uses the operator's faction when available. A bound Command Wand can designate attack targets during control. Entry 148.
+- The Override Tool shows why a core cannot be overridden, including ownership, faction membership and the target whitelist. After enabling Allow Override, select one or more Protected modules on Core Settings page 7. An active trigger on any selected module prevents or interrupts charging. Entry 168.
+- Creative Heart Core settings add Override output channel on page 7. A successful takeover sends one strength-15, one-second pulse to the chosen enabled wireless channel (1–65535) in either Sequence mode. The default, 0, disables the output. The operator hears a private warning once with 3 seconds left, and a low sound marks the end. Entry 148, manual revision 301.
+- The Override HUD stays visible as your aim grazes the creature’s edge or crosses a narrow gap within a margin of up to 0.8 blocks. Preview still requires a clear line of sight. Charging requires aiming directly at a valid body block within interaction reach.
+- The Override Tool sits lower and appears smaller in first person, leaving more of the view clear.
+- Factions administrators create from the core's faction page display Created by Server. The creature joins the new faction, and the administrator can join separately in Details. Existing player factions retain their owners. Entry 169.
+- Redstone Cores can configure an Owner username, player and mob target lists and Priority Targets, and bind or clear an existing faction they are permitted to use. Same-faction and directly allied structures are considered by faction targeting. Entries 146 and 147.
+- Priority Targets accepts individual mob types or whole mods. Eligible listed mobs are preferred during automatic acquisition, with optional list-only targeting for Target Sensor and Target Alignment. Heart Cores can prioritize the attackers that removed the most HP over the last five seconds, with separate counterattack and cooldown durations. Entries 138 and 143.
+
+#### Blueprint Factions and Placement
+
+- Photomancy blueprints carry faction settings and direct allies. Players with permission can bind a local faction, create one or skip the binding. The destination world remembers confirmed mappings. Automated spawn jobs preserve placed, dormant cores while binding is pending, including across restarts. Arena spawns use the configured placement point, including offsets, for boundary checks. Entry 130.
+
+#### Death Effects and Refueling
+
+- Death instant adds Y offset (blocks) for playing its particles and sound above or below the center of the connected body. It ranges from −64 to 64 blocks and defaults to 0. Preview uses the offset, and Restore resets it. Vanish effects after the delay have their own settings. Entry 155, manual revision 297.
+- Restore and Preview share a row on both death effects pages and align with the outer edges of Release and Back.
+- Refuel uses tighter spacing between the bucket input, tank, dump button and bucket output. The output aligns with the item fuel input row, and the tank has evenly spaced graduations with equal top and bottom margins.
+- The configuration guide describes item and fluid refueling separately. An empty item material list only disables item refueling. This documentation update applies to the existing configuration keys, module IDs, channel modes and save fields.
+- Survival Heart Cores hold up to 40,000 mB of one fluid using containers or compatible pipes. Withdraw fluid with a bucket or confirm twice to dump it. Server owners can price fluids by ID or tag. Lava defaults to 60 Energy per bucket. Manual refueling accepts partial buckets, and Auto Refuel can convert one full bucket every eight ticks. Entry 136.
+
+### Tools, Interface and Manual
+
+#### Inspection, Blueprints and Handheld Tools
+
+- Module previews are visible within 256 blocks of a valid marker or relevant limb. Remote previews still require access to the core.
+- Use Search modules at the top of Module previews to filter by name as you type. Selected modules stay checked when hidden by the filter. Manual revision 298.
+- The Wild Encounter Tool uses a thin 3D model in third person, matching the Command Wand's held length. Its first-person pose and inventory icon stay the same.
+- The Override Tool and Command Wand have trident-length third-person models. The Command Wand retains its inventory art and first-person pose.
+- Preview ahead and Test spawn ask you to retry while crafting-table protection is indexing. If surrounding unloaded chunks lack protection records, the message asks you to load those chunks first.
+- New server configurations enable `allowCoreRemoteWithUnsupportedClaims`. Existing worlds keep their configured value, and supported integrations continue enforcing their claim permissions.
+
+#### Commands and Performance
+
+- `/sablelife help` uses separate colors for commands and parameters in chat, with descriptions in white.
+- Run `/sablelife blueprint spawn <name> <true|false> [x y z]` as an administrator to place a blueprint at the surface or at exact coordinates, with optional activation. The command supports name completion. `/sablelife` and `/sablelife help` show command usage. Entries 121 and 122.
+- Operators can use `/sablelife profile` to sample core tick costs and module activity for up to 60 seconds and locate the current, peak or last recorded positions of cores. Entry 140.
+
+#### Data Copier and Item Display
+
+- Data Copier accepts up to 2,000,000 bytes of compressed configuration data and checks that the data can be read back. Its tooltips show clipboard size. Clipboard storage deduplicates by originating account, with active quotas of 64 MiB per account and 2 GiB per world. Operators can check, archive and restore clips with `/sablelife clipboard`.
+- Existing Photomancy blueprints restore Item Display models with their module settings and remapped marks. Large Item Display snapshots are sent in parts to compatible clients, and queued full refreshes restore displays after an interruption.
+
+#### Interface and Manual
+
+- Switching between Sable Life menus preserves the mouse cursor position.
+- Fixed the Russian Sensor Mine Release sound label and restored the Complete Protection instructions to Core Troubleshooting.
+
+- The dashboard's module search field matches the width and edges of Core settings. The Module Manager button's left edge aligns with Wireless Channel.
+- The Add Module screen has a UI density control aligned with Functions, and Back aligns with Presets.
+- The first three dashboard buttons are the same width on Heart and Survival Heart Cores. Release aligns on the left with module help. On Redstone Cores, Language and UI density sit next to Close.
+- In the Manual, Language, UI density and Back match the columns and widths of Signals, Attacks and Functions respectively.
+- Panel buttons center visible glyphs horizontally and vertically, including the Heart Core experience unit, the Blueprint Faction confirmation, and manual illustrations. Protected-block icons and the tank dump confirmation icon are centered in their controls.
+- Russian localization is available, with the original translation by Bill-Fasber. The language picker fits the window, marks the current language and paginates longer lists. The Add Module catalog groups the All view by Signal, Attack and Function. Entry 126.
+- Drafts in Move Sets, Target Alignment, Command Program and Sequence stay bound to their original fields or rows during selection changes.
+- Current instructions consistently use Target Alignment and Heart Core. The channel rename help identifies the Enter key correctly. Target Sensor summaries, forward/backward alignment outputs and Linear Movement collision descriptions match their current behavior. Manual revision 280.
+
+### Addon APIs and Preset Compatibility
+
+- Java addons can register pages with toggles, integers and decimal fields for Heart, Survival Heart or Redstone Cores. Pages sort by ID after the built-in pages, starting at page 8 for a Heart Core. Each core saves values by page and field ID and keeps them when an addon is removed. Entry 158. [Addon API guide](MODULE_ADDON_API.md#core-settings-pages)
+- Addon modules can read their core's registered settings. Addons can listen for server-side core deaths, read internal channels, contribute held module outputs, and pulse a loaded core in the same dimension. Entry 159. [Addon integration guide](MODULE_ADDON_API.md#internal-wireless-channels)
+- Addon pages support localized descriptions and option pickers with stable saved IDs. Addons can read loaded core status, effective factions and existing Target Sensor selections, and check whether a known target passes shared targeting rules. Entry 160. [Core query API](MODULE_ADDON_API.md#core-status-and-target-queries)
+- Addons can search for targets by radius, type and line of sight using existing core rules. Equal searches within a tick share a result. Server events report completed core activation, release and override success. Entry 161. [Target search](MODULE_ADDON_API.md#search-for-targets) · [Core events](MODULE_ADDON_API.md#other-core-lifecycle-notifications)
+- The optional API Demo 1.0.1 addon adds a Heart Core settings page and one signal module to try target search, internal pulses, held signals and nearby lifecycle messages. It supports both 0.1.470 and 0.1.500. Entry 162. [Try the demo](MODULE_ADDON_API.md#try-the-01470-api-demo)
+- Java addons can extend `OverrideToolItem` to share the built-in charge, takeover and feedback. They can keep the built-in HUD or use `CoreOverrideClientApi` to draw their own. Entry 148. [Override API guide](MODULE_ADDON_API.md#heart-core-override)
+- Java addons can use `BodyCombatApi.beginMeleePhase` to submit a validated block contact or a world-space collision box. Each native damage phase shares one hit claim per Heart Core across its body and overlapping Entity Hitboxes. Addons control their own attack timing. Entry 145. [Melee integration guide](COMBAT_API.md#native-melee-phase)
+- Saving, deleting, or reordering other personal presets preserves presets whose datapack or Java addon is missing. They appear again when their module definitions are available.
+
+### Rendering and Mod Compatibility
+
+- Fixed structure health bars disappearing while their names remained visible with shaders enabled. Bars and names now render in the same pass and still respect block occlusion.
+- Fixed multiple structure health bars sometimes showing the same fill with Iris installed and shader packs disabled. Each bar now uses its own health fraction.
+- LittleTiles recovery can finish pending native rebuilds and reuse cached geometry when restoring mesh buffers. It checks the installed rendering interfaces. Toolgun cleanup uses supported interfaces and can fall back to native Sable cleanup.
+- Optional Epic Fight and Iron's Spells adapters check the native classes they use. Iron's Spells 3.16.4 is supported.
+- Let it Walk! keeps attached leg segments during detached cleanup and includes them when recording structures for Arena respawns. Pending death cleanup survives chunk unloads and restarts. Compatible Photomancy blueprints can restore saved Redstone Receiver bindings when both the receiver and Walker core are included.
+- Optional damage integrations support Epic Fight: Nightfall attacks and expanded Scorched Guns 2 weapon types. Native attack phases retain separate hits, and Body and Entity Hitbox contacts in Hybrid mode share one damage claim per phase. Validated Maimed Mobs compatibility excludes virtual hitboxes from crushing.
+- Entity Hitboxes ignore attackerless wall impacts and block suffocation, while supported weapon damage follows the configured hit mode.
+
+## 0.1.469 branch test build
+
+### Heart Core Override
+
+- The Override Tool uses new 16×16 pixel art and a vanilla-style item model with the same held length as the trident. Its third-person pose follows the trident, with a grip near the middle of the shaft and an upright blade face. In first person, the purple blade sits on the underside of the shaft.
+- The Command Wand uses the same thin, trident-length model in third person and keeps its original first-person pose and red-and-purple inventory icon.
+- Enable Allow Override in a Creative Heart Core's settings. Charge, control duration and cooldown default to 5, 15 and 45 seconds. Aim the Override Tool at the body or an attached part to check the status, then hold Use to charge. Releasing, taking attack damage, moving or leaving interaction range interrupts charging. The struck part emits one rising cue per second and a pulse on completion. After control ends, a single cooldown applies to the core for all players.
+- Aim the Override Tool at an active, assembled creature to check its status from up to 64 blocks away in loaded terrain with a clear line of sight. When the target is available but out of interaction range, the HUD prompts you to move closer. Start and hold a charge within interaction range. Manual revision 299.
+- An overridden core temporarily uses the operator's identifiable faction and its own targeting lists. When the operator has no unambiguous faction, the core treats the operator as friendly. Shift-right-click the core with a Command Wand to bind attack orders for the control window. Entry 148. [Java addon API](MODULE_ADDON_API.md#heart-core-override)
+
+### Laser shield blocking
+
+- Laser gains Shield can block. It defaults to Off for new and existing modules. When enabled, a shield raised toward an incoming beam stops that beam. Visual effects and terrain cutting end at the shield, protecting targets behind it. Shield wear follows vanilla rules at the configured damage interval. Entry 149, manual revision 273.
+
+## Unreleased
+
+### Redstone Core target whitelist and factions
+
+- Open Target Whitelist & Factions from Core settings. The Players and Mobs tabs let you exclude automatic targets for this core. The Priority Targets tab lets you prioritize mobs by type or mod. Faction filtering covers Sable Life structures in the same faction or in a directly allied faction. Use Players to exclude individual players.
+- In Factions, assign a permitted existing public or private faction, or select None to clear it. The same choices resolve a pending blueprint faction for this core. These actions only set the current core’s affiliation. World faction management handles membership and alliances, and remembered blueprint mappings are managed separately. Entry 147, manual revision 272.
+
+### Redstone Core Owner username
+
+- Open Core settings from the Redstone Core dashboard to set or clear the Owner username. Target Sensor, Target Alignment, Auto Facing and Linear Movement can use that player when set to Owner. Placement and editing permissions are checked separately. Assembled Redstone Cores run directly. Entry 146, manual revision 271.
+
+### Addon melee collision API
+
+- Java addons can opt in through `BodyCombatApi.beginMeleePhase`. Each native damage stage shares one claim per Heart Core across structural blocks and overlapping Entity Hitboxes. Addons keep their own attack timing, damage calculations, and ordinary entity hits. They can supply a validated block contact or a world-space collision box. Entry 145. [Addon API guide](COMBAT_API.md#native-melee-phase)
+
+### Target Sensor distance output
+
+- Choose Fixed or Distance under Output mode. Distance uses the sensor’s current target to produce a signal from 1 to 15, with higher power for nearer targets and 0 when no target remains. Set the distances for full and minimum power, or enter 0 to use the corresponding detection boundary. With sight memory enabled, an obscured target’s signal uses its last visible position.
+- The distance signal uses the marked face, internal channel, and external frequency. Fixed remains the default for new and existing modules. Switching back restores the saved fixed power and inversion settings. Entry 144, manual revision 270.
+
+### Wingtip trail
+
+- Distortion trail has a Wingtip trail style. Refraction ribbon remains the default, and existing modules keep their original effect.
+- Use a separate module and face mark for each wingtip. Preview shows the emission point. Set each offset from −64 to 64 blocks along the marked part’s local X, Y, or Z axis. Each defaults to zero. Motion above the threshold leaves a thin white line. Existing sections stay in place and fade. Adjust line width, opacity, lifetime, and viewing range. Entry 141, manual revision 268.
+- New Wingtip trails default to a lifetime of 2 seconds and can be set up to 8 seconds. The two styles keep separate lifetime settings. Existing settings are preserved. Manual revision 294.
+- During fast movement or turns, the front of a Wingtip trail follows the mark shown in the current frame. Older segments fade in place.
+- Wingtip trail supports preset and custom RGB colors under Trail color. White is the default. Color changes apply to new segments, and older segments fade with their original colors. Manual revision 296.
+
+### Core performance diagnostics
+
+- Operators and the server console can run `/sablelife profile start [seconds]` to sample briefly, for 15 seconds by default or any duration from 1 to 60 seconds. Use `/sablelife profile report cost` for core tick times or `/sablelife profile report activity` for recorded operation rates. `/sablelife profile stop` ends the sample early.
+- Timing measures server-side core ticks. Activity tracks Target Sensor scans, Block Interaction searches and successful interactions, homing checks and deployments, and Move Set selection passes and starts.
+- Reports show core names, dimensions, world coordinates, and peak tick locations. `/sablelife profile locate <core UUID>` resolves a loaded core's current position and displays the last recorded position for unloaded cores. The chat teleport button fills in a command to go two blocks above that position for the operator to review and run. The report stays in memory for the current server session. Entry 140.
+
+### Survival Heart Core liquid fuel
+
+- Refuel has a narrow 40,000 mB tank aligned with the container slots on the right. It holds one registered fluid at a time. The gauge has a mark every 5,000 mB and a longer mark every 10,000 mB. Put a filled container in the input slot marked with a lava bucket and collect the resulting container from the output slot, or right-click the tank with a filled container to add fluid directly. Left-click the tank with an empty bucket to withdraw 1,000 mB when it holds enough of a fluid that can be bucketed. The tank tooltip shows the right-click and left-click instructions on separate lines. Click the small dump icon below the tank to show a check mark. Click again to empty the tank if its contents still match the first click.
+- Compatible pipes can insert fluid through the input-only NeoForge fluid capability. The tank contents save with the core in the world. Cores placed from blueprints start with an empty tank.
+- Set the Energy value per 1,000 mB in `survivalTokens.fluidDepositValues` using fluid IDs or tags prefixed with `#`. The default `minecraft:lava=60` gives 60 Energy per bucket of lava. Manual Refuel quotes the amount that can be converted, including partial buckets, and settles it with the existing two-click confirmation.
+- Auto Refuel can convert one full 1,000 mB portion of priced fluid at each eight-tick interval and also processes solid fuels. It leaves amounts below 1,000 mB and unpriced fluids in the tank. Entry 136.
+
+### Target Alignment detection inner radius
+
+- Set Detection inner radius from 0 to 31 blocks, below Radius. It defaults to 0, so there is no minimum distance. Target Alignment measures from the marked block and excludes targets closer than the inner radius from its own search, a linked Target Sensor, and Move Set. Preview shows the outer sphere and adds an inner sphere when the setting is above 0. Explicit Command Wand targets and destinations still bypass the distance limits and follow the module's trigger and line-of-sight settings. Entry 137, manual revision 265.
+
+### Target Alignment specified location
+
+- Target Source now offers Specified location. Keep the front mark and use the separate location button to mark a world block. The aim point is one block above it. The six directional outputs, vertical tracking, and line-of-sight setting still apply. Command Wand orders take priority, and alignment returns to the saved location when they end. Switching target sources keeps the location. Blueprint placement remaps it to the copy's new position and orientation. Entry 142, manual revision 269.
+
+### Block Interaction range
+
+- Set each X, Y, and Z side of the interaction box independently from 1 to 30 blocks in steps of 1. Each defaults to 1. An existing single side length is copied to all three axes. World and Structure modes each simulate one empty-hand right-click on the nearest supported block to the reference point. Supported targets are vanilla wooden doors and trapdoors, fence gates, buttons, and levers. Manual revision 266.
+
+### Priority Targets
+
+- Open Priority Targets under the core’s Target Whitelist & Factions screen. Both the priority list and the mob whitelist accept individual mob types or all mobs from a mod. Each list holds up to 256 entries. The passive and neutral groups remain available in the mob whitelist.
+- Automatic targeting applies eligibility, whitelist, and faction rules first. Eligible priority mobs come first when acquiring a new target. When none qualify, ordinary selection continues. Adding priority entries leaves an existing valid lock in place.
+- Lock only listed targets defaults to Off in Target Sensor and Target Alignment. Turn it on to select eligible mobs from the priority list only. Choose a target mode that can select mobs. An empty list yields no target. Target Alignment still accepts explicit Command Wand targets. Entry 138.
+
+### Heart Core targeting priority
+
+- Open the priority panel on page 2 of the core settings to choose one of the four existing strategies. Enable Prioritize Recent Damage to rank eligible attackers by the core HP they removed in the last five seconds. Hits landed by a summon count toward the summon. Equal damage falls back to the selected strategy.
+- Set Counterattack duration and Cooldown duration independently from 1 to 30 seconds. Each defaults to 3 seconds. A hit opens a counterattack window. Targeting returns to the selected strategy during cooldown and can reconsider damage-priority locks. Later hits do not extend either window. The option defaults to Off on new and existing cores. Entry 143.
+
+### Hovering homing projectiles
+
+- After reaching its hover point and completing its charge, each projectile acquires automatic targets from that point. Tracking range continues to use the same fixed point. Spread targets prefers different eligible targets within a salvo. Explicit targets from Command Wand and Move Set follow their existing rules. Manual revision 267.
+
+### Square arena boundary
+
+- Set Arena shape to Circle or Square. A square aligns with the world's X and Z axes. Arena half-side measures from the marked center to an edge. Preview, boss boundary checks, inherited stages, summon placement, and summon returns use the selected shape. The player warning range remains a separate circle. Existing arenas retain Circle. Record the first-stage arena again after changing its shape if future respawns should use the new shape. Entry 139, manual revision 267.
+
+### Stability fixes
+
+- Fixed wireless channels missing a signal already held by a Create Redstone Link. A receiver samples the current strength of the matching frequency once when it registers. The first high reading can trigger a pulse, including on registration. Later signal changes propagate on Create’s usual wireless redstone timing.
+- Fixed missing Let it Walk! legs on Arena respawn. Record Structure now includes leg segments still attached to the hull through Walker joints. Re-record the intact Walker if the existing Arena template is missing its legs.
+- Fixed Let it Walk! walkers losing leg segments after natural spawning with Detached Limb Cleanup enabled. Cleanup checks the Walker joints and keeps segments still attached to the hull, including segments already queued for cleanup. Genuinely detached parts follow the core’s cleanup settings. Segments already removed can be restored from a complete blueprint or backup.
+- After successfully placing a blueprint, a player receives one reminder if a Heart Core they can edit still needs a faction binding. Blueprints with a valid automatic faction mapping are ready to use.
+- Added optional damage compatibility with Epic Fight: Nightfall. Native Pioneer, Broadblade, and Yamato melee attacks can hit living structures, and Yamato's Judgment Cut End preserves its timed damage pulses. Body and Entity Hitbox contacts with the same Heart Core count as one hit per phase. The melee and Judgment Cut End hooks are enabled independently after their interfaces pass validation. Nightfall 3.4.0's effects configuration can still interrupt Judgment Cut End casts on dedicated servers.
+- Fixed Maimed Mobs structure crushing instantly killing a Heart Core through its Entity Hitbox. When the compatibility check passes, Maimed Mobs skips virtual hitboxes and still crushes ordinary mobs.
+- Entity hitboxes ignore attackerless wall impacts and block suffocation so incidental overlap cannot drain the core's health. Weapon damage follows the configured Body, Entity Hitbox, or Hybrid mode.
+- Expanded Scorched Guns 2 damage compatibility covers projectile types, ricochets, electrical arcs, shrapnel, beams, gun melee, explosions, and turrets. Living structures resolve damage according to their Body, Entity Hitbox, or Hybrid mode. Hybrid counts each hit once and preserves separate projectiles and native damage phases. The adapters are based on Unofficial Port 1.1.6.1 and Neoforged 1.5. Each damage hook checks its native interface before enabling on newer versions.
+- Collision check defaults to Off for new Signal Turning modules, matching Auto Facing. Existing modules use their saved setting. Legacy modules with no saved value use On.
+- With Photomancy 1.0.1, Let it Walk! Redstone Control 1.2.0 and later can use this compatibility bridge when the Receiver passes the startup binding-data check. Redstone Receivers placed by the blueprint tool reconnect to the Walker cores placed with them and retain their wireless frequencies. Existing blueprints can restore links when both the Receiver and its target core were saved. If the target was left out, bind the Receiver again after placement.
+- Let it Walk! 1.0.0 Connector and Create-powered Walkers share the existing leg damage routing, hit deduplication, and hull-death cleanup. Version 0.1.5 is still supported.
+- Fixed deactivation for multipart creatures with Force Chunk Loading enabled. Both the core screen and the Creative Release Tool now clear the creature's loading tickets while preserving tickets owned by other creatures.
+- The Survival Heart Core tank can be emptied once the confirmation check mark is visible. A change to the tank contents requires a fresh confirmation.
+- Circular and square arenas check the configured blueprint spawn point, including offsets. Rotated blueprints still align to that point when using Bottom Center.
+- A blueprint awaiting faction binding can retain its placed, dormant core during an automated spawn or respawn. Binding or skipping lets the same core finish activation, including after a restart.
+- With Lock only listed targets enabled on a Redstone Core, an empty list prompts the player to add Priority Targets under Core settings > Target Whitelist & Factions. Manual revision 290.
+- Forward Target Sensors detect targets throughout short, wide cones, including when rotated. Linked Target Alignment and Move Sets can use the same target.
+- Automatic hovering projectiles reuse deployment sight checks for matching hover positions. The configured projectile count still applies.
+- Block Interaction modules on the same core share a per-tick scan budget and queue pending interactions. Each interaction checks for the nearest supported block when it runs.
+
+## 0.1.458
+
+- **Blueprint factions on first placement**. The pending entry shows the source faction's name. When there is no usable local faction, the setup opens on the Create tab with the source settings filled in. Players can confirm creation and binding or skip the faction. Manual revision 264.
+
+- **Wireless Redstone release ramp**. Set Release ramp duration in Ramp mode to lower the current output gradually to zero when the trigger ends. A trigger during the fall continues toward the configured end strength from the current output. A fresh trigger starts from the configured start. It defaults to 0 seconds, which keeps the original Output buffer behavior. A positive duration takes over release in Ramp mode and retains the saved buffer setting. Entry 135, manual revision 263.
+
+## 0.1.457
+
+- **Honeycomb Shield**. Whole hexagonal tiles appear outward from the center of the marked face, forming a flat, roughly circular honeycomb. The shield holds while triggered and closes inward when the trigger stops. Increasing size adds tiles. Hexagon sides are normally 0.5 world blocks and gradually grow above size 3. Set its color and choose whether it follows the marked part or stays at its release position. Pattern animation speed controls both opening and closing. Preview duration applies to the manual preview. Entry 134, manual revision 262.
+
+## 0.1.456
+
+Adds four features to 0.1.452, entries 130–133. See the [release notes](releases/0.1.456_EN.md).
+
+- **Melee knockback control**. At zero Extra knockback, you can turn off Vanilla hurt knockback to deal melee damage without knockback from the module. A positive Extra knockback value applies both kinds of knockback. Returning to zero restores the saved setting. Vanilla hurt knockback is checked by default and applies the small vanilla hurt knockback. Manual revision 259.
+
+- **Melee shield disabling**. Melee can apply the vanilla five-second shield cooldown when a player blocks the hit. An optional shield-break sound plays at the defender for nearby players when the shield is disabled. The defender hears the vanilla cue. The setting defaults to Off for existing Melee modules.
+
+- **Entity Pass-Through test build**. This Function module lets players and mobs pass through one marked substructure or the whole connected creature while triggered. It supports always-on, signal and Move Set triggers. Structure physics and attack hitboxes retain their usual behavior.
+
+- **0.1.452-review.4** updates LittleTiles client mesh recovery. It lets pending rebuilds finish and reuses cached model geometry when restoring vertex buffers.
+
+- **Blueprint faction mapping**. Photomancy blueprints carry faction settings and direct ally references. After placing a blueprint in another world, use the core’s faction tab to bind a local faction, create one, or skip the assignment. Confirmed player mappings are saved in the destination world, and local factions confirm alliances. [Candidate notes](releases/0.1.452_EN.md)
+
+- The **0.1.452 review candidates** improve recovery and compatibility. `review.1` retains saved blueprint jobs when quotas decrease and releases ownership after confirming permanent removal. `review.2` fixes Move Set ordering and target inheritance, weapon previews, concurrent large Item Displays, editor drafts and Data Copier archive restore. `review.3` keeps pending cleanup for Let it Walk leg segments when their chunks unload. [Local candidate notes](releases/0.1.452_EN.md)
+
+- **0.1.452 stability pass**: Weapons check visibility at the muzzle, previews read existing state and inherited targets keep the original expiry. Compatible clients receive large Item Display snapshots in parts and original models stay in saves. The Data Copier verifies saved data, applies a 64 MiB account quota and supports operator status, archive and restore commands. Optional integration contracts and editor draft handling were tightened. [Local candidate notes](releases/0.1.452_EN.md)
+
+- Target Sensors check a player’s chest and shoulders from the marking. Tracking lasers aim at the upper chest and adjust for stance. Target Alignment and Move Set can use a linked Target Sensor. With Line of Sight enabled, sensors, alignment, move conditions, and independently aimed weapons can retain the last visible target for 0–60 seconds, defaulting to zero. A linked Target Sensor supplies its own timer.
+
+- When Photomancy places a blueprint, the Heart Core loads its modules and marks first and then restores each Item Display’s original model automatically. The tool and command both accept existing .nbt files.
+
+- Sable Life logs the exception type and full stack trace when the official Photomancy command fails to load a blueprint file.
+
+- Data Copiers can copy and paste core configurations with nested model items, including grouped models from Yuushya Modelling.
+
+- Data Copier clipboards live in `data/sablelife_clipboards` in the world save. Inventory sync carries references and usage. Identical clipboards from the same originating account share a file. The active world quota is 2 GiB. Existing disk references keep working, and legacy item-stored clipboards can be copied again.
+
+- The server setting `allowSurvivalHeartCoreTerrainBreaking` defaults to On. Off disables terrain damage from Survival Heart Core melee, lasers, and blasts while preserving attacks and module settings.
+
+- The Data Copier now accepts up to 2,000,000 bytes of compressed configuration, up from 1,000,000, to accommodate larger item data in modules such as Item Display. The item tooltip shows the stored size and the limit, starting at zero when empty. The size-limit message also shows the limit.
+
 - **0.1.450 Melee breaking controls**: Grouped at the end of properties; independent flying-debris and block-drop switches, plus inventory samples for the protected list. Existing drop preferences migrate compatibly.
+- Optional integrations check dependency versions and the interfaces they use. LittleTiles, weapon add-ons, Walker, claim protection and Toolgun accept compatible newer releases. Epic Fight and Iron’s Spells also verify native class bytecode. Iron’s Spells 3.16.4 is supported.
 
 - Auto Facing adds decimal local left/right and up/down aim-origin offsets in blocks, defaulting to 0, with positive values for left/up and a 0.1-block wheel step. Vertical offset follows Vertical tracking. Collision check defaults Off for new modules while saved values, marks and sensor bindings remain intact. Wireless Redstone Output buffer now scrolls by 1 second while retaining typed decimal precision. Manual253.
 
@@ -25,7 +403,7 @@
 - Added an independent administrator blueprint command: `/sablelife blueprint spawn <name> <true|false> [x y z]`, with name completion, default surface placement and optional exact coordinates. Its queue and failure cleanup are separate from module and Arena records.
 - Added `/sablelife help`; bare `/sablelife` also lists every command and its concise purpose. Both manuals document the command workflow. Manual revision 242.
 
-Current source version: `0.1.450`.
+Current source version: `0.1.452`.
 - Historical 0.1.440 release preparation includes MIT/template licenses and source dependency lockfiles. At that time, production classes and gameplay resources matched the original 440 test build. Public materials include performance reports; detailed functional evidence stays local.
 
 - Propulsion adds marked-face or fixed world direction selection. Choose North, South, East, West, Up or Down and apply angle offsets. Existing modules retain marked-face behavior. The force point follows the mark, and speed control and both previews use the same direction. Manual revision 240.
@@ -40,6 +418,7 @@ Categorized changes since 0.1.403-fix1: [0.1.403-fix1 → 0.1.440](releases/0.1.
 Included in 0.1.403-fix1: Gyroscope now uses cyan/orange arrows and a green tilt-boundary wireframe through the shared solid-line renderer. Focused native and vanilla/five-shader checks passed; this does not increment the independent feature count.
 
 ## Current source changes
+
 
 - Motion Damping uses a compact single-page editor for all six directions, with smaller number fields and one confirmation button per row. Three-decimal precision, wheel controls and server validation are retained.
 
@@ -269,6 +648,8 @@ Message Display can use the same internal channel number as an Own death output.
 
 The two-column Visual Effects picker shows the current page and total pages in the footer, with left and right buttons for browsing. Both buttons are disabled when there is only one page.
 
+The Shield Fracture effect now starts with a curved shield face. Cracks spread from the impact point, and individual shards tumble, scatter, and fade. The speed setting adjusts when the shield breaks and how far the shards scatter.
+
 Part Break's Required health loss field adjusts by 5 per scroll step.
 
 The Damage Accumulation Trigger's Damage threshold adjusts by 5 per scroll step.
@@ -325,7 +706,7 @@ Default material values:
 ### Module visuals, interaction and damage compatibility
 
 - Fixed missed contacts at the edges of maximum-size entity hitboxes spanning section boundaries. The query coverage is tracked per section storage and resets when large hitboxes are removed. All 397 related native checks passed. See the hitbox stress report.
-- Block Interaction supports World and Marked Structure modes, single and repeated interaction, a default one-block area and a maximum side length of three blocks, start distance and offsets. It interacts only with the nearest supported block and skips UI interactions such as chests and crafting tables. Internal interactions are no longer blocked by the creature's own interaction protection.
+- Block Interaction supports World and Marked Structure modes, single and repeated interaction, start distance and offsets. Each axis of the box can be 1–30 blocks and defaults to one block. It interacts only with the nearest supported block and skips UI interactions such as chests and crafting tables. The creature's own interaction protection allows internal module interactions.
 - Continuous laser beams follow moving parts and support colors. Particle visuals remain available; the old default visual and untranslated style labels were fixed. The two sweep axes have separate speeds, extra-particle spacing is adjustable, and continuous beams interpolate between compatible frames.
 - Flamethrower supports Cone/Fan patterns, fan angle and end thickness. Attraction supports a directional funnel and stable intake. Screen shake still works when facing away from its source and has an adjustable frequency.
 - Radial blur has adjustable strength, duration, and clear-center radius. It centers on the emitter while visible and on the screen when the emitter is behind the camera.

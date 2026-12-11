@@ -8,7 +8,10 @@
     "RespawnBlueprintNbtMixin",
     "RespawnBuildDiagnosticsMixin",
     "BlueprintToolFailureDiagnosticsMixin",
-    "BlueprintToolFailureMessageMixin"
+    "BlueprintFileLoadDiagnosticsMixin",
+    "BlueprintToolFailureMessageMixin",
+    "BlueprintCommandFactionActorMixin",
+    "BlueprintToolFactionActorMixin"
   ],
   "injectors": {
     "defaultRequire": 1

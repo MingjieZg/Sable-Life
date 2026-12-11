@@ -48,7 +48,13 @@ side="BOTH"
 [[dependencies.${mod_id}]]
 modId="sable_schematic_api"
 type="optional"
-versionRange="[1.0.1,)"
+# Keep dependency versions in the runtime bridge check so older installations can still start Sable Life.
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.${mod_id}]]
+modId="letitwalk_remote"
+type="optional"
 ordering="AFTER"
 side="BOTH"
 
@@ -60,3 +66,12 @@ config="sablelife.photomancy.mixins.json"
 
 [[mixins]]
 config="sablelife.littletiles.mixins.json"
+
+[[mixins]]
+config="sablelife.entity-pass-through.mixins.json"
+
+[[mixins]]
+config="sablelife.maimed-mobs.mixins.json"
+
+[[mixins]]
+config="sablelife.nightfall.mixins.json"

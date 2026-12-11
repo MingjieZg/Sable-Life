@@ -6,9 +6,11 @@ import dev.rew1nd.sableschematicapi.api.blueprint.survival.*;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.SubLevelHelper;
 import dev.sablelife.SableLife;
+import dev.sablelife.compat.letitwalk.WalkerLegDamage;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.ownership.ArenaRespawns;
 import dev.sablelife.ownership.ArenaRespawnLimits;
+import dev.sablelife.ownership.BlueprintCleanup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.*;
@@ -18,12 +20,17 @@ import java.util.*;
 public final class PhotomancyRespawnBridge {
  private static final ThreadLocal<Build> DIRECT_BUILD=new ThreadLocal<>();
  public static void observePlacement(dev.rew1nd.sableschematicapi.api.blueprint.BlueprintPlaceSession session){var build=DIRECT_BUILD.get();if(build!=null&&build.session==null&&build.blueprint.subLevels().stream().allMatch(part->session.mapSubLevel(part.sourceUuid())!=null))build.session=session;}
- private static final ThreadLocal<SableBlueprint> TRUSTED=new ThreadLocal<>();
- public static boolean trusted(SableBlueprint blueprint){return TRUSTED.get()==blueprint;}
+ private static final ThreadLocal<Build> ACTIVE_BUILD=new ThreadLocal<>();
+ public static boolean trusted(SableBlueprint blueprint){var build=ACTIVE_BUILD.get();return build!=null&&build.blueprint==blueprint;}
+ static boolean trustedFaction(dev.rew1nd.sableschematicapi.api.blueprint.BlueprintPlaceSession session){
+  var build=ACTIVE_BUILD.get();return build!=null&&!build.spawnGeometry&&(build.legacyIncremental||build.session==session);
+ }
  public static CompoundTag capture(HeartBlockEntity heart,Vec3 center){
   var level=(ServerLevel)heart.getLevel();var root=Sable.HELPER.getContaining(level,heart.getBlockPos());if(root==null||root.isRemoved())throw new IllegalArgumentException("unassembled");
+  var bodies = new LinkedHashSet<>(SubLevelHelper.getConnectedChain(root));
+  bodies.addAll(WalkerLegDamage.blueprintAttachments(level, bodies));
   var ids=new LinkedHashSet<UUID>();long visits=0;
-  for(var body:SubLevelHelper.getConnectedChain(root)){
+  for(var body:bodies){
    var b=body.getPlot().getBoundingBox();if(body.isRemoved()||b==null)throw new IllegalArgumentException("invalid_structure");
    visits+=((long)b.maxX()-b.minX()+1)*((long)b.maxY()-b.minY()+1)*((long)b.maxZ()-b.minZ()+1);
    ArenaRespawnLimits.check("scan",visits,dev.sablelife.SableLifeServerConfig.arenaCaptureScanVoxels());
@@ -47,9 +54,19 @@ public final class PhotomancyRespawnBridge {
  private static final class Build implements ArenaRespawns.Build {
   final UUID tickGroup=UUID.randomUUID();
   final SableBlueprint blueprint;final BlueprintBuildProgress progress;final BlueprintPlacementPlan plan;
+  final CompoundTag rollbackPlots;
   final boolean legacyIncremental,spawnGeometry;boolean directDone;dev.rew1nd.sableschematicapi.api.blueprint.BlueprintPlaceSession session;
   Build(CompoundTag template,CompoundTag saved,Vec3 center){this(template,saved,center,null,false);}
-  Build(CompoundTag template,CompoundTag saved,Vec3 center,org.joml.Quaterniond rotation,boolean spawn){blueprint=SableBlueprint.load(template);progress=saved.isEmpty()?new BlueprintBuildProgress():BlueprintBuildProgress.load(saved);plan=spawn?SpawnTemplateBridge.plan(blueprint,center,rotation):BlueprintPlacementPlan.legacy(blueprint,center);spawnGeometry=spawn;directDone=saved.getBoolean("SableLifeDirectDone");legacyIncremental=!saved.isEmpty()&&!saved.getBoolean("SableLifeDirect");}
+  Build(CompoundTag template,CompoundTag saved,Vec3 center,org.joml.Quaterniond rotation,boolean spawn){
+   blueprint=SableBlueprint.load(template);
+   progress=saved.isEmpty()?new BlueprintBuildProgress():BlueprintBuildProgress.load(saved);
+   plan=spawn?SpawnTemplateBridge.plan(blueprint,center,rotation):BlueprintPlacementPlan.legacy(blueprint,center);
+   rollbackPlots=saved.getCompound(BlueprintCleanup.PLOT_CENTERS).copy();
+   spawnGeometry=spawn;directDone=saved.getBoolean("SableLifeDirectDone");legacyIncremental=!saved.isEmpty()&&!saved.getBoolean("SableLifeDirect");
+  }
+  private void recordRollbackPlot(dev.ryanhcode.sable.sublevel.ServerSubLevel body){
+   rollbackPlots.putLong(body.getUniqueId().toString(),body.getPlot().getCenterBlock().asLong());
+  }
   @Override public AABB bounds(){if(spawnGeometry)return SpawnTemplateBridge.bounds(blueprint,plan);var b=blueprint.hasCanonicalBounds()?blueprint.canonicalBounds():blueprint.rootBounds();return new AABB(b.minX(),b.minY(),b.minZ(),b.maxX(),b.maxY(),b.maxZ()).move(plan.originVec3());}
   @Override public String step(ServerLevel level){
    if(!legacyIncremental)return placeDirect(level);
@@ -59,7 +76,7 @@ public final class PhotomancyRespawnBridge {
    if(directDone){dev.sablelife.ownership.ArenaBuildTicks.release(level,bodies());return "DONE";}
    if(!progress.placedSubLevels().isEmpty())throw new IllegalStateException("Incomplete direct placement must be cancelled, not placed again");
    // Same synchronous placer as Photomancy's blueprint tool; no cross-tick pose overrides.
-   var previous=TRUSTED.get();var previousBuild=DIRECT_BUILD.get();TRUSTED.set(blueprint);DIRECT_BUILD.set(this);
+   var previous=ACTIVE_BUILD.get();var previousBuild=DIRECT_BUILD.get();ACTIVE_BUILD.set(this);DIRECT_BUILD.set(this);
    try{
     var result=SableBlueprintPlacer.place(level,blueprint,plan);
     result.diagnostics().logSummary(com.mojang.logging.LogUtils.getLogger(),"Arena direct respawn");
@@ -72,19 +89,30 @@ public final class PhotomancyRespawnBridge {
     }
     directDone=true;return "DONE";
    }finally{
-    if(session!=null){for(var part:blueprint.subLevels()){var body=session.placedSubLevel(part.id());var origin=session.placedBlockOrigin(part.id());if(body!=null&&origin!=null)progress.recordPlacedSubLevel(part,body.getUniqueId(),origin);}session.allocatedUuidMap().forEach(progress::recordAllocatedUuid);}
-    if(previous==null)TRUSTED.remove();else TRUSTED.set(previous);
+    if(previous==null)ACTIVE_BUILD.remove();else ACTIVE_BUILD.set(previous);
     if(previousBuild==null)DIRECT_BUILD.remove();else DIRECT_BUILD.set(previousBuild);
+    if(session!=null){
+     for(var part:blueprint.subLevels()){
+      var body=session.placedSubLevel(part.id());var origin=session.placedBlockOrigin(part.id());
+      if(body!=null&&origin!=null){recordRollbackPlot(body);progress.recordPlacedSubLevel(part,body.getUniqueId(),origin);}
+     }
+     session.allocatedUuidMap().forEach(progress::recordAllocatedUuid);
+    }
    }
   }
   private String stepLegacy(ServerLevel level){
-   var previous=TRUSTED.get();TRUSTED.set(blueprint);
-   dev.sablelife.ownership.ArenaBuildTicks.hold(level,tickGroup,bodies());
-   try{stabilize(level);var result=SableBlueprintIncrementalPlacer.step(level,blueprint,plan,progress,new BlueprintBuildTickBudget(128,16,8,2000000),BlueprintBuildMaterialBudget.UNLIMITED);
+   var previous=ACTIVE_BUILD.get();ACTIVE_BUILD.set(this);
+   try{dev.sablelife.ownership.ArenaBuildTicks.hold(level,tickGroup,bodies());stabilize(level);var result=SableBlueprintIncrementalPlacer.step(level,blueprint,plan,progress,new BlueprintBuildTickBudget(128,16,8,2000000),BlueprintBuildMaterialBudget.UNLIMITED);
     dev.sablelife.ownership.ArenaBuildTicks.hold(level,tickGroup,bodies());
     if(result.status()==BlueprintBuildStatus.FAILED)throw new IllegalStateException("Photomancy build failed: "+result.message().getString());
     stabilize(level);if(result.status()==BlueprintBuildStatus.DONE)dev.sablelife.ownership.ArenaBuildTicks.release(level,bodies());return result.status().name();}
-   finally{if(previous==null)TRUSTED.remove();else TRUSTED.set(previous);}
+   finally{
+    if(previous==null)ACTIVE_BUILD.remove();else ACTIVE_BUILD.set(previous);
+    var container=dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(level);
+    if(container!=null)for(var placed:progress.placedSubLevels().values()){
+     if(container.getSubLevel(placed.placedUuid()) instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel body)recordRollbackPlot(body);
+    }
+   }
   }
   private void stabilize(ServerLevel level){
    var container=dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(level);var physics=dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem.get(level);if(container==null||physics==null)return;
@@ -126,7 +154,12 @@ public final class PhotomancyRespawnBridge {
     }
    }
   }
-  @Override public CompoundTag save(){var tag=progress.save();if(!legacyIncremental){tag.putBoolean("SableLifeDirect",true);tag.putBoolean("SableLifeDirectDone",directDone);}return tag;}
+  @Override public CompoundTag save(){
+   var tag=progress.save();
+   if(!rollbackPlots.isEmpty())tag.put(BlueprintCleanup.PLOT_CENTERS,rollbackPlots.copy());
+   if(!legacyIncremental){tag.putBoolean("SableLifeDirect",true);tag.putBoolean("SableLifeDirectDone",directDone);}
+   return tag;
+  }
   @Override public float fraction(){if(!legacyIncremental)return directDone?1:0;int done=0;for(int i=0;i<Math.min(progress.currentSubLevelIndex(),blueprint.subLevels().size());i++)done+=blueprint.subLevels().get(i).blocks().size();done+=progress.currentBlockIndex();return Math.min(.99F,done/(float)Math.max(1,blueprint.blockCount()));}
   @Override public HeartBlockEntity heart(ServerLevel level){
    for(var part:blueprint.subLevels()){

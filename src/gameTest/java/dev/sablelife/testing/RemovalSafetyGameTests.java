@@ -4,10 +4,13 @@ import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
+import net.minecraft.commands.CommandSource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.*;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.*;
+import java.util.ArrayList;
 import java.util.List;
 
 @GameTestHolder("sablelife_cleanup_regression_tests") @PrefixGameTestTemplate(false)
@@ -124,29 +127,46 @@ public final class RemovalSafetyGameTests {
         ownership.bind(fragment, core.creatureId());
         ownership.bind(distant, core.creatureId());
         ownership.bind(unknown, unknownOwner);
-        var source = level.getServer().createCommandSourceStack().withLevel(level).withPosition(fragment.getCenter());
+        var reports = new ArrayList<String>();
+        var source = level.getServer().createCommandSourceStack().withLevel(level).withPosition(fragment.getCenter())
+                .withSource(new CommandSource() {
+                    @Override public void sendSystemMessage(Component message) { reports.add(message.getString()); }
+                    @Override public boolean acceptsSuccess() { return true; }
+                    @Override public boolean acceptsFailure() { return true; }
+                    @Override public boolean shouldInformAdmins() { return false; }
+                });
         var commands = level.getServer().getCommands();
         commands.performPrefixedCommand(source, "sablelife cleanup scan radius 3");
-        h.runAfterDelay(3, () -> {
-            h.assertTrue(level.getBlockState(fragment).is(Blocks.IRON_BLOCK), "Scan deleted a block");
-            commands.performPrefixedCommand(source.withPermission(0), "sablelife cleanup apply radius 3");
-        });
-        h.runAfterDelay(6, () -> {
-            h.assertTrue(level.getBlockState(fragment).is(Blocks.IRON_BLOCK), "Non-operator ran cleanup");
-            commands.performPrefixedCommand(source, "sablelife cleanup apply radius 3");
-        });
-        h.runAfterDelay(12, () -> {
-            h.assertTrue(level.getBlockState(fragment).isAir() && ownership.owner(fragment) == null, "Radius did not clear detached owned block");
-            h.assertTrue(level.getBlockState(distant).is(Blocks.IRON_BLOCK), "Radius deleted a distant block");
-            h.assertTrue(level.getBlockState(unknown).is(Blocks.IRON_BLOCK), "Cleanup guessed that an unknown core was deleted");
-            h.assertTrue(level.getBlockEntity(core.getBlockPos()) == core, "Cleanup deleted live core");
-            commands.performPrefixedCommand(source, "sablelife cleanup apply all");
-        });
-        h.runAfterDelay(20, () -> {
-            h.assertTrue(level.getBlockState(distant).isAir() && ownership.owner(distant) == null, "All did not clear distant fragment");
-            h.assertTrue(level.getBlockState(unknown).is(Blocks.IRON_BLOCK), "All deleted an unverified block");
-            h.succeed();
-        });
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertTrue(reports.stream().anyMatch(message -> message.startsWith("Scan complete")),
+                        "Waiting for residue scan: " + reports))
+                .thenExecute(() -> {
+                    h.assertTrue(level.getBlockState(fragment).is(Blocks.IRON_BLOCK), "Scan deleted a block");
+                    reports.clear();
+                    commands.performPrefixedCommand(source.withPermission(0), "sablelife cleanup apply radius 3");
+                    h.assertTrue(reports.stream().anyMatch(message -> message.startsWith("Incorrect argument")
+                                    || message.startsWith("Unknown")),
+                            "Non-operator was not denied: " + reports);
+                    h.assertTrue(level.getBlockState(fragment).is(Blocks.IRON_BLOCK), "Non-operator ran cleanup");
+                    reports.clear();
+                    commands.performPrefixedCommand(source, "sablelife cleanup apply radius 3");
+                })
+                .thenWaitUntil(() -> h.assertTrue(reports.stream().anyMatch(message -> message.startsWith("Cleanup complete")),
+                        "Waiting for radius cleanup: " + reports))
+                .thenExecute(() -> {
+                    h.assertTrue(level.getBlockState(fragment).isAir() && ownership.owner(fragment) == null, "Radius did not clear detached owned block");
+                    h.assertTrue(level.getBlockState(distant).is(Blocks.IRON_BLOCK), "Radius deleted a distant block");
+                    h.assertTrue(level.getBlockState(unknown).is(Blocks.IRON_BLOCK), "Cleanup guessed that an unknown core was deleted");
+                    h.assertTrue(level.getBlockEntity(core.getBlockPos()) == core, "Cleanup deleted live core");
+                    reports.clear();
+                    commands.performPrefixedCommand(source, "sablelife cleanup apply all");
+                })
+                .thenWaitUntil(() -> h.assertTrue(reports.stream().anyMatch(message -> message.startsWith("Cleanup complete")),
+                        "Waiting for full cleanup: " + reports))
+                .thenExecute(() -> {
+                    h.assertTrue(level.getBlockState(distant).isAir() && ownership.owner(distant) == null, "All did not clear distant fragment");
+                    h.assertTrue(level.getBlockState(unknown).is(Blocks.IRON_BLOCK), "All deleted an unverified block");
+                }).thenSucceed();
     }
 
     @GameTest(template="combat",batch="residue_external_core_delete",timeoutTicks=80)

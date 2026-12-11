@@ -27,7 +27,9 @@ public final class SignalTurnGameTests {
     }
     @GameTest(template="combat",batch="signal_turn_life",timeoutTicks=30)
     public static void LifeCoreRotatesAndOpposingSignalsStopItWithoutTrackingATarget(GameTestHelper h){
-        var c=fixture(h,false,false);var m=module(c);m.edit("turnCollision",0,"");c.wireless().programOutputs("test_turn",Map.of(0,7));c.modules().tick(c);h.assertTrue(state(c,0).equals("turning"),"Manual signal did not claim rotation");
+        var c=fixture(h,false,false);var m=module(c);
+        h.assertTrue(m.value("turnCollision") == 0, "New signal turning module should default to collision check Off");
+        c.wireless().programOutputs("test_turn",Map.of(0,7));c.modules().tick(c);h.assertTrue(state(c,0).equals("turning"),"Manual signal did not claim rotation");
         h.runAfterDelay(4,()->{var front=ContactBox.rotate(new Quaterniond(m.anchors().getFirst().body(c).logicalPose().orientation()),new Vec3(0,0,-1));h.assertTrue(front.x<-.03,"Actual body failed to rotate from analog signal");m.edit("turnRightChannel",1,"");c.modules().tick(c);});
         h.runAfterDelay(5,()->{c.modules().tick(c);h.assertTrue(state(c,0).equals("no_input"),"Equal opposing input did not stop yaw");c.wireless().master(false);c.modules().tick(c);h.assertTrue(state(c,0).equals("idle"),"Master Off retained manual rotation");h.succeed();});
     }
@@ -39,7 +41,7 @@ public final class SignalTurnGameTests {
     }
     @GameTest(template="combat",batch="signal_turn_partial",timeoutTicks=30)
     public static void GroundBlockedPitchStillAllowsHorizontalSignalTurning(GameTestHelper h){
-        var c=fixture(h,false,true);for(var p:BlockPos.betweenClosed(h.absolutePos(new BlockPos(0,5,0)),h.absolutePos(new BlockPos(9,5,9))))h.getLevel().setBlockAndUpdate(p,Blocks.STONE.defaultBlockState());var m=module(c);m.edit("turnSpeed",180,"");m.edit("turnDownChannel",1,"");c.wireless().programOutputs("test_turn",Map.of(0,15));c.modules().tick(c);
+        var c=fixture(h,false,true);for(var p:BlockPos.betweenClosed(h.absolutePos(new BlockPos(0,5,0)),h.absolutePos(new BlockPos(9,5,9))))h.getLevel().setBlockAndUpdate(p,Blocks.STONE.defaultBlockState());var m=module(c);m.edit("turnCollision",1,"");m.edit("turnSpeed",180,"");m.edit("turnDownChannel",1,"");c.wireless().programOutputs("test_turn",Map.of(0,15));c.modules().tick(c);
         h.assertTrue(state(c,0).equals("partial"),"Ground fixture did not isolate a blocked pitch");
         h.runAfterDelay(6,()->{var front=ContactBox.rotate(new Quaterniond(m.anchors().getFirst().body(c).logicalPose().orientation()),new Vec3(0,0,-1));h.assertTrue(front.x<-.1&&Math.abs(front.y)<.1,"Blocked vertical axis stopped clear yaw or penetrated floor");h.succeed();});
     }
@@ -136,10 +138,17 @@ public final class SignalTurnGameTests {
         var turn = module(core);
         turn.edit("turnRightSource", 1, "");
         turn.edit("turnRightChannel", 2, "");
+        turn.edit("turnCollision", 1, "");
         var legacy = turn.save();
+        h.assertTrue(VirtualModule.load(legacy).value("turnCollision") == 1
+                        && ModulePreset.create(legacy).value("turnCollision") == 1,
+                "Saved or preset collision check On was lost");
         var settings = legacy.getCompound("Settings");
-        for (String field : List.of("turnMode", "turnMinYaw", "turnMaxYaw")) settings.remove(field);
+        for (String field : List.of("turnMode", "turnMinYaw", "turnMaxYaw", "turnCollision")) settings.remove(field);
         var loaded = VirtualModule.load(legacy);
+        h.assertTrue(loaded.value("turnCollision") == 1
+                        && VirtualModule.load(loaded.save()).value("turnCollision") == 1,
+                "Legacy module without collision settings did not keep the previous default");
         h.assertTrue(loaded.value("turnMode") == 0 && loaded.value("turnRightSource") == 1
                 && loaded.value("turnRightChannel") == 2 && !loaded.anchors().isEmpty(), "Legacy signal settings changed");
         h.assertTrue(loaded.value("turnMinYaw") == -90 && loaded.value("turnMaxYaw") == 90, "Legacy module missed random defaults");

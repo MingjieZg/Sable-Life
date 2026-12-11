@@ -4,10 +4,10 @@ import dev.sablelife.attack.ContactBox;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.sense.SensorGeometry;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaterniond;
@@ -18,7 +18,11 @@ public final class TargetNavigation {
     public static final List<String> DIRECTIONS=List.of("Left","Right","Up","Down","Forward","Backward");
     private static final class State {
         UUID target;
+        final SightMemory memory = new SightMemory();
+        final SightMemory.SourceLink sourceLink = new SightMemory.SourceLink();
+        int revision;
         long nextSearch;
+        boolean damageFocus;
         int lastTurn = 1;
         String name = "";
         int left, right, up, down, forward, backward;
@@ -36,6 +40,13 @@ public final class TargetNavigation {
     public int right(UUID id) { var state = states.get(id); return state == null ? 0 : state.right; }
     public int up(UUID id) { var state = states.get(id); return state == null ? 0 : state.up; }
     public int down(UUID id) { var state = states.get(id); return state == null ? 0 : state.down; }
+    public static boolean worldPoint(VirtualModule module) {
+        return module.type().equals("navigation") && module.value("facingSource") == 2;
+    }
+    public static boolean hasWorldPoint(HeartBlockEntity heart, VirtualModule module) {
+        return worldPoint(module) && module.arenaCenter() != null && heart.getLevel() != null
+                && heart.getLevel().dimension().location().toString().equals(module.arenaDimension());
+    }
     public static Direction front(VirtualModule module) {
         int configured = (int) module.value("navigationFront");
         Direction face = configured == 0 ? module.anchors().getFirst().face()
@@ -46,44 +57,181 @@ public final class TargetNavigation {
     public static Vec3 worldFront(HeartBlockEntity heart, VirtualModule module) {
         return ContactBox.rotate(new Quaterniond(module.anchors().getFirst().body(heart).logicalPose().orientation()), Vec3.atLowerCornerOf(front(module).getNormal()));
     }
-    private boolean eligible(ServerLevel level, HeartBlockEntity heart, VirtualModule module, LivingEntity entity, Vec3 center) {
-        if (!entity.isAlive() || entity.isSpectator() || entity instanceof Player p && p.isCreative()&&module.value("target")!=4) return false;
-        if (!ModuleTargets.matches(entity,module)) return false;
-        Vec3 point = SableBodyProbe.toWorld(level, entity.getBoundingBox().getCenter());
-        if (point.distanceToSqr(center) > Math.pow(module.value("radius"), 2)) return false;
-        return module.value("lineOfSight") != 0 || ModuleTargets.visible(level, heart.creatureId(),
-                SensorGeometry.sightStart(center, point.subtract(center), new Quaterniond(module.anchors().getFirst().body(heart).logicalPose().orientation())), entity);
+    private boolean sees(ServerLevel level, HeartBlockEntity heart, VirtualModule module, Vec3 center,
+                         Quaterniond orientation, LivingEntity target) {
+        return !SightMemory.enabled(module) || ModuleTargets.sensed(level, heart, center, orientation, target, Set.of());
     }
+
     private CommandTarget.Aim aim(ServerLevel level, HeartBlockEntity heart, VirtualModule module, State state,
                                   Vec3 center, Quaterniond orientation) {
+        boolean sight = SightMemory.enabled(module);
+        if (!sight || state.revision != heart.modules().revision()) {
+            state.memory.clear();
+            state.sourceLink.clear();
+        }
+        state.revision = heart.modules().revision();
         var order = heart.modules().commandTarget().current(level, CommandTarget.TARGET_ALIGNMENT);
         if (order != null) {
-            state.target = null;
-            state.nextSearch = 0;
+            resetTarget(state);
             var aim = order.resolve(level, module.value("target") == 4);
-            if (aim == null || module.value("lineOfSight") != 0) return aim;
-            var start = SensorGeometry.sightStart(center, aim.point().subtract(center), orientation);
-            return SensorGeometry.commandVisible(level, heart, start, aim.point(), order.lifeId()) ? aim : null;
+            return aim == null || sight && !pointVisible(level, heart, center, orientation, aim.point(), order.lifeId()) ? null : aim;
         }
-        LivingEntity target = ModuleTargets.resolveForModule(level,state.target,heart,module);
-        if (level.getGameTime() >= state.nextSearch || target != null && !target.isAlive()) {
-            state.nextSearch = level.getGameTime() + 5;
-            if (module.value("targetLock") != 0 || target == null || !eligible(level, heart, module, target, center)) {
-                target = ModuleTargets.queryForModule(level, heart, module, new AABB(center, center).inflate(module.value("radius") + 2),
-                        e -> eligible(level, heart, module, e, center)).stream()
-                        .min(ModuleTargets.comparator(heart,e -> SableBodyProbe.toWorld(level, e.getBoundingBox().getCenter()).distanceToSqr(center))
-                                .thenComparing(e -> e.getUUID().toString())).orElse(null);
+        if (worldPoint(module)) {
+            resetTarget(state);
+            if (!hasWorldPoint(heart, module)) return null;
+            var point = module.arenaCenter();
+            if (sight && !pointVisible(level, heart, center, orientation, point, null)) return null;
+            return new CommandTarget.Aim(point, BlockPos.containing(point).toShortString());
+        }
+        double range = module.value("radius");
+        double inner = module.value("innerRadius");
+        double rangeSquared = range * range;
+        double innerSquared = inner * inner;
+        if (module.value("facingSource") == 1) {
+            state.target = null;
+            state.memory.clear();
+            var source = heart.modules().events().sensorAim(heart, module.facingSensorId());
+            var sensor = heart.modules().find(module.facingSensorId());
+            var target = source == null || sensor == null ? null : ModuleTargets.resolveForModule(level, source.id(), heart, sensor);
+            if (sensor == null || !ModuleTargets.matchesTrackingTarget(heart, sensor, target)
+                    || !ModuleTargets.passesPriorityFilter(heart, module, target)) {
+                state.sourceLink.clear();
+                return null;
             }
-            state.target = target == null ? null : target.getUUID();
+            var point = state.sourceLink.follow(module.facingSensorId(), source, sight,
+                    candidate -> withinRange(candidate.distanceToSqr(center), innerSquared, rangeSquared),
+                    ignored -> sees(level, heart, module, center, orientation, target));
+            return point == null ? null : new CommandTarget.Aim(point, target.getName().getString());
+        }
+        if (module.value("trigger") == 4 && heart.modules().moveTarget(module.id()) != null) {
+            state.target = null;
+            state.memory.clear();
+            var inherited = heart.modules().moveAim(module.id());
+            var target = inherited == null ? null : ModuleTargets.resolveForModule(level, inherited.id(), heart, module);
+            if (!ModuleTargets.matchesTrackingTarget(heart, module, target)) {
+                state.sourceLink.clear();
+                return null;
+            }
+            var action = heart.modules().moveAction(module.id());
+            if (action != null) {
+                var point = state.sourceLink.follow(action.table(), inherited, sight,
+                        candidate -> withinRange(candidate.distanceToSqr(center), innerSquared, rangeSquared),
+                        ignored -> sees(level, heart, module, center, orientation, target));
+                return point == null ? null : new CommandTarget.Aim(point, target.getName().getString());
+            }
+            state.sourceLink.clear();
+            if (!withinRange(inherited.point().distanceToSqr(center), innerSquared, rangeSquared)
+                    || !sees(level, heart, module, center, orientation, target)) return null;
+            return new CommandTarget.Aim(inherited.point(), target.getName().getString());
+        }
+        state.sourceLink.clear();
+        long now = level.getGameTime();
+        int ticks = SightMemory.ticks(module);
+        var last = state.memory.aimAt(now);
+        var target = ModuleTargets.resolveForModule(level, state.target, heart, module);
+        Vec3 targetPoint = null;
+        boolean visible = false;
+        if (ModuleTargets.matchesTrackingTarget(heart, module, target) && !(state.memory.obscured() && last == null)) {
+            var point = SableBodyProbe.toWorld(level, target.getBoundingBox().getCenter());
+            boolean withinCurrent = withinRange(point.distanceToSqr(center), innerSquared, rangeSquared);
+            boolean withinLast = last != null && withinRange(last.point().distanceToSqr(center), innerSquared, rangeSquared);
+            if (withinCurrent || withinLast) {
+                if (SightMemory.canRecheck(center, point) && sees(level, heart, module, center, orientation, target)) {
+                    if (withinCurrent) {
+                        targetPoint = point;
+                        visible = true;
+                    }
+                } else if (withinLast) {
+                    var recalled = state.memory.remember(now, ticks);
+                    if (recalled != null) targetPoint = recalled.point();
+                }
+            }
+        }
+        if (targetPoint == null) {
+            state.target = null;
+            state.memory.clear();
+            state.damageFocus = false;
+            target = null;
+        }
+        if (now >= state.nextSearch) {
+            boolean reacquire = state.target == null || visible && module.value("targetLock") != 0;
+            boolean fallback = state.damageFocus && heart.damagePriorityCooldown(now) != 0;
+            if (reacquire || fallback || heart.damagePriorityActive(now)) {
+                state.nextSearch = now + 5;
+                var candidates = reacquire || fallback
+                        ? searchCandidates(level, heart, module, center, range)
+                        : ModuleTargets.damageChallengers(level, heart, state.target, module);
+                if (fallback) state.damageFocus = false;
+                var selected = select(level, heart, module, center, orientation, innerSquared, rangeSquared, candidates);
+                if (selected != null) {
+                    target = selected.entity();
+                    targetPoint = selected.point();
+                    visible = true;
+                    state.target = target.getUUID();
+                    state.damageFocus = heart.targetDamageScore(state.target, now) > 0;
+                } else if (reacquire) {
+                    target = null;
+                    state.target = null;
+                    state.damageFocus = false;
+                }
+            }
         }
         if (target == null) return null;
-        var point = SableBodyProbe.toWorld(level, target.getBoundingBox().getCenter());
-        double range = module.value("radius");
-        if (point.distanceToSqr(center) > range * range) {
-            state.target = null;
-            return null;
+        if (ticks > 0 && visible) state.memory.see(target.getUUID(), targetPoint);
+        return new CommandTarget.Aim(targetPoint, target.getName().getString());
+    }
+
+    private static void resetTarget(State state) {
+        state.target = null;
+        state.damageFocus = false;
+        state.memory.clear();
+        state.sourceLink.clear();
+        state.nextSearch = 0;
+    }
+
+    private static boolean pointVisible(ServerLevel level, HeartBlockEntity heart, Vec3 center,
+                                        Quaterniond orientation, Vec3 point, UUID targetLife) {
+        var start = SensorGeometry.sightStart(center, point.subtract(center), orientation);
+        return SensorGeometry.commandVisible(level, heart, start, point, targetLife);
+    }
+
+    private static boolean withinRange(double distanceSquared, double innerSquared, double rangeSquared) {
+        return distanceSquared >= innerSquared && distanceSquared <= rangeSquared;
+    }
+
+    private record Candidate(LivingEntity entity, Vec3 point) {}
+
+    private static List<LivingEntity> searchCandidates(ServerLevel level, HeartBlockEntity heart, VirtualModule module,
+                                                        Vec3 center, double range) {
+        if (module.value("priorityOnly") == 1 && !heart.relations().hasPriorityMobs()) return List.of();
+        return ModuleTargets.queryForModule(level, heart, module, new AABB(center, center).inflate(range + 2),
+                entity -> ModuleTargets.matchesTrackingTarget(heart, module, entity));
+    }
+
+    private Candidate select(ServerLevel level, HeartBlockEntity heart, VirtualModule module, Vec3 center, Quaterniond orientation,
+                             double innerSquared, double rangeSquared, Iterable<LivingEntity> candidates) {
+        Candidate best = null;
+        double bestDamage = 0;
+        int bestRank = Integer.MAX_VALUE;
+        double bestDistance = Double.POSITIVE_INFINITY;
+        long now = level.getGameTime();
+        for (var entity : candidates) {
+            if (!ModuleTargets.matchesTrackingTarget(heart, module, entity)) continue;
+            var point = SableBodyProbe.toWorld(level, entity.getBoundingBox().getCenter());
+            double distance = point.distanceToSqr(center);
+            if (!withinRange(distance, innerSquared, rangeSquared)) continue;
+            double damage = heart.targetDamageScore(entity.getUUID(), now);
+            int rank = ModuleTargets.rank(heart, entity);
+            if (best != null && (damage < bestDamage || damage == bestDamage && (rank > bestRank
+                    || rank == bestRank && (distance > bestDistance
+                    || distance == bestDistance && entity.getUUID().compareTo(best.entity().getUUID()) >= 0)))) continue;
+            if (!sees(level, heart, module, center, orientation, entity)) continue;
+            best = new Candidate(entity, point);
+            bestDamage = damage;
+            bestRank = rank;
+            bestDistance = distance;
         }
-        return new CommandTarget.Aim(point, target.getName().getString());
+        return best;
     }
     public void tick(ServerLevel level, HeartBlockEntity heart, VirtualModule module, Map<ModuleSignals.Face, Integer> signals) {
         var state = states.computeIfAbsent(module.id(), ignored -> new State());

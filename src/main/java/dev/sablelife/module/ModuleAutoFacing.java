@@ -15,7 +15,14 @@ import java.util.*;
 /** One active facing controller per connected machine, shared with Travel; Teleport keeps exclusive pose ownership. */
 public final class ModuleAutoFacing {
     private final Map<UUID,String> states=new HashMap<>();private long tick=Long.MIN_VALUE;
-    public void clear(){states.clear();tick=Long.MIN_VALUE;}
+    private static final class FacingLock {
+        final SightMemory sight = new SightMemory();
+        boolean damageRanked;
+    }
+    private final Map<UUID, FacingLock> memories = new HashMap<>();
+    private final Map<UUID, SightMemory.SourceLink> sourceLinks = new HashMap<>();
+    private int revision;
+    public void clear(){states.clear();memories.clear();sourceLinks.clear();tick=Long.MIN_VALUE;}
     public String state(UUID id){return states.getOrDefault(id,"idle");}
     public static boolean eligible(LivingEntity target,VirtualModule module){
         if(!target.isAlive()||target.isSpectator())return false;
@@ -24,13 +31,10 @@ public final class ModuleAutoFacing {
     }
     public static LivingEntity selectTarget(ServerLevel level,HeartBlockEntity heart,VirtualModule module,Vec3 pivot){
         if (module.value("facingSource") == 1) {
-            var target = heart.modules().events().sensorTarget(heart, module.facingSensorId());
-            if (target instanceof Player player && player.isCreative() && module.value("facingCreative") == 0) return null;
-            if (target != null && module.value("lineOfSight") == 1) {
-                var ownBodies = new HashSet<>(SableBodyProbe.inspect(level, heart.getBlockPos()).connectedBodies());
-                if (!SensorGeometry.visible(level, heart.creatureId(), pivot, target.getBoundingBox().getCenter(),
-                        target instanceof ModuleTargets.LifeTarget ? target.getUUID() : null, ownBodies)) return null;
-            }
+            var shared = heart.modules().events().previewSensorAim(heart, module.facingSensorId());
+            var target = shared == null || !shared.visible() ? null : linkedTarget(level, heart, module, shared);
+            if (target != null && SightMemory.enabled(module)
+                    && !facingVisible(level, heart, pivot, target, shared.point())) return null;
             return target;
         }
         double range=module.value("facingRange");boolean sight=module.value("lineOfSight")==1;
@@ -40,28 +44,139 @@ public final class ModuleAutoFacing {
                 .filter(e->!sight||dev.sablelife.sense.SensorGeometry.visible(level,heart.creatureId(),pivot,e.getBoundingBox().getCenter(),e instanceof ModuleTargets.LifeTarget?e.getUUID():null,ownBodies))
                 .min(ModuleTargets.comparator(heart,e->e.getBoundingBox().getCenter().distanceToSqr(pivot)).thenComparing(e->e.getUUID().toString())).orElse(null);
     }
-    private static Vec3 facingPoint(ServerLevel level, HeartBlockEntity heart, VirtualModule module, Vec3 pivot) {
-        var order = heart.modules().commandTarget().current(level, CommandTarget.AUTO_FACING);
-        if (order == null) {
-            var target = selectTarget(level, heart, module, pivot);
-            return target == null ? null : target.getBoundingBox().getCenter();
-        }
-        var aim = order.resolve(level, module.value("facingCreative") == 1);
-        if (aim == null || module.value("lineOfSight") == 1
-                && !SensorGeometry.commandVisible(level, heart, pivot, aim.point(), order.lifeId())) return null;
-        return aim.point();
+    private static LivingEntity linkedTarget(ServerLevel level, HeartBlockEntity heart, VirtualModule module, SightMemory.Target aim) {
+        var sensor = heart.modules().find(module.facingSensorId());
+        var target = sensor == null ? null : ModuleTargets.resolveForModule(level, aim.id(), heart, sensor);
+        if (target instanceof Player player && player.isCreative() && module.value("facingCreative") == 0) return null;
+        return target;
     }
+
+    private static boolean facingVisible(ServerLevel level, HeartBlockEntity heart, Vec3 pivot, LivingEntity target, Vec3 point) {
+        var own = new HashSet<>(SableBodyProbe.inspect(level, heart.getBlockPos()).connectedBodies());
+        return SensorGeometry.visible(level, heart.creatureId(), pivot, point,
+                target instanceof ModuleTargets.LifeTarget ? target.getUUID() : null, own);
+    }
+
+    private Vec3 facingPoint(ServerLevel level, HeartBlockEntity heart, VirtualModule module, Vec3 pivot) {
+        var order = heart.modules().commandTarget().current(level, CommandTarget.AUTO_FACING);
+        if (order != null) {
+            memories.remove(module.id());
+            sourceLinks.remove(module.id());
+            var aim = order.resolve(level, module.value("facingCreative") == 1);
+            if (aim == null || SightMemory.enabled(module)
+                    && !SensorGeometry.commandVisible(level, heart, pivot, aim.point(), order.lifeId())) return null;
+            return aim.point();
+        }
+        if (module.value("facingSource") == 1) {
+            memories.remove(module.id());
+            var shared = heart.modules().events().sensorAim(heart, module.facingSensorId());
+            var target = shared == null ? null : linkedTarget(level, heart, module, shared);
+            var link = sourceLinks.computeIfAbsent(module.id(), ignored -> new SightMemory.SourceLink());
+            return link.follow(module.facingSensorId(), target == null ? null : shared, SightMemory.enabled(module),
+                    point -> true, point -> facingVisible(level, heart, pivot, target, point));
+        }
+        double range = module.value("facingRange");
+        double rangeSquared = range * range;
+        if (module.value("trigger") == 4 && heart.modules().moveTarget(module.id()) != null) {
+            memories.remove(module.id());
+            var inherited = heart.modules().moveAim(module.id());
+            var target = inherited == null ? null : ModuleTargets.resolveForModule(level, inherited.id(), heart, module);
+            if (target == null || !eligible(target, module)) {
+                sourceLinks.remove(module.id());
+                return null;
+            }
+            boolean sight = SightMemory.enabled(module);
+            var action = heart.modules().moveAction(module.id());
+            if (action != null) {
+                var link = sourceLinks.computeIfAbsent(module.id(), ignored -> new SightMemory.SourceLink());
+                return link.follow(action.table(), inherited, sight, point -> point.distanceToSqr(pivot) <= rangeSquared,
+                        point -> facingVisible(level, heart, pivot, target, point));
+            }
+            sourceLinks.remove(module.id());
+            if (inherited.point().distanceToSqr(pivot) > rangeSquared
+                    || sight && !facingVisible(level, heart, pivot, target, inherited.point())) return null;
+            return inherited.point();
+        }
+        sourceLinks.remove(module.id());
+        int ticks = SightMemory.ticks(module);
+        var lock = ticks > 0 ? memories.computeIfAbsent(module.id(), ignored -> new FacingLock()) : null;
+        if (lock == null) memories.remove(module.id());
+        else {
+            var memory = lock.sight;
+            long now = level.getGameTime();
+            var last = memory.aimAt(now);
+            var old = last == null ? null : ModuleTargets.resolveForModule(level, last.id(), heart, module);
+            if (old != null && eligible(old, module)) {
+                var point = SableBodyProbe.toWorld(level, old.getBoundingBox().getCenter());
+                boolean withinCurrent = point.distanceToSqr(pivot) <= rangeSquared;
+                boolean withinLast = last.point().distanceToSqr(pivot) <= rangeSquared;
+                if (withinCurrent || withinLast) {
+                    if (SightMemory.canRecheck(pivot, point) && facingVisible(level, heart, pivot, old, point)) {
+                        if (withinCurrent) return retainPoint(level, heart, module, pivot, rangeSquared, lock,
+                                memory.see(old.getUUID(), point), now);
+                    } else if (withinLast) {
+                        var recalled = memory.remember(now, ticks);
+                        if (recalled != null) return retainPoint(level, heart, module, pivot, rangeSquared, lock, recalled, now);
+                    }
+                }
+            }
+            memory.clear();
+            lock.damageRanked = false;
+        }
+        var target = selectTarget(level, heart, module, pivot);
+        if (target == null) return null;
+        var point = SableBodyProbe.toWorld(level, target.getBoundingBox().getCenter());
+        if (lock != null) {
+            lock.damageRanked = heart.relations().targetDamagePriority()
+                    && heart.targetDamageScore(target.getUUID(), level.getGameTime()) > 0;
+            lock.sight.see(target.getUUID(), point);
+        }
+        return point;
+    }
+
+    private static Vec3 retainPoint(ServerLevel level, HeartBlockEntity heart, VirtualModule module, Vec3 pivot,
+                                    double rangeSquared, FacingLock lock, SightMemory.Target retained, long now) {
+        if (!heart.relations().targetDamagePriority()) {
+            lock.damageRanked = false;
+            return retained.point();
+        }
+        if (lock.damageRanked && heart.damagePriorityCooldown(now) > 0) {
+            lock.damageRanked = false;
+            var fallback = selectTarget(level, heart, module, pivot);
+            return fallback == null ? retained.point() : lock.sight.see(fallback.getUUID(),
+                    SableBodyProbe.toWorld(level, fallback.getBoundingBox().getCenter())).point();
+        }
+        if (Math.floorMod(now, 5) != Math.floorMod(module.id().hashCode(), 5)) return retained.point();
+        var candidates = ModuleTargets.damageChallengers(level, heart, retained.id(), module);
+        if (candidates.isEmpty()) return retained.point();
+        var ownBodies = new HashSet<>(SableBodyProbe.inspect(level, heart.getBlockPos()).connectedBodies());
+        var challenger = candidates.stream().filter(target -> eligible(target, module))
+                .filter(target -> SableBodyProbe.toWorld(level, target.getBoundingBox().getCenter()).distanceToSqr(pivot) <= rangeSquared)
+                .filter(target -> SensorGeometry.visible(level, heart.creatureId(), pivot,
+                        SableBodyProbe.toWorld(level, target.getBoundingBox().getCenter()),
+                        target instanceof ModuleTargets.LifeTarget ? target.getUUID() : null, ownBodies))
+                .min(ModuleTargets.comparator(heart, target ->
+                        SableBodyProbe.toWorld(level, target.getBoundingBox().getCenter()).distanceToSqr(pivot))
+                        .thenComparing(target -> target.getUUID().toString())).orElse(null);
+        if (challenger == null) return retained.point();
+        lock.damageRanked = true;
+        return lock.sight.see(challenger.getUUID(), SableBodyProbe.toWorld(level, challenger.getBoundingBox().getCenter())).point();
+    }
+
     public void tick(HeartBlockEntity heart,boolean movementBusy){tick(heart,movementBusy,false);}
     public void tick(HeartBlockEntity heart,boolean movementBusy,boolean preserveTranslation){
         if(!(heart.getLevel() instanceof ServerLevel level))return;
         if(!heart.operational()||!heart.wireless().master()){clear();return;}
+        if (revision != heart.modules().revision()) { memories.clear(); sourceLinks.clear(); }
+        revision = heart.modules().revision();
         if(tick==level.getGameTime())return;tick=level.getGameTime();boolean controlled=false;var keep=new HashSet<UUID>();
         for(var module:heart.modules().all()){
             if(!module.type().equals("auto_facing"))continue;keep.add(module.id());
-            if(!HeartModules.triggered(module,heart)){states.put(module.id(),"idle");continue;}
-            if(movementBusy||controlled){states.put(module.id(),"busy");continue;}
+            if(!HeartModules.triggered(module,heart)){memories.remove(module.id());sourceLinks.remove(module.id());states.put(module.id(),"idle");continue;}
+            if ((movementBusy || controlled) && !memories.containsKey(module.id()) && !sourceLinks.containsKey(module.id())) { states.put(module.id(), "busy"); continue; }
             var pivot=SableBodyProbe.toWorld(level,heart.getBlockPos().getCenter());
             var target=facingPoint(level,heart,module,pivot);
+            if(movementBusy||controlled){states.put(module.id(),"busy");continue;}
             if(target==null){states.put(module.id(),"no_target");continue;}controlled=true;
             var anchor=module.anchors().getFirst();var marked=anchor.body(heart);if(marked==null)continue;
             var orientation=new Quaterniond(marked.logicalPose().orientation());
@@ -95,6 +210,6 @@ public final class ModuleAutoFacing {
             heart.modules().movementTurned(heart,pivot,turn);
             dev.sablelife.ownership.LoadedCoreIndex.geometryChanged(level);
             states.put(module.id(),verticalBlocked?"vertical_blocked":"tracking");
-        }states.keySet().retainAll(keep);
+        }states.keySet().retainAll(keep);memories.keySet().retainAll(keep);sourceLinks.keySet().retainAll(keep);
     }
 }

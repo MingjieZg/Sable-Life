@@ -1,10 +1,17 @@
 package dev.sablelife.attack;
 
 import dev.sablelife.SableLife;
+import dev.sablelife.module.ModuleAvailability;
 import dev.sablelife.module.ProjectileTracer;
+import dev.sablelife.module.ModuleHoming;
+import dev.sablelife.module.ModuleMoveSet;
+import dev.sablelife.module.MoveOutcome;
+import dev.sablelife.module.ModuleTargets;
+import dev.sablelife.module.SightMemory;
 import dev.sablelife.module.VirtualModule;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.compat.sable.SableBodyProbe;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.*;
 import net.minecraft.server.level.ServerLevel;
@@ -18,7 +25,7 @@ import net.minecraft.world.phys.*;
 import java.util.UUID;
 
 /** Server swept collision; bullets have no gravity, shells share preview physics. */
-public final class ModuleShot extends Entity implements ItemSupplier {
+public final class ModuleShot extends Entity implements ItemSupplier, AttackHitCredit.MoveProjectile {
     private static final EntityDataAccessor<ItemStack> ITEM = SynchedEntityData.defineId(ModuleShot.class, EntityDataSerializers.ITEM_STACK);
     private static final EntityDataAccessor<Integer> KIND = SynchedEntityData.defineId(ModuleShot.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<org.joml.Vector3f> ITEM_ROTATION = SynchedEntityData.defineId(ModuleShot.class, EntityDataSerializers.VECTOR3);
@@ -45,48 +52,112 @@ public final class ModuleShot extends Entity implements ItemSupplier {
     private int age;
     private int visualLife;
     private UUID owner;
+    private boolean summonedMortar;
+    private boolean retiredAfterTrackingEnd;
     private VirtualModule homingConfig;
     private UUID homingTarget;
-    private UUID homingMoveTarget;
+    private ModuleTargets.AttackAim homingAim;
+    private int homingRevision;
+    private final SightMemory homingSight = new SightMemory();
     private Vec3 homingCenter=Vec3.ZERO, homingHover=Vec3.ZERO;
     public boolean defaultHomingAppearance() { return homingProjectile() && entityData.get(ITEM).isEmpty(); }
     private int homingIndex, homingFlightAge, homingLegTicks;
     private net.minecraft.core.Direction homingDirection;
     private boolean homingLaunched;
+    private boolean homingRangeAtHover;
+    private ModuleHoming.Salvo homingSalvo;
     private HeartBlockEntity homingHeart;
+    private MoveOutcome.Attempt moveAttempt;
+
+    @Override public MoveOutcome.Attempt moveAttempt() { return moveAttempt; }
+    @Override public void moveAttempt(MoveOutcome.Attempt attempt) { moveAttempt = attempt; }
+    @Override public void onAddedToLevel() {
+        super.onAddedToLevel();
+        if (moveAttempt != null) moveAttempt.start();
+    }
+    @Override public void onRemovedFromLevel() {
+        if (moveAttempt != null) moveAttempt.abandon();
+        super.onRemovedFromLevel();
+    }
     public boolean homingProjectile() { return entityData.get(KIND)==3; }
+    public boolean summonedHomingProjectile() { return homingConfig != null && homingConfig.emitter() != null; }
+    boolean transientSummonedProjectile() { return summonedMortar || summonedHomingProjectile(); }
+    void retireAfterTrackingEnd() { retiredAfterTrackingEnd = true; }
+    @Override public boolean shouldBeSaved() { return !transientSummonedProjectile() && super.shouldBeSaved(); }
     public UUID homingModule() { return homingConfig==null ? null : homingConfig.id(); }
     public UUID attackOwner() { return owner; }
     public UUID homingTarget() { return homingTarget; }
     public boolean hovering() { return homingProjectile() && !homingLaunched; }
+    public void joinHomingSalvo(ModuleHoming.Salvo salvo) {
+        homingSalvo = salvo;
+        if (homingLaunched) salvo.recordLaunch(distributesAutomaticTargets() ? homingTarget : null);
+    }
+
+    private boolean distributesAutomaticTargets() {
+        return homingRangeAtHover && homingConfig.value("targetMultiple") == 1;
+    }
+
     public static ModuleShot homing(ServerLevel level,Vec3 point,Vec3 center,VirtualModule module,HeartBlockEntity heart,int index) {
-        return homing(level,point,center,module,heart,index,null);
+        return homingWithAim(level, point, center, module, heart, index, null);
     }
     public static ModuleShot homing(ServerLevel level,Vec3 point,Vec3 center,VirtualModule module,HeartBlockEntity heart,int index,UUID moveTarget) {
+        return homingWithAim(level, point, center, module, heart, index, ModuleTargets.AttackAim.fixed(moveTarget));
+    }
+    public static ModuleShot homingWithAim(ServerLevel level, Vec3 point, Vec3 center, VirtualModule module,
+                                           HeartBlockEntity heart, int index, ModuleTargets.AttackAim aim) {
         var shot=new ModuleShot(level,module.value("homingDeploy") > 0 ? center : point,Vec3.ZERO,module,heart);
         shot.entityData.set(KIND,3); shot.entityData.set(HITBOX,(float)module.value("projectileHitbox")); shot.refreshDimensions();
         shot.homingConfig=VirtualModule.load(module.save()); shot.homingCenter=center; shot.homingHover=point; shot.homingIndex=index; shot.homingHeart=heart;
-        shot.homingMoveTarget=moveTarget;
+        shot.homingAim = aim;
+        if (module.emitter() != null) {
+            shot.homingConfig.emitter(module.emitter());
+            if (aim != null) shot.homingConfig.edit("targetMultiple", 0, "");
+            shot.blast.putUUID("SoundOwner", module.audioId());
+        }
         var direction=point.subtract(center);
         shot.setYRot((float)Math.toDegrees(Math.atan2(direction.x,direction.z)));
         shot.setXRot((float)Math.toDegrees(Math.atan2(direction.y,Math.hypot(direction.x,direction.z))));
         shot.range=Math.min(2048,module.value("homingLife")*module.value("speed")+2); return shot;
     }
+    private Vec3 homingRangeOrigin() { return homingRangeAtHover ? homingHover : homingCenter; }
+
     private void homingSound(ServerLevel world,String key) {
-        dev.sablelife.module.ModuleAudio.play(world,homingConfig.soundTimeline(key).authored()?homingConfig.id():getUUID(),homingConfig.soundTimeline(key),position());
+        var timeline = homingConfig.soundTimeline(key);
+        dev.sablelife.module.ModuleAudio.play(world, timeline.authored() ? homingConfig.audioId() : getUUID(), timeline, position());
     }
+
+    public static boolean loadedProjectilePath(ServerLevel world, Vec3 from, Vec3 to, double margin) {
+        var bounds = new AABB(from, to).inflate(margin);
+        return world.hasChunksAt(BlockPos.containing(bounds.minX, bounds.minY, bounds.minZ),
+                BlockPos.containing(bounds.maxX, bounds.maxY, bounds.maxZ));
+    }
+
     private boolean steerHoming(ServerLevel world) {
         if(homingConfig==null || owner==null) { discard(); return false; }
         if(homingHeart==null || homingHeart.isRemoved()) homingHeart=dev.sablelife.ownership.BodyOwnership.get(world).loadedHeart(world,owner);
         if(homingHeart==null || homingHeart.health().state()!=dev.sablelife.heart.HeartState.ALIVE || !homingHeart.wireless().master()
                 || !owner.equals(homingHeart.creatureId())) { discard(); return false; }
-        var current=homingHeart.modules().find(homingConfig.id());
-        if(current==null || !dev.sablelife.module.HeartModules.status(current,homingHeart).equals("valid")) { discard(); return false; }
+        boolean summoned = summonedHomingProjectile();
+        var current = summoned ? homingConfig : homingHeart.modules().find(homingConfig.id());
+        if (current == null || !(summoned ? ModuleAvailability.enabled(homingHeart, current)
+                : dev.sablelife.module.HeartModules.status(current, homingHeart).equals("valid"))) { discard(); return false; }
+        if (homingRevision != homingHeart.modules().revision()) {
+            homingSight.clear();
+            homingRevision = homingHeart.modules().revision();
+        }
+        Vec3 releasePoint = null;
         if(!homingLaunched) {
+            if (homingAim != null) homingAim = homingAim.bindMoveAction(homingHeart, current);
             setDeltaMovement(Vec3.ZERO);
             int deploy=(int)homingConfig.value("homingDeploy");
             if(age < deploy) {
-                var previous=position(); setPos(homingCenter.lerp(homingHover,++age/(double)deploy));
+                var previous = position();
+                var next = homingCenter.lerp(homingHover, ++age / (double) deploy);
+                if (summoned && !loadedProjectilePath(world, previous, next, projectileDiameter() * .5)) {
+                    discard();
+                    return false;
+                }
+                setPos(next);
                 if (tracer == null) drawHomingTrail(world,previous,position());
                 return false;
             }
@@ -94,28 +165,75 @@ public final class ModuleShot extends Entity implements ItemSupplier {
                 if(tracer == null && age%4==0) drawHomingTrail(world,position(),position());
                 return false;
             }
-            var targets=dev.sablelife.module.ModuleHoming.targets(world,homingHeart,homingConfig,homingCenter,homingMoveTarget);
-            if(targets.isEmpty()) { discard(); return false; }
-            homingTarget=targets.get(homingIndex%targets.size()).getUUID(); homingLaunched=true;
-            homingMoveTarget=null;
-            if(homingIndex==0) {
+            homingRangeAtHover = homingAim == null;
+            boolean distribute = distributesAutomaticTargets();
+            LivingEntity selected;
+            if (homingRangeAtHover) {
+                selected = ModuleHoming.automaticLaunchTarget(world, homingHeart, homingConfig, homingHover, position(),
+                        distribute ? homingSalvo : null);
+            } else {
+                var targets = ModuleHoming.launchTargets(world, homingHeart, homingConfig, homingCenter, position(), homingAim);
+                selected = targets.isEmpty() ? null : targets.get(homingIndex % targets.size());
+            }
+            if (selected == null) { discard(); return false; }
+            homingTarget = selected.getUUID();
+            if (homingAim != null && homingTarget.equals(homingAim.id()) && !SightMemory.enabled(current)) {
+                var observed = homingAim.observation(homingHeart, current);
+                if (observed != null && !observed.visible()) releasePoint = observed.point();
+            }
+            homingLaunched = true;
+            homingAim = null;
+            boolean firstLaunch = homingSalvo == null ? homingIndex == 0 : homingSalvo.recordLaunch(distribute ? homingTarget : null);
+            if (firstLaunch) {
                 for(var player:world.players()) net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,
-                        new dev.sablelife.module.ModuleNetworking.ModuleSound(homingConfig.id(),"",true,Vec3.ZERO,0,1));
+                        new dev.sablelife.module.ModuleNetworking.ModuleSound(homingConfig.audioId(),"",true,Vec3.ZERO,0,1));
                 homingSound(world,"fireSound");
             }
         }
-        if(++homingFlightAge > (int)homingConfig.value("homingLife")) { discard(); return false; }
+        if(++homingFlightAge > (int)homingConfig.value("homingLife")) { finishFlight(); return false; }
         if(homingTarget==null) { discard(); return false; }
-        var entity=dev.sablelife.module.ModuleTargets.resolve(world,homingTarget,owner);
-        if(!(entity instanceof LivingEntity target) || !dev.sablelife.module.ModuleHoming.eligible(target,homingConfig)
-                || target.getBoundingBox().getCenter().distanceToSqr(homingCenter)>Math.pow(homingConfig.value("targetRange"),2)
-                || homingConfig.value("lineOfSight") == 1 && !dev.sablelife.module.ModuleTargets.visible(world, owner, homingCenter, target)) { discard(); return false; }
-        var delta=target.getBoundingBox().getCenter().subtract(position());
+        var target = ModuleTargets.resolve(world, homingTarget, owner);
+        if (target == null || target.isRemoved() || !ModuleHoming.eligible(target, homingConfig)) {
+            discard();
+            return false;
+        }
+        var point = releasePoint != null ? releasePoint : SableBodyProbe.toWorld(world, target.getBoundingBox().getCenter());
+        double targetRange = homingConfig.value("targetRange");
+        double squaredRange = targetRange * targetRange;
+        var rangeOrigin = homingRangeOrigin();
+        boolean liveInRange = point.distanceToSqr(rangeOrigin) <= squaredRange;
+        boolean requireSight = SightMemory.enabled(current);
+        int memoryTicks = SightMemory.ticks(current);
+        var last = homingSight.lastSeen();
+        boolean lastInRange = memoryTicks > 0 && last != null && last.point().distanceToSqr(rangeOrigin) <= squaredRange;
+        if (!liveInRange && !lastInRange) {
+            discard();
+            return false;
+        }
+        if (requireSight && (!(liveInRange || SightMemory.canRecheck(position(), point))
+                || summoned && !loadedProjectilePath(world, position(), point, 0)
+                || !ModuleTargets.visible(world, owner, position(), target))) {
+            // A missile pauses while its lock is remembered; it cannot steer through terrain.
+            if (!lastInRange || homingSight.remember(world.getGameTime(), memoryTicks) == null) {
+                discard();
+                return false;
+            }
+            setDeltaMovement(Vec3.ZERO);
+            return true;
+        }
+        if (!liveInRange) {
+            discard();
+            return false;
+        }
+        if (memoryTicks > 0) homingSight.see(target.getUUID(), point);
+        else homingSight.clear();
+        boolean usingRememberedPoint = releasePoint != null;
+        var delta=point.subtract(position());
         // Direct pursuit predicts a short lead, then approaches the actual center near impact.
         // Strength controls steering, not a random chance to apply damage.
         if(homingConfig.value("homingMode")==0) {
             double speed=homingConfig.value("speed"), distance=delta.length();
-            var lead=target.getDeltaMovement().scale(distance<=2 ? 0 : Math.min(6,distance/speed));
+            var lead = target.getDeltaMovement().scale(usingRememberedPoint || distance <= 2 ? 0 : Math.min(6, distance / speed));
             var aim=delta.add(lead);
             var desired=aim.normalize().scale(Math.min(speed,distance));
             setDeltaMovement(getDeltaMovement().lerp(desired,homingConfig.value("homingTracking")*.2));
@@ -125,12 +243,12 @@ public final class ModuleShot extends Entity implements ItemSupplier {
         if(delta.lengthSqr()<=4) desired=delta.normalize().scale(homingConfig.value("speed"));
         else {
             if(--homingLegTicks<=0 || homingDirection==null || aligned(delta,homingDirection)
-                    || world.clip(new ClipContext(position(),position().add(Vec3.atLowerCornerOf(homingDirection.getNormal())),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,this)).getType()!=HitResult.Type.MISS) {
+                    || !homingStepClear(world, Vec3.atLowerCornerOf(homingDirection.getNormal()))) {
                 var choices=new java.util.ArrayList<net.minecraft.core.Direction>();
                 for(var direction:net.minecraft.core.Direction.values()) {
                     var step=Vec3.atLowerCornerOf(direction.getNormal());
                     if(step.dot(delta)<=.1 || homingDirection!=null && direction.getAxis()==homingDirection.getAxis()) continue;
-                    if(world.clip(new ClipContext(position(),position().add(step),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,this)).getType()==HitResult.Type.MISS) choices.add(direction);
+                    if (homingStepClear(world, step)) choices.add(direction);
                 }
                 homingDirection=choices.isEmpty() ? net.minecraft.core.Direction.getNearest(delta.x,delta.y,delta.z) : choices.get(random.nextInt(choices.size()));
                 homingLegTicks=10+random.nextInt(4)*10;
@@ -138,6 +256,13 @@ public final class ModuleShot extends Entity implements ItemSupplier {
             desired=Vec3.atLowerCornerOf(homingDirection.getNormal()).scale(homingConfig.value("speed"));
         }
         setDeltaMovement(getDeltaMovement().lerp(desired,.2)); return true;
+    }
+
+    private boolean homingStepClear(ServerLevel world, Vec3 step) {
+        var from = position();
+        var to = from.add(step);
+        return (!summonedHomingProjectile() && homingConfig.value("targetRange") <= 128 || loadedProjectilePath(world, from, to, 0))
+                && world.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this)).getType() == HitResult.Type.MISS;
     }
     private static boolean aligned(Vec3 delta,net.minecraft.core.Direction direction) {
         return Math.abs(switch(direction.getAxis()) { case X -> delta.x; case Y -> delta.y; case Z -> delta.z; })<.5;
@@ -150,12 +275,16 @@ public final class ModuleShot extends Entity implements ItemSupplier {
     public ModuleShot(ServerLevel level, Vec3 origin, Vec3 velocity, VirtualModule module, HeartBlockEntity heart) {
         this(SableLife.MODULE_SHOT.get(), level);
         entityData.set(KIND, module.type().equals("mortar") ? 1 : 0);
+        summonedMortar = mortar() && module.emitter() != null;
         entityData.set(ITEM, module.projectileItem(level.registryAccess()));
         entityData.set(ITEM_ROTATION,ProjectileItemPose.from(module));
         entityData.set(HITBOX, (float) module.value(mortar() ? "projectileHitbox" : "bulletHitbox")); refreshDimensions();
         setPos(origin); setDeltaMovement(velocity); damage = (float) module.value("damage");
         mortarWarningColor = dev.sablelife.module.ModuleColors.packed(module,"mortarWarningColor");
-        if(dev.sablelife.module.ModuleSurfaceField.impactAttack(module)&&module.impactFieldId()!=null)impactConfig=VirtualModule.load(module.save());
+        if (dev.sablelife.module.ModuleSurfaceField.impactAttack(module) && module.impactFieldId() != null) {
+            impactConfig = VirtualModule.load(module.save());
+            if (summonedMortar) impactConfig.emitter(module.emitter());
+        }
         range = mortar() ? 2048 : module.value("range"); blast = ModuleBlast.settings(module,dev.sablelife.module.ModuleEffects.forCore(heart,module)); trail = module.particleEntries(); owner = heart.creatureId();
         tracer = ProjectileTracer.from(module);
         getPersistentData().putUUID("SableLifeAttackOwner", owner);
@@ -200,6 +329,7 @@ public final class ModuleShot extends Entity implements ItemSupplier {
         return best;
     }
     @Override public void tick() {
+        if (retiredAfterTrackingEnd) { discard(); return; }
         super.tick();
         if (homingProjectile()) {
             if(level() instanceof ServerLevel world) { if(!steerHoming(world)) return; }
@@ -211,9 +341,15 @@ public final class ModuleShot extends Entity implements ItemSupplier {
             setPos(end); return;
         }
         if (level() instanceof ServerLevel world) {
-            if ((!homingProjectile() && ++age > 600) || traveled >= range || end.y < world.getMinBuildHeight() - 32) { discard(); return; }
+            if ((!homingProjectile() && ++age > 600) || traveled >= range || end.y < world.getMinBuildHeight() - 32) { finishFlight(); return; }
             double remaining = range - traveled;
             if (velocity.length() > remaining) end = start.add(velocity.normalize().scale(remaining));
+            boolean summoned = transientSummonedProjectile();
+            boolean loadedOnly = summoned || mortar() || homingProjectile() && homingConfig.value("targetRange") > 128;
+            if (loadedOnly && !loadedProjectilePath(world, start, end, projectileDiameter() * .5)) {
+                discard();
+                return;
+            }
             var block = blockHit(world, start, end);
             var stop = block.getType() == HitResult.Type.MISS ? end : SableBodyProbe.toWorld(world, block.getLocation());
             var entity = ProjectileUtil.getEntityHitResult(world, this, start, stop, new AABB(start, stop).inflate(entityData.get(HITBOX) / 2. + .3),
@@ -227,22 +363,38 @@ public final class ModuleShot extends Entity implements ItemSupplier {
                 }
             } else if (block.getType() == HitResult.Type.BLOCK) {
                 var heart = dev.sablelife.combat.BodyCombat.findDamageHeart(world, block.getBlockPos());
-                if (heart != null && heart.acceptsLifeAttack(owner)){float before=heart.health().current();if(heart.damageAt(block.getBlockPos(), damage, null, true)){AttackHitCredit.record(this,Math.max(0,before-heart.health().current()));CombatEventHooks.killed(this,heart);}}
+                if (heart != null && heart.acceptsLifeAttack(owner)) {
+                    float before = heart.health().current();
+                    if (heart.damageAtFromCreature(block.getBlockPos(), damage, owner, dev.sablelife.module.ArmorRules.HitType.PROJECTILE, block)) {
+                        AttackHitCredit.record(this, Math.max(0, before - heart.health().current()));
+                        CombatEventHooks.killed(this, heart);
+                    }
+                }
                 stop = stop.add(net.minecraft.world.phys.Vec3.atLowerCornerOf(block.getDirection().getNormal()).scale(.03));
             }
             if (tracer != null) tracer.send(world, getId(), start, stop);
             if (entity != null || block.getType() == HitResult.Type.BLOCK) {
                 if(impactConfig!=null)dev.sablelife.module.SurfaceFieldImpact.projectile(this,impactConfig,entity!=null?entity:block,velocity);
-                setPos(stop); if(homingProjectile()) homingSound(world,"impactSound"); ModuleBlast.explode(world, this, stop, blast); discard(); return;
+                setPos(stop);
+                if (homingProjectile()) homingSound(world, "impactSound");
+                if (!summoned || !blast.getBoolean("Enabled")
+                        || loadedProjectilePath(world, stop, stop, blast.getFloat("Radius") + 2)) {
+                    ModuleBlast.explode(world, this, stop, blast);
+                }
+                finishFlight(); return;
             }
             traveled += start.distanceTo(end);
             if (tracer == null) {
                 if(homingProjectile()) drawHomingTrail(world,start,end); else dev.sablelife.module.ProjectileTrail.draw(world, start, end, trail);
             }
-            if (mortar() && age % 5 == 0) ShotTrajectory.ring(world, null,
+            if (mortar() && age % 5 == 0 && !world.players().isEmpty()) ShotTrajectory.ring(world, null,
                     ShotTrajectory.trace(world, end, velocity.add(0, -ShotTrajectory.GRAVITY, 0)).landing(), blast.getFloat("Radius"), mortarWarningColor);
         }
         setPos(end); if (mortar()) setDeltaMovement(velocity.add(0, -ShotTrajectory.GRAVITY, 0));
+    }
+    private void finishFlight() {
+        AttackHitCredit.resolveShot(this);
+        discard();
     }
     @Override protected void addAdditionalSaveData(CompoundTag tag) {
         if (!entityData.get(ITEM).isEmpty()) tag.put("Item", entityData.get(ITEM).save(level().registryAccess()));
@@ -257,11 +409,21 @@ public final class ModuleShot extends Entity implements ItemSupplier {
         if (owner != null) tag.putUUID("Owner", owner);
         if(homingConfig!=null) {
             tag.put("HomingConfig",homingConfig.save()); tag.putInt("HomingIndex",homingIndex); tag.putBoolean("HomingLaunched",homingLaunched);
+            if (homingRangeAtHover) tag.putBoolean("HomingRangeAtHover", true);
             tag.putInt("HomingFlightAge",homingFlightAge); tag.putInt("HomingLegTicks",homingLegTicks);
             tag.putDouble("HoverX",homingHover.x); tag.putDouble("HoverY",homingHover.y); tag.putDouble("HoverZ",homingHover.z);
             tag.putDouble("HomingX",homingCenter.x); tag.putDouble("HomingY",homingCenter.y); tag.putDouble("HomingZ",homingCenter.z);
             if(homingTarget!=null) tag.putUUID("HomingTarget",homingTarget);
-            if(homingMoveTarget!=null) tag.putUUID("HomingMoveTarget",homingMoveTarget);
+            if (homingAim != null) {
+                tag.putUUID("HomingMoveTarget", homingAim.id());
+                if (homingAim.followsMove()) tag.putLong("HomingMoveActivation", homingAim.moveActivation());
+                var action = homingAim.moveAction();
+                if (action != null) {
+                    tag.putUUID("HomingMoveTable", action.table());
+                    tag.putUUID("HomingMoveRule", action.move());
+                    tag.putInt("HomingMoveAction", action.actionIndex());
+                }
+            }
             if(homingDirection!=null) tag.putString("HomingDirection",homingDirection.getName());
         }
     }
@@ -279,15 +441,27 @@ public final class ModuleShot extends Entity implements ItemSupplier {
         impactConfig=tag.contains("ImpactConfig")?VirtualModule.load(tag.getCompound("ImpactConfig")):null;
         owner = tag.hasUUID("Owner") ? tag.getUUID("Owner") : null;
         if (owner != null) getPersistentData().putUUID("SableLifeAttackOwner", owner);
-        homingMoveTarget=null;
+        homingAim = null;
+        homingSalvo = null;
         if(homingProjectile() && tag.contains("HomingConfig")) {
             homingConfig=VirtualModule.load(tag.getCompound("HomingConfig")); homingIndex=Math.clamp(tag.getInt("HomingIndex"),0,31);
             homingLaunched=tag.getBoolean("HomingLaunched"); homingFlightAge=Math.clamp(tag.getInt("HomingFlightAge"),0,1200);
+            homingRangeAtHover = tag.getBoolean("HomingRangeAtHover");
             homingLegTicks=Math.clamp(tag.getInt("HomingLegTicks"),0,40); homingDirection=net.minecraft.core.Direction.byName(tag.getString("HomingDirection"));
             homingCenter=new Vec3(tag.getDouble("HomingX"),tag.getDouble("HomingY"),tag.getDouble("HomingZ"));
             homingHover=tag.contains("HoverX") ? new Vec3(tag.getDouble("HoverX"),tag.getDouble("HoverY"),tag.getDouble("HoverZ")) : position();
             homingTarget=tag.hasUUID("HomingTarget") ? tag.getUUID("HomingTarget") : null;
-            if (!homingLaunched && tag.hasUUID("HomingMoveTarget")) homingMoveTarget=tag.getUUID("HomingMoveTarget");
+            if (!homingLaunched && tag.hasUUID("HomingMoveTarget")) {
+                var preferred = tag.getUUID("HomingMoveTarget");
+                if (tag.contains("HomingMoveActivation", net.minecraft.nbt.Tag.TAG_LONG)) {
+                    long started = tag.getLong("HomingMoveActivation");
+                    var action = tag.hasUUID("HomingMoveTable") && tag.hasUUID("HomingMoveRule")
+                            && tag.contains("HomingMoveAction", net.minecraft.nbt.Tag.TAG_INT)
+                            ? new ModuleMoveSet.ActionIdentity(tag.getUUID("HomingMoveTable"), tag.getUUID("HomingMoveRule"),
+                                    tag.getInt("HomingMoveAction"), started) : null;
+                    homingAim = new ModuleTargets.AttackAim(preferred, started, action);
+                } else homingAim = ModuleTargets.AttackAim.fixed(preferred);
+            }
         }
     }
 }

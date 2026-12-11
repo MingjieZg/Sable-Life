@@ -2,8 +2,10 @@ package dev.sablelife.module;
 
 import dev.ryanhcode.sable.Sable;
 import dev.sablelife.heart.HeartBlockEntity;
-import net.minecraft.core.BlockPos;
 import dev.sablelife.module.ArmorRules.HitType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.BlockHitResult;
+import org.jetbrains.annotations.Nullable;
 
 /** Resolve per-part rules or an explicitly enabled whole-creature modifier, without stacking. */
 public final class ModuleArmor {
@@ -17,24 +19,43 @@ public final class ModuleArmor {
     }
 
     public static float damage(HeartBlockEntity heart, BlockPos hit, float amount, HitType hitType) {
+        return damage(heart, hit, amount, hitType, null);
+    }
+
+    /** A surface hit is supplied only by a route that has an actual block impact. */
+    public static float damage(HeartBlockEntity heart, BlockPos hit, float amount, HitType hitType,
+                               @Nullable BlockHitResult impact) {
         if (!Float.isFinite(amount) || amount <= 0) return 0;
         var body = Sable.HELPER.getContaining(heart.getLevel(), hit);
         if (body == null || body.isRemoved()) return amount;
-        double modifier = Double.POSITIVE_INFINITY;Boolean ownWholeHit=null;
+        double modifier = Double.POSITIVE_INFINITY;
+        double weakPointModifier = Double.POSITIVE_INFINITY;
+        Boolean ownWholeHit = null;
         for (var module : heart.modules().all()) {
-            if (!module.type().equals("armor") || (hitType != HitType.PROJECTILE && module.value("armorProjectileOnly") == 1)
-                    || !HeartModules.triggered(module, heart)) continue;
-            if(module.value("armorWholeBody")==1){
-                if(ownWholeHit==null){var core=Sable.HELPER.getContaining(heart.getLevel(),heart.getBlockPos());ownWholeHit=core!=null&&dev.ryanhcode.sable.api.SubLevelHelper.getConnectedChain(core).contains(body);}
-                if(!ownWholeHit)continue;
-
-            }else if(!module.anchors().getFirst().bodyId().equals(body.getUniqueId()))continue;
-            double current=activeModifier(heart,module,hitType);
-            if(heart.isSurvivalCore()&&current<0)
-                current=Math.max(current,heart.modules().armorBilling.fundedModifier(heart,module));
-            modifier=Math.min(modifier,current);
+            if (!module.type().equals("armor") || (hitType != HitType.PROJECTILE && module.value("armorProjectileOnly") == 1))
+                continue;
+            boolean weakPoint = ArmorWeakPoint.selected(module);
+            if ((weakPoint && impact == null) || !HeartModules.triggered(module, heart)) continue;
+            if (module.value(ArmorWeakPoint.SCOPE) == ArmorWeakPoint.WHOLE_BODY) {
+                if (ownWholeHit == null) {
+                    var core = Sable.HELPER.getContaining(heart.getLevel(), heart.getBlockPos());
+                    ownWholeHit = core != null && dev.ryanhcode.sable.api.SubLevelHelper.getConnectedChain(core).contains(body);
+                }
+                if (!ownWholeHit) continue;
+            } else {
+                if (module.anchors().isEmpty()) continue;
+                var anchor = module.anchors().getFirst();
+                if (!anchor.bodyId().equals(body.getUniqueId())) continue;
+                if (weakPoint && !ArmorWeakPoint.matches(module, anchor, body, hit, impact)) continue;
+            }
+            double current = activeModifier(heart,module,hitType);
+            if (heart.isSurvivalCore() && current < 0)
+                current = Math.max(current, heart.modules().armorBilling.fundedModifier(heart,module));
+            if (weakPoint) weakPointModifier = Math.min(weakPointModifier, current);
+            else modifier = Math.min(modifier, current);
         }
-        // Preserve strongest-protection precedence on overlapping marks; modifiers do not stack.
+        // A matching weak point takes priority over broad armor, with no stacking within either scope.
+        if (weakPointModifier != Double.POSITIVE_INFINITY) modifier = weakPointModifier;
         if (modifier == Double.POSITIVE_INFINITY) return amount;
         return (float) (amount * (1 + Math.clamp(modifier, -100, 1000) / 100.));
     }

@@ -112,7 +112,8 @@ public final class WildWorkbenchProtection extends SavedData {
     /** Empty = allowed, otherwise a localized placement failure suffix. No block scans or chunk loads. */
     public static String check(ServerLevel level,AABB footprint){
         int radius=SableLifeServerConfig.wildWorkbenchProtectionRadius();if(radius==0)return "";
-        var data=get(level);data.queries++;boolean unknown=false;
+        var data=get(level);data.queries++;
+        boolean indexing=false, unloaded=false;
         int minX=(int)Math.floor(footprint.minX-radius)>>4,maxX=(int)Math.floor(footprint.maxX+radius)>>4;
         int minZ=(int)Math.floor(footprint.minZ-radius)>>4,maxZ=(int)Math.floor(footprint.maxZ+radius)>>4;
         for(int cx=minX;cx<=maxX;cx++)for(int cz=minZ;cz<=maxZ;cz++){
@@ -121,9 +122,13 @@ public final class WildWorkbenchProtection extends SavedData {
             if(chunkDx*chunkDx+chunkDz*chunkDz>(double)radius*radius)continue;
             long key=net.minecraft.world.level.ChunkPos.asLong(cx,cz);var columns=data.records.get(key);
             var chunk=level.getChunkSource().getChunkNow(cx,cz);
-            if(chunk!=null&&(columns==null||data.ready.get(key)!=chunk)){data.enqueue(chunk);unknown=true;}
-            if(columns==null){unknown=true;continue;}
-            if(columns.counts==null)continue;
+            if(chunk==null){
+                if(columns==null)unloaded=true;
+            }else if(columns==null||data.ready.get(key)!=chunk){
+                data.enqueue(chunk);
+                indexing=true;
+            }
+            if(columns==null||columns.counts==null)continue;
             for(int column=0;column<256;column++)if(columns.counts[column]>0){
                 data.columnChecks++;double x=(cx<<4)+(column&15)+.5,z=(cz<<4)+(column>>4)+.5;
                 double dx=Math.max(0,Math.max(footprint.minX-x,x-footprint.maxX));
@@ -131,7 +136,8 @@ public final class WildWorkbenchProtection extends SavedData {
                 if(dx*dx+dz*dz<=(double)radius*radius)return "workbench";
             }
         }
-        return unknown?"workbench_pending":"";
+        if(unloaded)return "workbench_chunks";
+        return indexing?"workbench_pending":"";
     }
 
     public Map<String,Long> statistics(){return Map.of("records",(long)records.size(),"pending",(long)pending.size(),"ready",(long)ready.size(),

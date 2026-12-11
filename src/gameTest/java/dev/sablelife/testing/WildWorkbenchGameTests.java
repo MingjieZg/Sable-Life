@@ -14,9 +14,21 @@ public final class WildWorkbenchGameTests {
     public static void WorkbenchIndexProtectsWholeFootprintsAndTracksEveryHeightWithoutRescanning(GameTestHelper h)throws Exception{
         var level=h.getLevel();int x=8192,z=8192,y=-55;
         h.assertTrue(SableLifeServerConfig.wildWorkbenchProtectionRadius()==64,"Default protection is not 64");
-        for(int cx=(x>>4)-6;cx<=(x>>4)+6;cx++)for(int cz=(z>>4)-6;cz<=(z>>4)+6;cz++){level.setChunkForced(cx,cz,true);level.getChunk(cx,cz);}
-        var footprint=new AABB(x,0,z,x+1,1,z+1);var index=WildWorkbenchProtection.get(level);
-        h.assertTrue(WildWorkbenchProtection.check(level,footprint).equals("workbench_pending"),"Cold unknown terrain was declared safe");
+        var footprint=new AABB(x,0,z,x+1,1,z+1);
+        var index=WildWorkbenchProtection.get(level);
+        long queued=index.statistics().get("pending");
+        h.assertTrue(level.getChunkSource().getChunkNow(x>>4,z>>4)==null,"Cold fixture was already loaded");
+        h.assertTrue(WildWorkbenchProtection.check(level,footprint).equals("workbench_chunks"),
+                "An unloaded area without an index should ask for surrounding chunks");
+        h.assertTrue(level.getChunkSource().getChunkNow(x>>4,z>>4)==null&&index.statistics().get("pending")==queued,
+                "Checking an unloaded area loaded or queued a chunk");
+        var tickets=new GameTestChunkTickets(h);
+        tickets.load(x>>4,z>>4);
+        h.assertTrue(WildWorkbenchProtection.check(level,footprint).equals("workbench_chunks"),
+                "Missing surrounding chunks should take priority over a queued chunk");
+        for(int cx=(x>>4)-6;cx<=(x>>4)+6;cx++)for(int cz=(z>>4)-6;cz<=(z>>4)+6;cz++)tickets.load(cx,cz);
+        h.assertTrue(WildWorkbenchProtection.check(level,footprint).equals("workbench_pending"),
+                "Loaded terrain should ask for indexing");
         var table=new BlockPos(x+64,y,z);level.setBlockAndUpdate(table,Blocks.CRAFTING_TABLE.defaultBlockState());
         var source=new BlockPos(x+20,-40,z+20);level.setBlockAndUpdate(source,Blocks.IRON_BLOCK.defaultBlockState());
         var body=(dev.ryanhcode.sable.sublevel.ServerSubLevel)dev.ryanhcode.sable.api.SubLevelAssemblyHelper.assembleBlocks(level,source,java.util.List.of(source),
@@ -31,6 +43,8 @@ public final class WildWorkbenchGameTests {
         h.succeedWhen(()->{
             h.assertTrue(index.statistics().get("pending")==0,"Initial chunk indexing is still queued");
             h.assertTrue(WildWorkbenchProtection.check(level,footprint).equals("workbench"),"64-block table radius failed");
+            h.assertTrue(WildWorkbenchProtection.check(level,new AABB(x+30,0,z,x+60,1,z+1)).equals("workbench"),
+                    "A confirmed workbench should take priority over missing surrounding chunks");
             try{var attempt=rules.attemptPreviewOrSpawn(actor,name,false);h.assertTrue(!attempt.success()&&attempt.reason().equals("placement_workbench"),"Test spawn / ignore bounds / clear obstacles bypassed protection: "+attempt.reason());}
             catch(java.io.IOException failure){throw new RuntimeException(failure);}
             h.assertTrue(WildWorkbenchProtection.check(level,footprint.move(0,250,0)).equals("workbench"),"Flying blueprint bypassed base protection");

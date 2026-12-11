@@ -39,6 +39,7 @@ public final class ArenaRespawns extends SavedData {
   transient Build build;transient int shown=-1;
   UUID stageJob, stage, respawningCore;
   long stageDeadline, lastNearby, battleDeadline;
+  Long stageFactionPausedAt;
   Integer battleLimit;
   CompoundTag battleTitles;
   int shownBattleTitles;
@@ -137,7 +138,7 @@ public final class ArenaRespawns extends SavedData {
  }
  private static void setBoundary(Entry entry, VirtualModule arena) {
   var boundary = new VirtualModule("arena");
-  for (String key : List.of("arenaRadius","warningRange","countdown","arenaDeath","arenaPlayerDeathCountdown","arenaForceReturn","arenaReturn"))
+  for (String key : List.of(ModuleFields.ARENA_SHAPE,"arenaRadius","warningRange","countdown","arenaDeath","arenaPlayerDeathCountdown","arenaForceReturn","arenaReturn"))
    boundary.edit(key, arena.value(key), "");
   boundary.arenaCenter(arena.arenaCenter(), entry.dimension.toString());
   entry.boundary = boundary;
@@ -147,7 +148,7 @@ public final class ArenaRespawns extends SavedData {
   var entry = get(level.getServer()).stages.get(heart.creatureId());
   return entry == null || entry.abandoning || !entry.dimension.equals(level.dimension().location()) ? null : entry.boundary;
  }
- static UUID reserveBlueprint(HeartBlockEntity heart, VirtualModule spawn, int role, boolean death, BlueprintSpawnPlacement.Destination point) {
+ static UUID reserveBlueprint(HeartBlockEntity heart, VirtualModule spawn, int role, boolean death, BlueprintSpawnPlacement.Destination configured) {
   if (!(heart.getLevel() instanceof ServerLevel level)) return null;
   var data=get(level.getServer());
   var id=heart.creatureId();
@@ -160,8 +161,8 @@ public final class ArenaRespawns extends SavedData {
    if (role==NEXT_STAGE && (!death || entry.stageJob!=null || entry.stage!=null) || role==SUMMON && (death || heart.health().state()!=HeartState.ALIVE)) return null;
    setBoundary(entry,heart.modules().find(entry.module));
   }
-  if (entry.boundary==null || !entry.dimension.equals(point.dimension())
-          || ModuleArena.horizontalDistance(entry.boundary.arenaCenter(),point.position())>entry.boundary.value("arenaRadius"))return null;
+  if (entry.boundary==null || !entry.dimension.equals(configured.dimension())
+          || !ModuleArena.withinBoundary(entry.boundary,configured.position()))return null;
   if (role==NEXT_STAGE) {
    entry.stageJob=spawn.id();
    entry.stageDeadline=level.getGameTime()+heart.health().remainingDeathTicks()+(long)spawn.value("spawnDelay")+ABANDONED_TICKS;
@@ -176,7 +177,7 @@ public final class ArenaRespawns extends SavedData {
   var entry=get(level.getServer()).entries.get(arena);
   if(entry==null || !entry.dimension.equals(level.dimension().location()) || entry.abandoning
           || entry.stageDefeated || entry.phase.equals("resetting")
-          || entry.battleDeadline>0&&level.getGameTime()>=entry.battleDeadline
+          || entry.stageFactionPausedAt==null&&entry.battleDeadline>0&&level.getGameTime()>=entry.battleDeadline
           || !ModuleAvailability.enabled(false,"arena")) return false;
   return role==NEXT_STAGE ? job.equals(entry.stageJob) && entry.stage==null
           : entry.phase.equals("ready") || entry.stageJob!=null || entry.stage!=null;
@@ -189,6 +190,7 @@ public final class ArenaRespawns extends SavedData {
    entry.stage=heart.creatureId();
    entry.defeatPending=false;
    entry.lastNearby=level.getGameTime();
+   entry.stageFactionPausedAt=heart.awaitingBlueprintFactionDecision()?entry.lastNearby:null;
    data.stages.put(entry.stage,entry);
   } else entry.summons.add(heart.creatureId());
   LoadedCoreIndex.observe(heart);
@@ -320,12 +322,36 @@ public final class ArenaRespawns extends SavedData {
   if(e.stage!=null&&quietRemoval(level,e.stage,e.center)){
    stages.remove(e.stage);
    e.stage=null;
+   e.stageFactionPausedAt=null;
    setDirty();
   }
   if(e.summons.removeIf(id->quietRemoval(level,id,e.center)))setDirty();
   return quietRemoval(level,e.creature,e.center)&&e.stage==null&&e.summons.isEmpty();
  }
- private boolean waitForEncounter(ServerLevel level, Entry e) {
+ private boolean waitForStageFaction(ServerLevel level, Entry e, HeartBlockEntity stageHeart) {
+  if(e.stage==null||e.stageDefeated||e.abandoning)return false;
+  long now=level.getGameTime();
+  if(stageHeart!=null&&stageHeart.awaitingBlueprintFactionDecision()){
+   if(e.stageFactionPausedAt==null){e.stageFactionPausedAt=now;setDirty();}
+   return true;
+  }
+  if(e.stageFactionPausedAt==null)return false;
+  var life=LifeLifecycle.get(level.getServer());
+  if(life.naturalRemovalPending(e.stage)||life.finished(e.stage)){
+   e.stageFactionPausedAt=null;
+   e.abandoning=true;
+   setDirty();
+   return false;
+  }
+  // Keep the reservation while the pending stage is unloaded or finishing joint settlement.
+  if(stageHeart==null?BodyOwnership.get(level).hasOwned(e.stage):stageHeart.awaitingBlueprintActivation())return true;
+  if(e.battleDeadline>0)e.battleDeadline=now+Math.max(0,e.battleDeadline-e.stageFactionPausedAt);
+  e.lastNearby=now;
+  e.stageFactionPausedAt=null;
+  setDirty();
+  return false;
+ }
+ private boolean waitForEncounter(ServerLevel level, Entry e, HeartBlockEntity stageHeart) {
   var server=level.getServer();
   var lifecycle=LifeLifecycle.get(server);
   if(e.stageJob!=null){
@@ -340,8 +366,7 @@ public final class ArenaRespawns extends SavedData {
     if(e.defeatPending){e.defeatPending=false;setDirty();announce(server,e.defeatAnnouncement);}
     if(!lifecycle.finished(e.stage))return true;
    }else{
-    var heart=LoadedCoreIndex.find(level,e.stage);
-    if(!e.abandoning && heart!=null && heart.health().state()==HeartState.DORMANT && !heart.awaitingBlueprintActivation())e.abandoning=true;
+    if(!e.abandoning && stageHeart!=null && stageHeart.health().state()==HeartState.DORMANT && !stageHeart.awaitingBlueprintActivation())e.abandoning=true;
     if(!e.abandoning && !BodyOwnership.get(level).hasOwned(e.stage) && !lifecycle.isDying(e.stage))e.abandoning=true;
     if(!e.abandoning && level.getGameTime()%20==0){
      boolean nearby=level.players().stream().anyMatch(player->player.isAlive()&&!player.isCreative()&&!player.isSpectator()
@@ -356,6 +381,7 @@ public final class ArenaRespawns extends SavedData {
    }
    stages.remove(e.stage);
    e.stage=null;
+   e.stageFactionPausedAt=null;
    setDirty();
   }
   if(e.defeatPending){e.defeatPending=false;setDirty();announce(server,e.defeatAnnouncement);}
@@ -377,7 +403,7 @@ public final class ArenaRespawns extends SavedData {
     quietRemoval(level,id,entry.center);
    }else if(heart.health().state()==HeartState.ALIVE
             && level.hasChunkAt(BlockPos.containing(entry.boundary.arenaCenter()))
-            && ModuleArena.horizontalDistance(ModuleArena.corePosition(heart),entry.boundary.arenaCenter())>entry.boundary.value("arenaRadius")){
+            && !ModuleArena.withinBoundary(entry.boundary,ModuleArena.corePosition(heart))){
     ModuleArena.returnToCenter(heart,entry.boundary.arenaCenter());
    }
   }
@@ -393,6 +419,7 @@ public final class ArenaRespawns extends SavedData {
   int buildSlots=1;var list=new ArrayList<>(entries.values());if(list.isEmpty())return;
   Collections.rotate(list,Math.floorMod(turn++,list.size()));
   for(var e:list){
+   if (e.phase.equals("failed") && (!e.newBodies.isEmpty() || !e.progress.isEmpty())) rollback(server, e);
    var level=server.getLevel(ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,e.dimension));if(level==null)continue;
    if(!dev.sablelife.module.ModuleAvailability.enabled(false,"arena")){hide(level,e);continue;}
    try{
@@ -400,6 +427,12 @@ public final class ArenaRespawns extends SavedData {
     boolean ready=e.phase.equals("ready");
     if(ready&&!inBattle){if(e.display!=null)hide(level,e);keepSummonsInBounds(level,e);continue;}
     if(!available()){display(level,e,"missing",0);continue;}
+    var stageHeart=e.stage==null||e.stageDefeated||e.abandoning?null:LoadedCoreIndex.find(level,e.stage);
+    if(e.phase.equals("countdown")&&waitForStageFaction(level,e,stageHeart)){
+     display(level,e,"faction_pending",0,0);
+     keepSummonsInBounds(level,e);
+     continue;
+    }
     if(inBattle&&level.getGameTime()>=e.battleDeadline
             &&(ready||e.stageJob!=null||e.stage!=null&&!e.stageDefeated)){
      beginBattleReset(level,e);
@@ -409,7 +442,7 @@ public final class ArenaRespawns extends SavedData {
     if(e.battleDeadline>0&&e.stageJob==null&&e.stage==null){e.battleDeadline=0;setDirty();}
     boolean resetting=e.phase.equals("resetting");
     if(resetting&&!battleResetCleaned(level,e)){display(level,e,"resetting",0);continue;}
-    if(e.phase.equals("countdown") && waitForEncounter(level,e)){
+    if(e.phase.equals("countdown") && waitForEncounter(level,e,stageHeart)){
      if(e.battleDeadline>0)displayBattle(level,e);else hide(level,e);
      if(!e.abandoning)keepSummonsInBounds(level,e);
      continue;
@@ -423,7 +456,12 @@ public final class ArenaRespawns extends SavedData {
      }
      var module=core.modules().find(e.module);
      if(module!=null && core.health().state()==HeartState.ALIVE){finishRespawn(level,e,core,module);continue;}
-     if(!core.awaitingBlueprintActivation()){quietRemoval(level,core.creatureId(),e.center);e.phase="failed";setDirty();}
+     if(core.awaitingBlueprintFactionDecision()){display(level,e,"faction_pending",0,0);continue;}
+     if(!core.awaitingBlueprintActivation()){
+      if (e.newBodies.isEmpty() && e.progress.isEmpty()) quietRemoval(level,core.creatureId(),e.center);
+      else rollback(server, e);
+      e.phase="failed";setDirty();
+     }
      continue;
     }
     if(e.build==null)e.build=PhotomancyRespawnBridge.create(e.template,e.progress,e.center);
@@ -436,12 +474,12 @@ public final class ArenaRespawns extends SavedData {
     if(buildSlots--<=0)continue;
     e.phase="building";display(level,e,"building",0);var status=e.build.step(level);e.progress=e.build.save();e.newBodies=e.build.bodies();setDirty();
     display(level,e,"building",e.build.fraction());
-    if(status.equals("FAILED")||status.equals("WAITING_FOR_MATERIALS")){e.phase="failed";setDirty();continue;}
+    if(status.equals("FAILED")||status.equals("WAITING_FOR_MATERIALS")){rollback(server,e);e.phase="failed";setDirty();continue;}
     if(status.equals("DONE")){
      dev.sablelife.compat.sable.SableBodyProbe.invalidate(level);
      var heart=e.build.heart(level);var moduleId=e.build.module(e.templateModule);
      var module=heart==null||moduleId==null?null:heart.modules().find(moduleId);
-     if(module==null){e.phase="failed";setDirty();continue;}
+     if(module==null){rollback(server,e);e.phase="failed";setDirty();continue;}
      e.build.restoreApprovals(heart);
      e.build.restoreBlueprintSpawns(heart,e.blueprintReferences,false);
      module.arenaCenter(e.center,e.dimension.toString());
@@ -457,13 +495,18 @@ public final class ArenaRespawns extends SavedData {
       }
      }
      restoreBattleTitles(e,module);
+     e.respawningCore=heart.creatureId();
      e.build.captureOwnership(heart);
-     if(!heart.activateAfterBlueprintPlacement(e.build.bodies().size())){e.phase="failed";setDirty();continue;}
+     if(!heart.activateAfterBlueprintPlacementWaitingForFaction(e.build.bodies().size())){rollback(server,e);e.phase="failed";setDirty();continue;}
      if(heart.awaitingBlueprintActivation()){
       e.respawningCore=heart.creatureId();e.module=moduleId;e.phase="activating";setDirty();
      }else finishRespawn(level,e,heart,module);
     }
-   }catch(RuntimeException failure){if(e.build!=null){e.progress=e.build.save();e.newBodies=e.build.bodies();}e.phase="failed";setDirty();com.mojang.logging.LogUtils.getLogger().error("Arena respawn {} stopped without retrying partial placement",e.id,failure);}
+   }catch(RuntimeException failure){
+    rollback(server, e);
+    e.phase="failed";setDirty();
+    com.mojang.logging.LogUtils.getLogger().error("Arena respawn {} stopped without retrying partial placement",e.id,failure);
+   }
   }
  }
  private void hide(ServerLevel level,Entry e){if(e.display!=null){var entity=level.getEntity(e.display);if(entity!=null){entity.discard();e.display=null;setDirty();}}e.shown=-1;}
@@ -486,15 +529,30 @@ public final class ArenaRespawns extends SavedData {
   Display.TextDisplay text=e.display==null?null:level.getEntity(e.display) instanceof Display.TextDisplay t?t:null;
   if(text==null){text=EntityType.TEXT_DISPLAY.create(level);if(text==null)return;if(e.display!=null)text.setUUID(e.display);text.setPos(displayPoint);text.setNoGravity(true);text.addTag("sablelife_arena_respawn");text.getPersistentData().putUUID("SableLifeArenaRecord",e.id);if(!level.addFreshEntity(text))return;e.display=text.getUUID();setDirty();}
   if(!text.position().equals(displayPoint))text.setPos(displayPoint);
-  var label=Component.translatable("arena_respawn.sablelife."+phase,seconds).append("\n").append(Component.literal("\u25A0".repeat(filled)+"\u25A1".repeat(20-filled)).withStyle(net.minecraft.ChatFormatting.YELLOW));
+  var label=phase.equals("faction_pending")
+          ? Component.translatable("command.sablelife.blueprint.faction_pending")
+          : Component.translatable("arena_respawn.sablelife."+phase,seconds).append("\n").append(Component.literal("\u25A0".repeat(filled)+"\u25A1".repeat(20-filled)).withStyle(net.minecraft.ChatFormatting.YELLOW));
   // Keep a translatable arena root so the existing shader label path recognizes it.
   var name=CreatureNames.formatted(e.name);if(name.getString().isBlank())name=Component.translatable("entity.sablelife.creature");
   label=Component.translatable("arena_respawn.sablelife.named",name,label);
   var access=(dev.sablelife.mixin.RespawnTextDisplayAccess)(Object)text;access.sablelife$text(label);access.sablelife$background(0xAA101018);access.sablelife$flags((byte)3);access.sablelife$lineWidth(256);((dev.sablelife.mixin.RespawnDisplayAccess)(Object)text).sablelife$billboard(Display.BillboardConstraints.CENTER);e.shown=key;
  }
+ private void rollback(MinecraftServer server, Entry entry) {
+  var build = entry.build;
+  var bodies = new HashSet<>(entry.newBodies);
+  if (build != null) bodies.addAll(build.bodies());
+  BlueprintCleanup.request(server, UUID.randomUUID(), entry.dimension, entry.respawningCore,
+          bodies, build == null ? entry.progress : build.save());
+  entry.newBodies = new HashSet<>();
+  entry.progress = new CompoundTag();
+  entry.build = null;
+  entry.respawningCore = null;
+  setDirty();
+ }
  private void remove(MinecraftServer server,Entry e){
   var level=server.getLevel(ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,e.dimension));if(level!=null)hide(level,e);
   BlueprintSpawns.cancelArenaBlueprints(server,e.id,null);
+  if (!e.newBodies.isEmpty() || !e.progress.isEmpty() || e.build != null) rollback(server, e);
   if(level!=null){
    if(e.stage!=null)quietRemoval(level,e.stage,e.center);
    for(var summon:e.summons)quietRemoval(level,summon,e.center);
@@ -502,9 +560,10 @@ public final class ArenaRespawns extends SavedData {
   }
   if(e.stage!=null)stages.remove(e.stage);
   e.stage=null;e.stageJob=null;e.respawningCore=null;e.summons.clear();e.summonsUsed=0;
+  e.stageFactionPausedAt=null;
   e.stageDefeated=false;e.abandoning=false;e.defeatPending=false;
   e.battleDeadline=0;e.battleLimit=null;
-  if(level!=null){ArenaBuildTicks.release(level,e.newBodies);removeDisplays(level,e.id);var container=dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(level);if(container!=null)for(var id:e.newBodies)if(container.getSubLevel(id) instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel body&&!body.isRemoved())dev.sablelife.compat.StructureRemovalApi.remove(level,body);}
+  if(level!=null)removeDisplays(level,e.id);
   entries.remove(e.id);setDirty();
  }
  public static void joined(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event){
@@ -524,6 +583,7 @@ public final class ArenaRespawns extends SavedData {
  private static void saveEncounter(Entry e, CompoundTag tag) {
   if(e.stageJob!=null)tag.putUUID("StageJob",e.stageJob);
   if(e.stage!=null)tag.putUUID("Stage",e.stage);
+  if(e.stageFactionPausedAt!=null)tag.putLong("StageFactionPausedAt",e.stageFactionPausedAt);
   if(e.respawningCore!=null)tag.putUUID("RespawningCore",e.respawningCore);
   tag.putLong("StageDeadline",e.stageDeadline);
   tag.putLong("LastNearby",e.lastNearby);
@@ -546,6 +606,7 @@ public final class ArenaRespawns extends SavedData {
  private void loadEncounter(Entry e, CompoundTag tag) {
   if(tag.hasUUID("StageJob"))e.stageJob=tag.getUUID("StageJob");
   if(tag.hasUUID("Stage")){e.stage=tag.getUUID("Stage");stages.put(e.stage,e);}
+  if(e.stage!=null&&tag.contains("StageFactionPausedAt",Tag.TAG_LONG))e.stageFactionPausedAt=Math.max(0,tag.getLong("StageFactionPausedAt"));
   if(tag.hasUUID("RespawningCore"))e.respawningCore=tag.getUUID("RespawningCore");
   if(e.phase.equals("activating")&&e.respawningCore==null)e.phase="failed";
   e.stageDeadline=tag.getLong("StageDeadline");
@@ -582,12 +643,59 @@ public final class ArenaRespawns extends SavedData {
   var t=new CompoundTag();t.putUUID("Id",e.id);t.putUUID("Creature",e.creature);t.putUUID("Module",e.module);t.putUUID("TemplateModule",e.templateModule);t.putString("CreatureName",e.name);t.putString("Dimension",e.dimension.toString());t.putDouble("X",e.center.x);t.putDouble("Y",e.center.y);t.putDouble("Z",e.center.z);t.put("Template",e.template);t.put("Progress",e.progress);t.putInt("Delay",e.delay);t.putInt("Remaining",e.remaining);t.putString("Phase",e.phase);if(e.display!=null)t.putUUID("Display",e.display);var bodies=new ListTag();for(var id:e.oldBodies){var body=new CompoundTag();body.putUUID("Id",id);bodies.add(body);}t.put("OldBodies",bodies);var created=new ListTag();for(var id:e.newBodies){var body=new CompoundTag();body.putUUID("Id",id);created.add(body);}t.put("NewBodies",created);list.add(t);
   saveEncounter(e,t);
  }tag.put("Entries",list);return tag;}
- public static ArenaRespawns load(CompoundTag tag,HolderLookup.Provider lookup){var data=new ArenaRespawns();long totalTemplateBytes=0;for(var item:tag.getList("Entries",10)){
-  if(data.entries.size()>=LIMIT)break;var t=(CompoundTag)item;if(!t.hasUUID("Id")||!t.hasUUID("Creature")||!t.hasUUID("Module")||!t.hasUUID("TemplateModule"))continue;
-  var dim=ResourceLocation.tryParse(t.getString("Dimension"));var center=new Vec3(t.getDouble("X"),t.getDouble("Y"),t.getDouble("Z"));var template=t.getCompound("Template");
-  if(dim==null||!Double.isFinite(center.lengthSqr())||Math.abs(center.x)>30000000||Math.abs(center.z)>30000000||template.isEmpty()||template.sizeInBytes()>dev.sablelife.SableLifeServerConfig.arenaTemplateBytes())continue;
-  if(totalTemplateBytes+template.sizeInBytes()>dev.sablelife.SableLifeServerConfig.arenaWorldTemplateBytes()||data.entries.containsKey(t.getUUID("Id")))continue;
-  totalTemplateBytes+=template.sizeInBytes();
-  var e=new Entry();e.name=t.getString("CreatureName");if(e.name.codePointCount(0,e.name.length())>64||e.name.codePoints().anyMatch(Character::isISOControl))e.name="";e.id=t.getUUID("Id");e.creature=t.getUUID("Creature");e.module=t.getUUID("Module");e.templateModule=t.getUUID("TemplateModule");e.dimension=dim;e.center=center;e.template=template;e.progress=t.getCompound("Progress");e.delay=Math.clamp(t.getInt("Delay"),100,72000);e.remaining=Math.clamp(t.getInt("Remaining"),0,e.delay);e.phase=Set.of("ready","countdown","resetting","building","activating","failed").contains(t.getString("Phase"))?t.getString("Phase"):"failed";if(t.hasUUID("Display"))e.display=t.getUUID("Display");for(var b:t.getList("OldBodies",10)){if(e.oldBodies.size()>=ArenaRespawnLimits.PARTS)break;var v=(CompoundTag)b;if(v.hasUUID("Id"))e.oldBodies.add(v.getUUID("Id"));}for(var b:t.getList("NewBodies",10)){if(e.newBodies.size()>=ArenaRespawnLimits.PARTS)break;var v=(CompoundTag)b;if(v.hasUUID("Id"))e.newBodies.add(v.getUUID("Id"));}data.loadEncounter(e,t);data.entries.put(e.id,e);
-  }return data;}
+ public static ArenaRespawns load(CompoundTag tag, HolderLookup.Provider lookup) {
+  var data = new ArenaRespawns();
+  long totalTemplateBytes = 0;
+  int rejectedTemplates = 0;
+  var phases = Set.of("ready", "countdown", "resetting", "building", "activating", "failed");
+  for (var item : tag.getList("Entries", Tag.TAG_COMPOUND)) {
+   if (data.entries.size() >= LIMIT) break;
+   var row = (CompoundTag) item;
+   if (!row.hasUUID("Id") || !row.hasUUID("Creature") || !row.hasUUID("Module") || !row.hasUUID("TemplateModule")) continue;
+   var id = row.getUUID("Id");
+   if (data.entries.containsKey(id)) continue;
+   var dimension = ResourceLocation.tryParse(row.getString("Dimension"));
+   var center = new Vec3(row.getDouble("X"), row.getDouble("Y"), row.getDouble("Z"));
+   var template = row.getCompound("Template");
+   if (dimension == null || !Double.isFinite(center.lengthSqr())
+       || Math.abs(center.x) > 30000000 || Math.abs(center.z) > 30000000 || template.isEmpty()) continue;
+   int templateBytes = template.sizeInBytes();
+   if (!ArenaRespawnLimits.fitsSavedArenaTemplate(totalTemplateBytes, templateBytes)) {
+    rejectedTemplates++;
+    continue;
+   }
+
+   var entry = new Entry();
+   entry.id = id;
+   entry.creature = row.getUUID("Creature");
+   entry.module = row.getUUID("Module");
+   entry.templateModule = row.getUUID("TemplateModule");
+   entry.name = row.getString("CreatureName");
+   if (entry.name.codePointCount(0, entry.name.length()) > 64 || entry.name.codePoints().anyMatch(Character::isISOControl)) entry.name = "";
+   entry.dimension = dimension;
+   entry.center = center;
+   entry.template = template;
+   entry.progress = row.getCompound("Progress");
+   entry.delay = Math.clamp(row.getInt("Delay"), 100, 72000);
+   entry.remaining = Math.clamp(row.getInt("Remaining"), 0, entry.delay);
+   var phase = row.getString("Phase");
+   entry.phase = phases.contains(phase) ? phase : "failed";
+   if (row.hasUUID("Display")) entry.display = row.getUUID("Display");
+   for (var body : row.getList("OldBodies", Tag.TAG_COMPOUND)) {
+    if (entry.oldBodies.size() >= ArenaRespawnLimits.PARTS) break;
+    var bodyTag = (CompoundTag) body;
+    if (bodyTag.hasUUID("Id")) entry.oldBodies.add(bodyTag.getUUID("Id"));
+   }
+   for (var body : row.getList("NewBodies", Tag.TAG_COMPOUND)) {
+    if (entry.newBodies.size() >= ArenaRespawnLimits.PARTS) break;
+    var bodyTag = (CompoundTag) body;
+    if (bodyTag.hasUUID("Id")) entry.newBodies.add(bodyTag.getUUID("Id"));
+   }
+   data.loadEncounter(entry, row);
+   data.entries.put(entry.id, entry);
+   totalTemplateBytes += templateBytes;
+  }
+  ArenaRespawnLimits.warnSkippedTemplates("sablelife_arena_respawns", rejectedTemplates);
+  return data;
+ }
 }

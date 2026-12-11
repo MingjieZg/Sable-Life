@@ -11,12 +11,14 @@ import java.util.*;
 /** World-fixed impact effects owned and cleaned up by one creature. */
 public final class ModuleSurfaceField {
     public static final int LIMIT=64;
-    public static final Set<String> IMPACT_ATTACKS=Set.of("mortar","flame","gun","arrow","slash","laser","ground_strike","homing");
+    public static final Set<String> IMPACT_ATTACKS=Set.of("mortar","flame","gun","arrow","slash","laser","ground_strike","homing",VirtualModule.SENSOR_MINE);
     private static final class Field {
         final UUID source,template; final VirtualModule config; final SurfaceFieldGeometry.Frame frame; final List<Vec3> samples;
         long expires,nextScan,blastAt;
-        Field(UUID source,UUID template,VirtualModule config,SurfaceFieldGeometry.Frame frame,List<Vec3> samples,long now){
+        boolean outlivesSummon;
+        Field(UUID source,UUID template,VirtualModule config,SurfaceFieldGeometry.Frame frame,List<Vec3> samples,long now,boolean outlivesSummon){
             this.source=source;this.template=template;this.config=config;this.frame=frame;this.samples=samples;
+            this.outlivesSummon=outlivesSummon;
             expires=now+(long)config.value("fieldDuration");
             blastAt=config.value("fieldBlast")==1?now+(long)config.value("fieldBlastDelay"):Long.MAX_VALUE;
         }
@@ -31,20 +33,25 @@ public final class ModuleSurfaceField {
         return Math.max(0,Math.min((int)config.value("density"),Math.min(samples,remaining/entries)));
     }
     public void clear(){fields.clear();hits.clear();}
-    private static boolean sourceEnabled(HeartBlockEntity heart,VirtualModule source){return ModuleAvailability.enabled(heart,source)&&(source.enabled()||heart.modules().summonedWeapons.using(source.id()));}
+    private static boolean sourceEnabled(HeartBlockEntity heart,VirtualModule source,boolean outlivesSummon){
+        return ModuleAvailability.enabled(heart,source)&&(source.enabled()||outlivesSummon||heart.modules().summonedWeapons.using(source.id()));
+    }
     public static boolean impactAttack(VirtualModule m){return m!=null&&IMPACT_ATTACKS.contains(m.type());}
     /** One shared impact entry point; targets without a world surface are projected to ground. */
     public void impact(HeartBlockEntity heart,VirtualModule attack,Vec3 point,Vec3 normal,Vec3 incoming){
         if(!impactAttack(attack)||attack.impactFieldId()==null)return;
         if(!(heart.getLevel() instanceof ServerLevel level)||!heart.operational()||!heart.wireless().master()||!impactAttack(attack)||!attack.enabled()||!ModuleAvailability.enabled(heart,attack))return;
-        var source=heart.modules().find(attack.id());if(!sourceEnabled(heart,source))return;
+        // Deployed mines and fired mortar shells keep their impact effects after their launcher expires.
+        boolean outlivesSummon = attack.emitter() != null && (VirtualModule.SENSOR_MINE.equals(attack.type()) || attack.type().equals("mortar"));
+        var source=heart.modules().find(attack.id());if(!sourceEnabled(heart,source,outlivesSummon))return;
         var config=heart.modules().find(attack.impactFieldId());
-        if(config!=null&&ModuleAvailability.enabled(heart,config)&&config.enabled()&&config.type().equals("surface_field"))spawn(level,attack.id(),config.id(),config,point,normal,incoming,heart);
+        if(config!=null&&ModuleAvailability.enabled(heart,config)&&config.enabled()&&config.type().equals("surface_field"))spawn(level,attack.id(),config.id(),config,point,normal,incoming,heart,outlivesSummon);
     }
     public void spawn(ServerLevel level,UUID source,UUID template,VirtualModule config,Vec3 point,Vec3 normal,Vec3 incoming){
-        spawn(level,source,template,config,point,normal,incoming,null);
+        spawn(level,source,template,config,point,normal,incoming,null,false);
     }
-    private void spawn(ServerLevel level,UUID source,UUID template,VirtualModule config,Vec3 point,Vec3 normal,Vec3 incoming,HeartBlockEntity heart){
+    private void spawn(ServerLevel level,UUID source,UUID template,VirtualModule config,Vec3 point,Vec3 normal,Vec3 incoming,
+                       HeartBlockEntity heart,boolean outlivesSummon){
         if(!Double.isFinite(point.lengthSqr()+normal.lengthSqr()+incoming.lengthSqr())||!level.hasChunkAt(BlockPos.containing(point)))return;
         normal=normal.lengthSqr()<.5?new Vec3(0,1,0):normal.normalize();
         var surface=SurfaceFieldGeometry.surface(level,point,normal);if(surface==null)return;
@@ -52,6 +59,7 @@ public final class ModuleSurfaceField {
         long now=level.getGameTime(),expires=now+(long)config.value("fieldDuration");
         // Refresh a local patch, never enlarge it or add a second damage clock.
         for(var old:fields)if(old.expires>=now&&old.source.equals(source)&&old.template.equals(template)&&old.frame.normal().dot(frame.normal())>.99&&old.frame.center().distanceToSqr(surface)<1){
+            old.outlivesSummon |= outlivesSummon;
             if(heart==null)old.expires=expires;
             else if(expires>old.expires&&SurvivalTokens.chargeFieldExtension(heart,old.config,expires-old.expires))
                 old.expires=expires;
@@ -59,14 +67,14 @@ public final class ModuleSurfaceField {
         }
         if(fields.size()>=LIMIT)return;var samples=SurfaceFieldGeometry.samples(level,frame);if(samples.isEmpty())return;
         if(heart!=null&&!dev.sablelife.heart.SurvivalTokens.chargeCast(heart,config,1))return;
-        fields.add(new Field(source,template,VirtualModule.load(config.save()),frame,samples,now));
+        fields.add(new Field(source,template,VirtualModule.load(config.save()),frame,samples,now,outlivesSummon));
     }
     public void tick(HeartBlockEntity heart){
         if(!(heart.getLevel() instanceof ServerLevel level)||!heart.operational()||!heart.wireless().master()||heart.health().state()!=HeartState.ALIVE){clear();return;}
         long now=level.getGameTime();
         fields.removeIf(f->{var source=heart.modules().find(f.source);var template=heart.modules().find(f.template);
             boolean expired=now>f.expires||now==f.expires&&f.blastAt!=now;
-            return expired||!sourceEnabled(heart,source)||template==null||!ModuleAvailability.enabled(heart,template)||!template.enabled();});
+            return expired||!sourceEnabled(heart,source,f.outlivesSummon)||template==null||!ModuleAvailability.enabled(heart,template)||!template.enabled();});
         hits.entrySet().removeIf(e->e.getValue()<=now);
         int visuals=192;
         boolean endedWithBlast=false;
@@ -120,7 +128,7 @@ public final class ModuleSurfaceField {
                 hits.put(key,now+(long)f.config.value("hitInterval"));
             }
             float before=hit.core().health().current();
-            if(hit.core().damageAt(hit.block(),damage)){
+            if(hit.core().damageAtFromCreature(hit.block(),damage,heart.creatureId(),ArmorRules.HitType.OTHER)){
                 heart.modules().hitCounter.record(heart,f.source,Math.max(0,before-hit.core().health().current()));
                 CombatEventHooks.killed(heart,f.source,hit.core());
             }

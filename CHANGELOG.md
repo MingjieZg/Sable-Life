@@ -1,3 +1,28 @@
+## 0.1.500
+
+Changes since the 0.1.440 stable release.
+
+- Move Sets gain condition-based selection and interruption. Signal Contact Sensor detects physical contacts, Target Sensor adds distance-based output, and wireless channels preserve other channels' signals during edits.
+- Ranged attacks support up to 256 blocks where applicable. Attack updates include Sensor Mine, Earthquake Wave reversal, Summoned Weapon templates, and optional shield blocking for lasers.
+- Light Source and Entity Pass-Through join the Function category. Visual effects add Honeycomb Shield, Distortion Trail gains Wingtip Trail, and Block Interaction can draw blocks and dyes from inventory.
+- Core settings add Override protection, configurable floor protection areas, and channel-based collision breaking control. Survival Heart Cores can refuel with liquids, and Redstone Cores support targeting lists and factions.
+- Tool updates include the blueprint spawn command, Data Copier archive and restore, and 256-block module previews where applicable. The interface adds Russian localization.
+- Java addons can register Core Settings pages and Move Set conditions, query targets, use internal wireless signals, listen for core lifecycle events, and integrate with the Override Tool. API Demo 1.0.1 supports 0.1.470 and 0.1.500.
+- Rendering and compatibility updates address Light Source lighting, structure health bars, and interaction with supported combat and blueprint mods.
+
+Existing server configurations retain their current `maximumModulesPerCreature` value. New configurations default to 256.
+
+[English update list by feature](docs/UPDATE_0.1.320_TO_CURRENT_EN.md#01500) · [中文分类更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md#01500)
+
+## 0.1.452 — Survival terrain policy and target sight memory
+
+- Add a server-wide terrain damage switch for Survival Heart Core modules and configurable target memory with same-core Target Sensor bindings.
+- Preserve targeting expiry across moves, check weapon visibility at the muzzle and make targeting previews read-only.
+- Restore Item Display models from existing Photomancy blueprints and split large live display snapshots for clients that support the channel.
+- Verify Data Copier round trips before storing them. Add per-account quotas and reversible clipboard archiving.
+- Tighten optional mod interface checks and guard editor drafts across move and target source changes.
+- [English release notes](docs/releases/0.1.452_EN.md) / [中文更新说明](docs/releases/0.1.452.md).
+
 ## 0.1.450 — Auto Facing aim offsets
 
 - Auto Facing gains decimal local left/right and up/down aim-origin offsets. Collision check defaults Off for new modules; saved settings remain intact.
@@ -33,6 +58,8 @@
 - Includes world-direction Propulsion, the authored Inspection Tool texture, and its shapeless spyglass + redstone recipe, alongside the module, arena, core, compatibility and bug-fix updates since 0.1.403-fix1.
 
 ## Unreleased
+
+- Optional mod integrations validate the interfaces they use on newer releases. Iron’s Spells 3.16.4 uses the verified combat hooks, and LittleTiles/CreativeCore updates can keep mesh recovery when the required rendering interfaces match.
 
 - Right-click a group to edit its members in the sidebar. Check modules to add them, uncheck members to remove them, then click Confirm. Ctrl-click and Shift-click also support batch grouping and ungrouping.
 - Newly placed Heart Cores enable detached limb cleanup with a 3-second delay. Existing cores keep their saved setting.

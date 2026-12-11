@@ -37,9 +37,23 @@ public final class ModuleTargets {
     public static List<LivingEntity> query(ServerLevel level,UUID owner,AABB box,Predicate<LivingEntity> filter) {
         return query(level,owner,box,filter,true);
     }
+    /** Uses normal acquisition rules with the requested candidate sources only. */
+    public static List<LivingEntity> query(ServerLevel level, UUID owner, AABB box, Predicate<LivingEntity> filter,
+                                           boolean includeEntities, boolean includeLifeCores) {
+        return query(level, owner, box, filter, true, includeEntities, includeLifeCores);
+    }
     public static List<LivingEntity> damageQuery(ServerLevel level,UUID owner,AABB box,Predicate<LivingEntity> filter){return query(level,owner,box,filter,false);}
-    private static List<LivingEntity> query(ServerLevel level,UUID owner,AABB box,Predicate<LivingEntity> filter,boolean acquiring){
-        var result=new ArrayList<>(level.getEntitiesOfClass(LivingEntity.class,box,e->!(e instanceof dev.sablelife.combat.EntityHitbox)&&!ownerPlayer(level,owner,e)&&(!acquiring||CoreRelations.targetAllowed(level,owner,e))&&filter.test(e)));
+    private static List<LivingEntity> query(ServerLevel level, UUID owner, AABB box, Predicate<LivingEntity> filter,
+                                            boolean acquiring) {
+        return query(level, owner, box, filter, acquiring, true, true);
+    }
+    private static List<LivingEntity> query(ServerLevel level, UUID owner, AABB box, Predicate<LivingEntity> filter,
+                                            boolean acquiring, boolean includeEntities, boolean includeLifeCores) {
+        var result = includeEntities ? new ArrayList<>(level.getEntitiesOfClass(LivingEntity.class, box,
+                e -> !(e instanceof dev.sablelife.combat.EntityHitbox) && !ownerPlayer(level, owner, e)
+                        && (!acquiring || CoreRelations.targetAllowed(level, owner, e)) && filter.test(e)))
+                : new ArrayList<LivingEntity>();
+        if (!includeLifeCores) return result;
         for(var heart:dev.sablelife.ownership.LoadedCoreIndex.query(level,box)) {
             if(heart.creatureId().equals(owner) || heart.health().state()!=HeartState.ALIVE) continue;
             var target=new LifeTarget(level,heart,owner); if(box.intersects(target.getBoundingBox()) && (acquiring?CoreRelations.targetAllowed(level,owner,target):CoreRelations.damageAllowed(heart,owner)) && filter.test(target)) result.add(target);
@@ -55,27 +69,172 @@ public final class ModuleTargets {
         var target=new LifeTarget(level,heart,owner);return CoreRelations.targetAllowed(level,owner,target)?target:null;
     }
     private static boolean ownerPlayer(ServerLevel level,UUID id,LivingEntity e){var core=dev.sablelife.ownership.LoadedCoreIndex.find(level,id);return core!=null&&core.relations().isOwner(e);}
-    public static int rank(HeartBlockEntity owner,LivingEntity target){if(owner==null)return 0;return switch(owner.relations().priority()){case 1->target instanceof Player?0:1;case 2->target instanceof LifeTarget?0:1;case 3->!(target instanceof Player)&&!(target instanceof LifeTarget)?0:1;default->0;};}
-    public static Comparator<LivingEntity> comparator(HeartBlockEntity owner,java.util.function.ToDoubleFunction<LivingEntity> distance){return Comparator.<LivingEntity>comparingInt(e->rank(owner,e)).thenComparingDouble(distance);}
+    private static boolean priorityMob(HeartBlockEntity owner, LivingEntity target) {
+        return target != null && !(target instanceof Player) && !(target instanceof LifeTarget)
+                && owner.relations().prioritizesMob(target.getType());
+    }
+
+    static boolean passesPriorityFilter(HeartBlockEntity owner, VirtualModule module, LivingEntity target) {
+        return module.value("priorityOnly") != 1 || priorityMob(owner, target);
+    }
+
+    static boolean matchesTrackingTarget(HeartBlockEntity owner, VirtualModule module, LivingEntity target) {
+        return target != null && !target.isRemoved() && passesPriorityFilter(owner, module, target) && matches(target, module);
+    }
+
+    public static int rank(HeartBlockEntity owner, LivingEntity target) {
+        if (owner == null) return 0;
+        if (priorityMob(owner, target)) return -1;
+        return switch (owner.relations().priority()) {
+            case 1 -> target instanceof Player ? 0 : 1;
+            case 2 -> target instanceof LifeTarget ? 0 : 1;
+            case 3 -> !(target instanceof Player) && !(target instanceof LifeTarget) ? 0 : 1;
+            default -> 0;
+        };
+    }
+    public static Comparator<LivingEntity> comparator(HeartBlockEntity owner, java.util.function.ToDoubleFunction<LivingEntity> distance) {
+        var base = Comparator.<LivingEntity>comparingInt(entity -> rank(owner, entity)).thenComparingDouble(distance);
+        if (owner == null || !owner.relations().targetDamagePriority() || owner.getLevel() == null) return base;
+        long now = owner.getLevel().getGameTime();
+        if (!owner.damagePriorityActive(now)) return base;
+        return Comparator.<LivingEntity>comparingDouble(entity -> owner.targetDamageScore(entity.getUUID(), now))
+                .reversed().thenComparing(base);
+    }
+
+    /** A valid lock only considers actual recent attackers, without another spatial query. */
+    static List<LivingEntity> damageChallengers(ServerLevel level, HeartBlockEntity heart, UUID current, VirtualModule module) {
+        long now = level.getGameTime();
+        if (!heart.damagePriorityActive(now)) return List.of();
+        double currentDamage = heart.targetDamageScore(current, now);
+        double threshold = currentDamage + Math.max(1, currentDamage * .2);
+        List<LivingEntity> challengers = null;
+        for (var id : heart.recentAttackers(now)) {
+            if (id.equals(current) || heart.targetDamageScore(id, now) < threshold) continue;
+            var target = module == null ? resolve(level, id, heart.creatureId()) : resolveForModule(level, id, heart, module);
+            if (target == null || !target.isAlive() || target.isRemoved()) continue;
+            if (challengers == null) challengers = new ArrayList<>();
+            challengers.add(target);
+        }
+        return challengers == null ? List.of() : challengers;
+    }
     public static void refresh(LivingEntity target) { if(target instanceof LifeTarget life) life.refresh(); }
     public static boolean visible(ServerLevel level,UUID owner,Vec3 start,LivingEntity target) {
         refresh(target);
-        return dev.sablelife.sense.SensorGeometry.visible(level,owner,start,target.getBoundingBox().getCenter(),target instanceof LifeTarget ? target.getUUID() : null);
+        return dev.sablelife.sense.SensorGeometry.attackVisible(level,owner,start,SableBodyProbe.toWorld(level,target.getBoundingBox().getCenter()),target instanceof LifeTarget ? target.getUUID() : null);
     }
-    static boolean attackVisible(ServerLevel level, HeartBlockEntity core, VirtualModule module, Vec3 origin, LivingEntity target) {
-        // Pull's existing On/Off field uses the opposite saved indices.
-        int on = module.type().equals("pull") ? 0 : 1;
-        return module.value("lineOfSight") != on || visible(level, core.creatureId(), origin, target);
+    /** Standing, crouching and swimming use their actual eye and collision-box heights. */
+    public static Vec3 upperChest(LivingEntity target) {
+        var box = target.getBoundingBox();
+        double height = box.getYsize();
+        double y = Math.clamp(target.getEyeY() - Math.min(.3, height / 6), box.getCenter().y, box.maxY);
+        return new Vec3(box.getCenter().x, y, box.getCenter().z);
     }
+
+    static boolean sensed(ServerLevel level, HeartBlockEntity heart, Vec3 center, org.joml.Quaterniond orientation,
+                          LivingEntity target, Set<UUID> ownBodies) {
+        var point = SableBodyProbe.toWorld(level, target instanceof Player ? upperChest(target) : target.getBoundingBox().getCenter());
+        if (senseRay(level, heart, center, orientation, target, point, ownBodies)) return true;
+        if (!(target instanceof Player)) return false;
+        var side = new Vec3(point.z - center.z, 0, center.x - point.x).normalize();
+        var shoulder = side.scale(target.getBbWidth() * .4).add(0, target.getBbHeight() * .06, 0);
+        return senseRay(level, heart, center, orientation, target, point.add(shoulder), ownBodies)
+                || senseRay(level, heart, center, orientation, target, point.add(-shoulder.x, shoulder.y, -shoulder.z), ownBodies);
+    }
+
+    private static boolean senseRay(ServerLevel level, HeartBlockEntity heart, Vec3 center, org.joml.Quaterniond orientation,
+                                    LivingEntity target, Vec3 point, Set<UUID> ownBodies) {
+        var start = dev.sablelife.sense.SensorGeometry.sightStart(center, point.subtract(center), orientation);
+        return dev.sablelife.sense.SensorGeometry.visible(level, heart.creatureId(), start, point,
+                target instanceof LifeTarget ? target.getUUID() : null, ownBodies);
+    }
+
+    /** A preferred target and, for memory-enabled moves, the action that owns the observation. */
+    public record AttackAim(UUID id, long moveActivation, ModuleMoveSet.ActionIdentity moveAction) {
+        public AttackAim(UUID id, long moveActivation) {
+            this(id, moveActivation, null);
+        }
+
+        public static AttackAim fixed(UUID id) {
+            return id == null ? null : new AttackAim(id, Long.MIN_VALUE);
+        }
+
+        public boolean followsMove() {
+            return moveActivation != Long.MIN_VALUE;
+        }
+
+        public SightMemory.Target observation(HeartBlockEntity core, VirtualModule module) {
+            if (!followsMove()) return null;
+            var active = core.modules().moveAction(module.id());
+            if (active == null || active.started() != moveActivation || moveAction != null && !moveAction.equals(active)) return null;
+            var observation = core.modules().moveAim(module.id());
+            return observation != null && id.equals(observation.id()) ? observation : null;
+        }
+
+        /** Older pending projectiles can adopt the full identity of their already matching action. */
+        public AttackAim bindMoveAction(HeartBlockEntity core, VirtualModule module) {
+            if (moveAction != null || observation(core, module) == null) return this;
+            return new AttackAim(id, moveActivation, core.modules().moveAction(module.id()));
+        }
+
+        public boolean available(HeartBlockEntity core, VirtualModule module) {
+            return !followsMove() || observation(core, module) != null;
+        }
+    }
+
+    public static boolean attackVisible(ServerLevel level, HeartBlockEntity core, VirtualModule module, Vec3 origin, LivingEntity target) {
+        return attackVisible(level, core, module, origin, target, attackAim(core, module));
+    }
+
+    public static boolean inheritedAimAvailable(HeartBlockEntity core, VirtualModule module, UUID target) {
+        var aim = attackAim(core, module);
+        return aim == null || !aim.id().equals(target) || aim.available(core, module);
+    }
+
     public static UUID inheritedTarget(HeartBlockEntity core, VirtualModule module) {
         return module.emitter() == null && module.value("trigger") == 4 ? core.modules().moveTarget(module.id()) : null;
     }
 
+    public static boolean attackVisible(ServerLevel level, HeartBlockEntity core, VirtualModule module, Vec3 origin,
+                                        LivingEntity target, AttackAim aim) {
+        if (aim != null && aim.id().equals(target.getUUID()) && !aim.available(core, module)) return false;
+        return !SightMemory.enabled(module) || visible(level, core.creatureId(), origin, target);
+    }
+
+    public static Vec3 attackPoint(ServerLevel level, HeartBlockEntity core, VirtualModule module, LivingEntity target, AttackAim aim) {
+        var remembered = rememberedPoint(core, module, target, aim);
+        return remembered != null ? remembered : SableBodyProbe.toWorld(level, target.getBoundingBox().getCenter());
+    }
+
+    public static Vec3 attackFeet(ServerLevel level, HeartBlockEntity core, VirtualModule module, LivingEntity target, AttackAim aim) {
+        var remembered = rememberedPoint(core, module, target, aim);
+        // An unseen target's pose cannot refine the remembered position.
+        return remembered != null ? remembered : SableBodyProbe.toWorld(level, target.position());
+    }
+
+    private static Vec3 rememberedPoint(HeartBlockEntity core, VirtualModule module, LivingEntity target, AttackAim aim) {
+        return aim == null || !aim.id().equals(target.getUUID()) ? null : rememberedPoint(core, module, aim);
+    }
+
+    private static Vec3 rememberedPoint(HeartBlockEntity core, VirtualModule module, AttackAim aim) {
+        if (SightMemory.enabled(module)) return null;
+        var observation = aim.observation(core, module);
+        return observation != null && !observation.visible() ? observation.point() : null;
+    }
+
     /** A wand order supplies an aim preference for an attack that has already been triggered. */
-    public static UUID attackTarget(HeartBlockEntity core, VirtualModule module) {
+    public static AttackAim attackAim(HeartBlockEntity core, VirtualModule module) {
         if (module.emitter() != null || !(core.getLevel() instanceof ServerLevel level)) return null;
         var commanded = core.modules().commandTarget().weaponTarget(level);
-        return commanded != null ? commanded : inheritedTarget(core, module);
+        if (commanded != null) return AttackAim.fixed(commanded);
+        var inherited = inheritedTarget(core, module);
+        if (inherited == null) return null;
+        var action = core.modules().moveAction(module.id());
+        return action == null ? AttackAim.fixed(inherited) : new AttackAim(inherited, action.started(), action);
+    }
+
+    public static UUID attackTarget(HeartBlockEntity core, VirtualModule module) {
+        var aim = attackAim(core, module);
+        return aim == null ? null : aim.id();
     }
 
     public static List<LivingEntity> aimedTargets(ServerLevel level, HeartBlockEntity core, AABB bounds,
@@ -88,12 +247,30 @@ public final class ModuleTargets {
     public static <T> Stream<T> aimedResults(ServerLevel level, HeartBlockEntity core, AABB bounds,
             Predicate<LivingEntity> eligible, Comparator<LivingEntity> order, Function<LivingEntity, T> result,
             UUID inherited, boolean multiple) {
+        return aimedResults(level, core, bounds, eligible, order, result, inherited, multiple, null);
+    }
+
+    /** A remembered position supplies selection bounds for an attack with its own sight check off. */
+    public static <T> Stream<T> attackResults(ServerLevel level, HeartBlockEntity core, VirtualModule module, AABB bounds,
+            Predicate<LivingEntity> eligible, Comparator<LivingEntity> order, Function<LivingEntity, T> result,
+            AttackAim aim, boolean multiple, boolean remember) {
+        if (aim == null && remember)
+            return core.modules().weaponSight().results(level, core, module, bounds, eligible, order, result, null, multiple);
+        if (aim == null) return aimedResults(level, core, bounds, eligible, order, result, null, multiple);
+        if (!aim.available(core, module)) return Stream.empty();
+        return aimedResults(level, core, bounds, eligible, order, result, aim.id(), multiple, rememberedPoint(core, module, aim));
+    }
+
+    private static <T> Stream<T> aimedResults(ServerLevel level, HeartBlockEntity core, AABB bounds,
+            Predicate<LivingEntity> eligible, Comparator<LivingEntity> order, Function<LivingEntity, T> result,
+            UUID inherited, boolean multiple, Vec3 remembered) {
         var owner = core.creatureId();
         if (inherited == null) {
             return query(level, owner, bounds, eligible).stream().sorted(order).map(result).filter(Objects::nonNull);
         }
         var target = resolve(level, inherited, owner);
-        if (target == null || target.isRemoved() || !bounds.intersects(target.getBoundingBox()) || !eligible.test(target)) return Stream.empty();
+        if (target == null || target.isRemoved() || !eligible.test(target)) return Stream.empty();
+        if (remembered == null ? !bounds.intersects(target.getBoundingBox()) : !bounds.contains(remembered)) return Stream.empty();
         T first = result.apply(target);
         if (first == null) return Stream.empty();
         if (!multiple) return Stream.of(first);
@@ -145,7 +322,7 @@ public final class ModuleTargets {
         @Override public boolean isAlive() { return heart!=null && !heart.isRemoved() && heart.health().state()==HeartState.ALIVE; }
         @Override public float getHealth() { return heart==null ? super.getHealth() : heart.health().current(); }
         @Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source,float amount) {
-            boolean alive=isAlive();boolean hit=alive&&heart.acceptsLifeAttack(attacker)&&(dev.sablelife.combat.EntityHitboxes.mode(heart)?heart.modules().damageBoxes.lifeHit(heart,source,amount):heart.damageAt(heart.getBlockPos(),amount,null,dev.sablelife.combat.EntityHitboxes.hitType(source,level().getGameTime())));
+            boolean alive=isAlive();boolean hit=alive&&heart.acceptsLifeAttack(attacker)&&(dev.sablelife.combat.EntityHitboxes.mode(heart)?heart.modules().damageBoxes.lifeHit(heart,source,amount,attacker):heart.damageAt(heart.getBlockPos(),amount,null,dev.sablelife.combat.EntityHitboxes.hitType(source,level().getGameTime()),source,attacker));
             if(hit&&!isAlive()&&level() instanceof ServerLevel server)dev.sablelife.attack.CombatEventHooks.emit(server,source,0,2,heart.creatureId());return hit;
         }
     }

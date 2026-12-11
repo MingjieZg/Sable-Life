@@ -34,7 +34,7 @@ public final class ModuleFrequencyMenu extends AbstractContainerMenu {
     @Override public void broadcastChanges(){refresh();super.broadcastChanges();}
     @Override public boolean stillValid(Player player){return heart==null || heart.canAccessEditor(player)&&!heart.isRemoved()&&player.level()==heart.getLevel()&&(module!=null?heart.modules().find(module.id())==module:wirelessChannel>=0&&wirelessChannel<heart.wireless().size())
         &&heart.editorInRange(player, 64);}
-    private void set(boolean blue,ItemStack stack){if(module!=null){module.redBlue(blue,stack,heart.getLevel().registryAccess());heart.modules().changed();}else{heart.wireless().channel(wirelessChannel).frequency(blue,stack);heart.wireless().configurationChanged();}heart.setChanged();refresh();sendAllDataToRemote();}
+    private void set(boolean blue,ItemStack stack){if(module!=null){module.redBlue(blue,stack,heart.getLevel().registryAccess());heart.modules().changed();}else{heart.wireless().channel(wirelessChannel).frequency(blue,stack);}heart.setChanged();refresh();sendAllDataToRemote();}
     @Override public void clicked(int slot,int button,ClickType type,Player player){
         if(!stillValid(player))return;
         if(slot>=0&&slot<2){if(heart!=null&&(heart.canEdit(player)&&(wirelessChannel>=0||ModuleAvailability.enabled(heart,module)))&&type==ClickType.PICKUP&&(button==0||button==1))set(slot==1,getCarried());return;}
