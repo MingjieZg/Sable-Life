@@ -7,7 +7,11 @@ import java.util.*;
 public final class CoreEditorPosition {
     public enum Section { MODULES, SETTINGS, WIRELESS, LOOT }
     public record Position(Section section,int page) {}
-    public record PreviewReturn(HeartDashboardMenu.ConditionReturn conditions, UUID footArea) {}
+    public record PreviewReturn(HeartDashboardMenu.ConditionReturn conditions, UUID footArea, boolean footAreaEditor) {
+        public PreviewReturn(HeartDashboardMenu.ConditionReturn conditions, UUID footArea) {
+            this(conditions, footArea, false);
+        }
+    }
     private static final Map<HeartBlockEntity,Map<UUID,Position>> positions=new WeakHashMap<>();
     private static final Map<HeartBlockEntity,Map<UUID,PreviewReturn>> previews=new WeakHashMap<>();
     public static Position get(HeartBlockEntity heart,UUID viewer){return positions.getOrDefault(heart,Map.of()).getOrDefault(viewer,new Position(Section.MODULES,0));}

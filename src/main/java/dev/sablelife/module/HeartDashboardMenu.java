@@ -186,7 +186,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         if(operation.equals("arena_buffs")){var module=heart.modules().find(id);if(module==null||!module.type().equals("arena"))return false;ArenaBuffMenu.open(player,heart,module,null);return true;}
         if (operation.equals("sequence")) {
             var module = heart.modules().find(id); if (module == null || !module.type().equals("sequence")) return false;
-            player.openMenu(new net.minecraft.world.SimpleMenuProvider((container, inventory, ignored) -> new SequenceMenu(container, inventory, heart, module),
+            player.openMenu(new SableLifeMenuProvider((container, inventory, ignored) -> new SequenceMenu(container, inventory, heart, module),
                     net.minecraft.network.chat.Component.translatable("sequence.sablelife.title"))); return true;
         }
         if (operation.equals("effects")) {
@@ -194,26 +194,26 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             var module = heart.modules().find(id);
             if(module!=null&&VirtualModule.particleStage(key)!=null&&ModuleFields.find(module.type(),key)!=null){
                 String stage=VirtualModule.particleStage(key);if(module.movementParticles(stage)==null)return false;
-                player.openMenu(new net.minecraft.world.SimpleMenuProvider((container,inventory,ignored)->EffectSelectionMenu.movement(container,inventory,heart,module,stage),net.minecraft.network.chat.Component.translatable("effects.sablelife.title")));return true;
+                player.openMenu(new SableLifeMenuProvider((container,inventory,ignored)->EffectSelectionMenu.movement(container,inventory,heart,module,stage),net.minecraft.network.chat.Component.translatable("effects.sablelife.title")));return true;
             }
             if (module == null || !module.known() || !(key.equals("particles") ? VirtualModule.supportsParticles(module.type()) : key.equals("effects") && ModuleEffects.TYPES.contains(module.type()))) return false;
-            player.openMenu(new net.minecraft.world.SimpleMenuProvider((container, inventory, ignored) -> new EffectSelectionMenu(container, inventory, heart, module, key.equals("particles")),
+            player.openMenu(new SableLifeMenuProvider((container, inventory, ignored) -> new EffectSelectionMenu(container, inventory, heart, module, key.equals("particles")),
                     net.minecraft.network.chat.Component.translatable("effects.sablelife.title"))); return true;
         }
         if (operation.equals("projectile")) {
             var module = heart.modules().find(id);
             if (module == null || !module.known() || !java.util.List.of("arrow", "gun", "mortar", "ground_strike", "homing", "item_display", "summoned_weapon", VirtualModule.SENSOR_MINE).contains(module.type())) return false;
-            player.openMenu(new net.minecraft.world.SimpleMenuProvider((container, inventory, ignored) -> new ProjectileItemMenu(container, inventory, heart, module),
+            player.openMenu(new SableLifeMenuProvider((container, inventory, ignored) -> new ProjectileItemMenu(container, inventory, heart, module),
                     net.minecraft.network.chat.Component.translatable("projectile.sablelife.title"))); return true;
         }
         if(operation.equals("frequency")) {
             var module=heart.modules().find(id);if(module==null||!java.util.List.of("wireless_redstone","damage_accumulation","sensor","hit_counter").contains(module.type()))return false;
-            player.openMenu(new net.minecraft.world.SimpleMenuProvider((container,inventory,ignored)->new ModuleFrequencyMenu(container,inventory,heart,module),net.minecraft.network.chat.Component.translatable("frequency.sablelife.title")));return true;
+            player.openMenu(new SableLifeMenuProvider((container,inventory,ignored)->new ModuleFrequencyMenu(container,inventory,heart,module),net.minecraft.network.chat.Component.translatable("frequency.sablelife.title")));return true;
         }
         if (operation.equals("samples")) {
             var module = heart.modules().find(id); if (module == null || !module.type().equals("loot") || !module.known()) return false;
             if (module.importData().getBoolean("TableMode")) player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.sablelife.template_table", module.importData().getString("Loot")), false);
-            player.openMenu(new net.minecraft.world.SimpleMenuProvider((container, inventory, ignored) -> new VirtualLootMenu(container, inventory, heart, module),
+            player.openMenu(new SableLifeMenuProvider((container, inventory, ignored) -> new VirtualLootMenu(container, inventory, heart, module),
                     net.minecraft.network.chat.Component.translatable("menu.sablelife.loot_templates"))); return true;
         }
         if(operation.equals("sound_editor"))return dev.sablelife.sound.SoundTimelineMenu.open(player,heart,id,key,"module");

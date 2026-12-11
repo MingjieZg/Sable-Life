@@ -151,6 +151,9 @@ public final class ManualFootProtection {
         try {
             if (key.equals(SAVE_MODE))
                 return (value == 0 || value == 1 || value == 2) && editable(heart, player) && save(heart, text, (int) value);
+            if (key.equals(PREVIEW))
+                return (value == 0 || value == 1) && player instanceof ServerPlayer server
+                        && preview(server, heart, areaId(text), value == 1);
             if (value != 0) return false;
             if (key.equals(MARK)) {
                 var current = text.isEmpty() ? null : heart.terrainSettings().footArea(areaId(text));
@@ -158,7 +161,6 @@ public final class ManualFootProtection {
             }
             if (key.equals(SAVE)) return editable(heart, player) && save(heart, text, null);
             var id = areaId(text);
-            if (key.equals(PREVIEW)) return player instanceof ServerPlayer server && preview(server, heart, id);
             if (!key.equals(REMOVE) || !editable(heart, player) || !heart.terrainSettings().removeFootArea(id)) return false;
             changed(heart);
             return true;
@@ -304,7 +306,7 @@ public final class ManualFootProtection {
         return false;
     }
 
-    static boolean preview(ServerPlayer player, HeartBlockEntity heart, UUID id) {
+    private static boolean preview(ServerPlayer player, HeartBlockEntity heart, UUID id, boolean returnToEditor) {
         var area = heart.terrainSettings().footArea(id);
         if (area == null) return false;
         boolean shown = MarkingSessions.showGeometryPreview(player, heart, viewer -> {
@@ -327,7 +329,7 @@ public final class ManualFootProtection {
             return true;
         });
         if (shown) dev.sablelife.module.CoreEditorPosition.rememberPreview(heart, player.getUUID(),
-                new dev.sablelife.module.CoreEditorPosition.PreviewReturn(null, id));
+                new dev.sablelife.module.CoreEditorPosition.PreviewReturn(null, id, returnToEditor));
         return shown;
     }
 }

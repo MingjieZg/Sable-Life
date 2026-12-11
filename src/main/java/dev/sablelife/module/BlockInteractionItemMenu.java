@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.function.Supplier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.SimpleContainer;
-import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -80,7 +79,7 @@ public final class BlockInteractionItemMenu extends AbstractContainerMenu {
         if (module == null || !module.type().equals("block_interaction") || !module.known()
                 || module.value(ModuleFields.INTERACTION_USE_ITEM) != 1 || !heart.canEdit(player)
                 || !ModuleAvailability.enabled(heart, module)) return false;
-        player.openMenu(new SimpleMenuProvider((id, inventory, ignored) -> new BlockInteractionItemMenu(id, inventory, heart, module),
+        player.openMenu(new SableLifeMenuProvider((id, inventory, ignored) -> new BlockInteractionItemMenu(id, inventory, heart, module),
                 Component.translatable("interaction_item.sablelife.title")));
         return true;
     }

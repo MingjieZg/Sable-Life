@@ -4,6 +4,7 @@ import dev.sablelife.SableLife;
 import dev.sablelife.api.core.CoreSetting;
 import dev.sablelife.api.core.CoreSettingsPage;
 import dev.sablelife.api.core.CoreSettingsRegistry;
+import dev.sablelife.module.SableLifeMenuProvider;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -482,7 +483,7 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
             case 3 -> player.closeContainer();
             case 4, 5, 6 -> {
                 if(!heart.canToggleBreaking(player)||button==5&&heart.isSurvivalCore()) return false;
-                player.openMenu(new net.minecraft.world.SimpleMenuProvider((id,inventory,ignored)->switch(button){
+                player.openMenu(new SableLifeMenuProvider((id,inventory,ignored)->switch(button){
                     case 5 -> dev.sablelife.module.EffectSelectionMenu.removal(id,inventory,heart);
                     case 6 -> dev.sablelife.module.EffectSelectionMenu.hit(id,inventory,heart);
                     default -> dev.sablelife.module.EffectSelectionMenu.death(id,inventory,heart);

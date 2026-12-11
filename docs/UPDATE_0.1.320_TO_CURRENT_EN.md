@@ -133,6 +133,7 @@ Changes since the [0.1.440 stable release](releases/0.1.440_EN.md), including th
 #### Terrain Collision and Floor Protection
 
 - Foot marking reopens the marked area's editor. Going back shows that area in the list, and canceling a new mark returns to the list.
+- The Foot Protection Area editor saves the name, dimensions and protection mode automatically. Preview shows the latest settings. Reopening the core returns to the same area's editor. Manual revision 317.
 
 - Protect supporting floor now checks for landings during the same movement sweep used for collision breaking. For unusual feet, Core Settings lets you mark one or more protected foot zones that follow their respective parts. Entry 172.
 - Mark a foot protection area with a single click, then name it and set its X, Y and Z dimensions in the editor. Existing areas keep their bounds. Entry 173.
@@ -190,6 +191,7 @@ Changes since the [0.1.440 stable release](releases/0.1.440_EN.md), including th
 
 #### Interface and Manual
 
+- Switching between Sable Life menus preserves the mouse cursor position.
 - Fixed the Russian Sensor Mine Release sound label and restored the Complete Protection instructions to Core Troubleshooting.
 
 - The dashboard's module search field matches the width and edges of Core settings. The Module Manager button's left edge aligns with Wireless Channel.

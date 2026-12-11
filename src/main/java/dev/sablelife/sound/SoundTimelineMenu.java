@@ -27,7 +27,7 @@ public final class SoundTimelineMenu extends AbstractContainerMenu {
         if(heart.isControlCore()&&(!context.equals("module")||!dev.sablelife.heart.RedstoneCorePolicy.audioKeyAllowed(heart.modules().find(moduleId),key)))return false;
         var m=moduleId==null?null:heart.modules().find(moduleId);
         if(context.equals("module")?(m==null||!m.soundKey(key)):!Set.of("death","vanish").contains(context)||!key.equals("deathSound"))return false;
-        player.openMenu(new net.minecraft.world.SimpleMenuProvider((id,inv,p)->new SoundTimelineMenu(id,inv,heart,moduleId,key,context),Component.translatable("sound_timeline.sablelife.title")));return true;
+        player.openMenu(new SableLifeMenuProvider((id,inv,p)->new SoundTimelineMenu(id,inv,heart,moduleId,key,context),Component.translatable("sound_timeline.sablelife.title")));return true;
     }
     private VirtualModule module(){return heart==null||moduleId==null?null:heart.modules().find(moduleId);}
     private boolean editable(Player p){return heart!=null&&(context.equals("module")?heart.canEdit(p)&&ModuleAvailability.enabled(heart,module()):heart.canToggleBreaking(p));}

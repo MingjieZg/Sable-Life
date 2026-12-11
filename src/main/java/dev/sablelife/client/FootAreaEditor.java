@@ -14,10 +14,11 @@ import java.util.List;
 
 import static dev.sablelife.client.FootProtectionScreen.tr;
 
-/** Edits one saved foot area as a single server-side update. */
+/** Autosaves valid changes to a foot area and waits for the server before leaving to preview or re-mark. */
 final class FootAreaEditor extends Screen {
     private static final int PADDING = 10, GAP = 5, PANEL_HEIGHT = 218, SIZE_Y = 147;
     private static final int ACTIONS_Y = SIZE_Y + 29;
+    private static final int SAVE_DELAY = 6, SAVE_TIMEOUT = 60;
     private static final List<String> AXES = List.of("X", "Y", "Z");
 
     private final FootProtectionScreen parent;
@@ -25,9 +26,10 @@ final class FootAreaEditor extends Screen {
     private FootProtectionScreen.Area saved, pending;
     private EditBox name;
     private List<EditBox> sizes = List.of();
-    private Button save, remark, partMode, fullProtectionMode;
-    private boolean wholePart, fullProtection;
-    private int x, y, panelWidth, awaitingTicks;
+    private Button preview, remark, partMode, fullProtectionMode;
+    private boolean wholePart, fullProtection, editable, syncing;
+    private int x, y, panelWidth, awaitingTicks, saveDelay = -1;
+    private Runnable afterSave;
     private Component error;
 
     FootAreaEditor(FootProtectionScreen parent, FootProtectionScreen.Area area, int number) {
@@ -54,7 +56,7 @@ final class FootAreaEditor extends Screen {
         name.setHint(tr("entry", number));
         name.setFilter(value -> value.codePoints().noneMatch(Character::isISOControl));
         name.setValue(draftName);
-        name.setResponder(ignored -> draftChanged(name));
+        name.setResponder(ignored -> draftChanged());
         partMode = addRenderableWidget(LifeUiStyle.button(Component.empty(), x + PADDING, y + 70, inner, 18, this::togglePartMode));
         partMode.setTooltip(Tooltip.create(tr("whole_part_help")));
         fullProtectionMode = addRenderableWidget(LifeUiStyle.button(Component.empty(), x + PADDING, y + 92, inner, 18,
@@ -68,18 +70,20 @@ final class FootAreaEditor extends Screen {
             box.setFilter(value -> value.matches("[0-9]{0,2}(\\.[0-9]{0,9})?"));
             box.setValue(draftSizes.get(index));
             box.setTooltip(Tooltip.create(tr("size_help")));
-            box.setResponder(ignored -> draftChanged(box));
+            box.setResponder(ignored -> draftChanged());
             boxes.add(box);
         }
         sizes = List.copyOf(boxes);
 
         int split = (inner - GAP) / 2;
         remark = addRenderableWidget(LifeUiStyle.button(Component.empty(), x + PADDING, y + ACTIONS_Y, split, 18,
-                () -> parent.send(ManualFootProtection.MARK, saved.id().toString())));
-        save = addRenderableWidget(LifeUiStyle.button(tr("save"), x + PADDING + split + GAP, y + ACTIONS_Y,
-                inner - split - GAP, 18, this::save));
+                () -> afterSaving(() -> parent.send(ManualFootProtection.MARK, saved.id().toString()))));
+        preview = addRenderableWidget(LifeUiStyle.button(Component.translatable("core.sablelife.preview"),
+                x + PADDING + split + GAP, y + ACTIONS_Y, inner - split - GAP, 18,
+                () -> afterSaving(() -> parent.send(ManualFootProtection.PREVIEW, 1, saved.id().toString()))));
+        editable = parent.menu().snapshot().getBoolean("LiveControls");
         updateModeLabels();
-        refresh(parent.menu().snapshot().getBoolean("LiveControls"));
+        refresh();
     }
 
     private EditBox input(int left, int top, int width, int maximum, Component label) {
@@ -92,10 +96,11 @@ final class FootAreaEditor extends Screen {
         return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
     }
 
-    private void draftChanged(EditBox input) {
-        input.setTextColor(0xE0E0E0);
-        error = null;
-        refresh(parent.menu().snapshot().getBoolean("LiveControls"));
+    private void draftChanged() {
+        if (syncing) return;
+        saveDelay = SAVE_DELAY;
+        error = validDimensions() ? null : tr("size_help");
+        refresh();
     }
 
     private static double size(EditBox box) {
@@ -108,7 +113,21 @@ final class FootAreaEditor extends Screen {
 
     private FootProtectionScreen.Area draft() {
         return new FootProtectionScreen.Area(saved.id(), name.getValue().strip(),
-                size(sizes.get(0)), size(sizes.get(1)), size(sizes.get(2)), wholePart, fullProtection);
+                savedOrEditedSize(0, saved.sizeX()), savedOrEditedSize(1, saved.sizeY()),
+                savedOrEditedSize(2, saved.sizeZ()), wholePart, fullProtection);
+    }
+
+    private double savedOrEditedSize(int axis, double previous) {
+        double value = size(sizes.get(axis));
+        return validSize(value) ? value : previous;
+    }
+
+    private static boolean validSize(double value) {
+        return value >= ManualFootProtection.MIN_SIDE && value <= ManualFootProtection.MAX_SIDE;
+    }
+
+    private boolean validDimensions() {
+        return wholePart || sizes.stream().allMatch(box -> validSize(size(box)));
     }
 
     private void updateModeLabels() {
@@ -121,46 +140,45 @@ final class FootAreaEditor extends Screen {
     }
 
     private void togglePartMode() {
-        if (!partMode.active || (!wholePart && !validateSizes())) return;
+        if (!partMode.active || !validDimensions()) return;
         wholePart = !wholePart;
         if (!wholePart) fullProtection = false;
-        error = null;
         updateModeLabels();
-        refresh(parent.menu().snapshot().getBoolean("LiveControls"));
+        draftChanged();
     }
 
     private void toggleFullProtection() {
         if (!fullProtectionMode.active) return;
         fullProtection = !fullProtection;
-        error = null;
         updateModeLabels();
-        refresh(parent.menu().snapshot().getBoolean("LiveControls"));
+        draftChanged();
     }
 
-    private boolean validateSizes() {
-        boolean valid = true;
-        for (var box : sizes) {
-            double value = size(box);
-            boolean inRange = value >= ManualFootProtection.MIN_SIDE && value <= ManualFootProtection.MAX_SIDE;
-            box.setTextColor(inRange ? 0xE0E0E0 : 0xFF7777);
-            valid &= inRange;
+    private void afterSaving(Runnable action) {
+        if (afterSave != null) return;
+        afterSave = action;
+        saveChanges();
+        refresh();
+    }
+
+    private void saveChanges() {
+        if (pending != null) return;
+        saveDelay = -1;
+        if (!editable || saved.equals(draft())) {
+            var action = afterSave;
+            afterSave = null;
+            if (action != null) action.run();
+            return;
         }
-        if (!valid) error = tr("size_help");
-        return valid;
-    }
-
-    private void save() {
-        if (!save.active || !validateSizes()) return;
         pending = draft();
         awaitingTicks = 0;
         int mode = pending.fullProtection() ? 2 : pending.wholePart() ? 1 : 0;
         parent.send(ManualFootProtection.SAVE_MODE, mode, pending.id() + "|"
                 + number(pending.sizeX()) + "|" + number(pending.sizeY()) + "|" + number(pending.sizeZ()) + "|" + pending.name());
-        refresh(true);
     }
 
-    private void refresh(boolean editable) {
-        boolean canChange = editable && pending == null;
+    private void refresh() {
+        boolean canChange = editable && afterSave == null;
         name.active = canChange;
         name.setEditable(canChange);
         partMode.active = canChange;
@@ -170,11 +188,37 @@ final class FootAreaEditor extends Screen {
         for (var box : sizes) {
             box.active = editSizes;
             box.setEditable(editSizes);
+            box.setTextColor(validSize(size(box)) ? 0xE0E0E0 : 0xFF7777);
             if (!editSizes && getFocused() == box) setFocused(null);
         }
-        boolean dirty = !saved.equals(draft());
-        save.active = canChange && dirty;
-        remark.active = canChange && !dirty;
+        boolean dimensionsReady = validDimensions();
+        preview.active = afterSave == null && dimensionsReady;
+        remark.active = canChange && dimensionsReady;
+    }
+
+    /** Pick up changes from another editor without replacing fields this editor is working on. */
+    private void syncUntouchedFields(FootProtectionScreen.Area current) {
+        if (current.equals(saved)) return;
+        syncing = true;
+        try {
+            if (!saved.name().equals(current.name()) && name.getValue().strip().equals(saved.name()))
+                name.setValue(current.name());
+            syncSize(0, saved.sizeX(), current.sizeX());
+            syncSize(1, saved.sizeY(), current.sizeY());
+            syncSize(2, saved.sizeZ(), current.sizeZ());
+            if (wholePart == saved.wholePart() && fullProtection == saved.fullProtection()) {
+                wholePart = current.wholePart();
+                fullProtection = current.fullProtection();
+                updateModeLabels();
+            }
+        } finally {
+            syncing = false;
+        }
+    }
+
+    private void syncSize(int index, double previous, double current) {
+        var box = sizes.get(index);
+        if (previous != current && size(box) == previous) box.setValue(number(current));
     }
 
     @Override public void tick() {
@@ -185,24 +229,29 @@ final class FootAreaEditor extends Screen {
         var snapshot = parent.menu().snapshot();
         var current = parent.area(saved.id(), snapshot);
         if (current == null) {
-            onClose();
+            minecraft.setScreen(parent);
             return;
         }
-        if (pending != null && pending.equals(current)) {
-            onClose();
-            return;
-        }
-        if (pending != null && ++awaitingTicks > 60) {
+        editable = snapshot.getBoolean("LiveControls");
+        if (pending == null) {
+            syncUntouchedFields(current);
+        } else if (pending.equals(current)) {
             pending = null;
+        } else if (++awaitingTicks > SAVE_TIMEOUT) {
+            pending = null;
+            afterSave = null;
+            saveDelay = -1;
             error = tr("save_failed");
         }
         saved = current;
-        refresh(snapshot.getBoolean("LiveControls"));
+        if (saveDelay > 0) saveDelay--;
+        if (afterSave != null || saveDelay == 0) saveChanges();
+        refresh();
     }
 
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
-        if ((key == 257 || key == 335) && save.active) {
-            save();
+        if ((key == 257 || key == 335) && getFocused() instanceof EditBox) {
+            saveChanges();
             return true;
         }
         return super.keyPressed(key, scanCode, modifiers);
@@ -243,5 +292,5 @@ final class FootAreaEditor extends Screen {
     }
 
     @Override public boolean isPauseScreen() { return false; }
-    @Override public void onClose() { minecraft.setScreen(parent); }
+    @Override public void onClose() { afterSaving(() -> minecraft.setScreen(parent)); }
 }

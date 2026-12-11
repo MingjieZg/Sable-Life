@@ -141,6 +141,28 @@ public final class ManualFootProtectionGameTests {
     }
 
     @GameTest(template = "combat", batch = "manual_foot_areas")
+    public static void FootPreviewsReopenTheRequestedListOrEditor(GameTestHelper test) {
+        var f = fixture(test);
+        test.assertTrue(action(test, f.menu, f.author, ManualFootProtection.MARK, "")
+                && MarkingSessions.select(f.author, f.core.getBlockPos(), Direction.DOWN), "Could not mark preview area");
+        var id = f.core.terrainSettings().footAreas().getFirst().id();
+        test.assertTrue(!action(test, f.menu, f.author, ManualFootProtection.PREVIEW, .5, id.toString())
+                        && !action(test, f.menu, f.author, ManualFootProtection.PREVIEW, 1, id + "x"),
+                "Invalid editor preview request was accepted");
+        for (int fromEditor : new int[]{0, 1}) {
+            test.assertTrue(action(test, f.menu, f.author, ManualFootProtection.PREVIEW, fromEditor, id.toString()),
+                    "Preview failed with return destination " + fromEditor);
+            f.core.openLastEditor(f.author);
+            test.assertTrue(f.author.containerMenu instanceof HeartSettingsMenu, "Reopen did not open core settings");
+            var data = ((HeartSettingsMenu)f.author.containerMenu).snapshot();
+            String expected = fromEditor == 1 ? "FootAreaEditor" : "FootAreaReveal";
+            test.assertTrue(data.hasUUID(expected) && data.getUUID(expected).equals(id),
+                    "Preview did not reopen its original page");
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = "combat", batch = "manual_foot_areas")
     public static void LegacyTwoCornerAreaKeepsItsBounds(GameTestHelper test) {
         var f = fixture(test);
         var core = f.core;

@@ -17,6 +17,7 @@ import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.ownership.BodyOwnership;
 import dev.sablelife.ownership.LifeLifecycle;
 import dev.sablelife.ownership.LoadedCoreIndex;
+import dev.sablelife.module.SableLifeMenuProvider;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerBossEvent;
@@ -548,7 +549,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     public void openDashboard(Player player, dev.sablelife.module.HeartDashboardMenu.ConditionReturn conditionReturn) {
         if (!(level instanceof ServerLevel) || !canAccessEditor(player)) return;
         dev.sablelife.module.CoreEditorPosition.remember(this,player.getUUID(),dev.sablelife.module.CoreEditorPosition.Section.MODULES,0);
-        player.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inventory, ignored) ->
+        player.openMenu(new SableLifeMenuProvider((id, inventory, ignored) ->
                 new dev.sablelife.module.HeartDashboardMenu(id, inventory, this, conditionReturn), Component.translatable("dashboard.sablelife.title")));
     }
     public HeartWireless wireless() { return wireless; }
@@ -557,7 +558,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     public void openWireless(Player player,int channel,int outputRow) {
         if (!(level instanceof ServerLevel) || !canAccessEditor(player)) return;
         dev.sablelife.module.CoreEditorPosition.remember(this,player.getUUID(),dev.sablelife.module.CoreEditorPosition.Section.WIRELESS,0);
-        player.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inventory, ignored) -> new HeartWirelessMenu(id, inventory, this,channel,outputRow),
+        player.openMenu(new SableLifeMenuProvider((id, inventory, ignored) -> new HeartWirelessMenu(id, inventory, this,channel,outputRow),
                 Component.translatable("menu.sablelife.wireless")));
     }
     private ResourceLocation deathLoot = ResourceLocation.withDefaultNamespace("empty");
@@ -914,6 +915,8 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
                     .noneMatch(move -> move.config().id().equals(destination.moveId()))) return false;
             dev.sablelife.module.DashboardSelection.set(this, player.getUUID(), table.id());
             openDashboard(player, destination);
+        } else if (preview.footAreaEditor()) {
+            openFootAreaSettings(player, preview.footArea());
         } else {
             openSettings(player, 5, true, null, preview.footArea());
         }
@@ -929,21 +932,21 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         if (!(level instanceof ServerLevel) || !canAccessEditor(player)) return;
         int initialPage = isControlCore() ? 0 : page;
         dev.sablelife.module.CoreEditorPosition.remember(this,player.getUUID(),dev.sablelife.module.CoreEditorPosition.Section.SETTINGS,initialPage);
-        player.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inventory, ignored) -> new HeartSettingsMenu(id, inventory, this, initialPage, footAreas, footAreaEditor, footAreaReveal),
+        player.openMenu(new SableLifeMenuProvider((id, inventory, ignored) -> new HeartSettingsMenu(id, inventory, this, initialPage, footAreas, footAreaEditor, footAreaReveal),
                 Component.translatable(isControlCore() ? "core.sablelife.redstone_settings" : canEdit(player) ? "menu.sablelife.heart"
                         : canToggleBreaking(player) ? "menu.sablelife.heart_live" : "menu.sablelife.heart_locked")));
     }
     public void openDeathLootMenu(Player player) {
         if(isSurvivalCore()){
             if(canToggleBreaking(player)&&player instanceof net.minecraft.server.level.ServerPlayer serverPlayer)
-                serverPlayer.openMenu(new net.minecraft.world.SimpleMenuProvider((id,inventory,ignored)->new SurvivalTopUpMenu(id,inventory,this),
+                serverPlayer.openMenu(new SableLifeMenuProvider((id,inventory,ignored)->new SurvivalTopUpMenu(id,inventory,this),
                         Component.translatable("survival_tokens.sablelife.top_up")));
             return;
         }
         if(isControlCore()){openDashboard(player);return;}
         if (!(level instanceof ServerLevel) || !canAccessEditor(player)) return;
         dev.sablelife.module.CoreEditorPosition.remember(this,player.getUUID(),dev.sablelife.module.CoreEditorPosition.Section.LOOT,0);
-        player.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inventory, ignored) -> new HeartLootMenu(id, inventory, this),
+        player.openMenu(new SableLifeMenuProvider((id, inventory, ignored) -> new HeartLootMenu(id, inventory, this),
                 Component.translatable(canEdit(player) ? "menu.sablelife.heart_loot" : "menu.sablelife.heart_loot_locked")));
     }
     public boolean adjust(Player player, int slot, int direction, boolean large) {

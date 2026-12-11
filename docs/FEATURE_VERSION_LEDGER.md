@@ -354,3 +354,5 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 第 171 项的界面调整。Move Set 将「允许打断当前招式」移到「时序」，与「连续重复同一招」相邻。手册修订 315。 / UI adjustment to entry 171. Move Set places Interrupt current move beside Consecutive repeats in Timing. Manual revision 315.
 
 180. 0.1.500。Java 附属可注册 Move Set 条件，按招式独立启用，服务端判定并支持优先打断。保存使用稳定的附属 ID。 / Java addons can register Move Set conditions with per-move toggles and server-side evaluation for selection and Priority interruption. Enabled conditions are saved by stable addon ID.
+
+第 173 项的界面调整。脚底保护区自动保存设置，编辑页预览后打开核心可回到同一保护区的编辑页。手册修订 317。 / UI adjustment to entry 173. Foot protection areas save automatically. Previewing from the editor returns to that area's editor when the core is reopened. Manual revision 317.

@@ -1,6 +1,7 @@
 package dev.sablelife.heart;
 
 import dev.sablelife.SableLife;
+import dev.sablelife.module.SableLifeMenuProvider;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -195,7 +196,7 @@ public final class HeartWirelessMenu extends AbstractContainerMenu {
         if (field == 8) { heart.openDashboard(player); return true; }
         if (field == 13) {
             if (heart.wireless().size()==0) return false;
-            player.openMenu(new net.minecraft.world.SimpleMenuProvider((id,inventory,ignored)->
+            player.openMenu(new SableLifeMenuProvider((id,inventory,ignored)->
                     new dev.sablelife.module.ModuleFrequencyMenu(id,inventory,heart,selected),
                     net.minecraft.network.chat.Component.translatable("frequency.sablelife.title")));
             return true;
