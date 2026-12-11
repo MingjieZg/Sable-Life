@@ -81,7 +81,7 @@ public final class CoreRelationsScreen extends Screen {
         var name = source == null || source.name().isEmpty() ? tr("bp_unknown") : Component.literal(source.name());
         return tr("bp_open_pending_named", name);
     }
-    private String signature(){var snapshot=snapshot();return snapshot.getCompound("Relations").toString()+snapshot.getList("Factions",10)+snapshot.getString("RelationStatus")+snapshot.getBoolean("LiveControls");}
+    private String signature(){var snapshot=snapshot();return snapshot.getCompound("Relations").toString()+snapshot.getList("Factions",10)+snapshot.getString("RelationStatus")+snapshot.getBoolean("LiveControls")+snapshot.getBoolean("CreatesServerFaction");}
     private void openBlueprintFaction(UUID selected) {
         minecraft.setScreen(new BlueprintFactionScreen(this, menu, selected));
     }
@@ -129,7 +129,8 @@ public final class CoreRelationsScreen extends Screen {
             open.setTooltip(Tooltip.create(bound ? help : label.copy().append("\n").append(help)));
         }else if(factions && !redstoneRelations){
             var input=addRenderableWidget(new EditBox(font,x+10,y+60,w-150,18,tr("name")));factionInput=input;input.setMaxLength(40);input.setValue(draft);input.setHint(tr("name"));input.setResponder(s->draft=s);
-            button(tr("create"),x+w-134,y+60,60,18,()->send("create",draft));
+            var create = button(tr("create"),x+w-134,y+60,60,18,()->send("create",draft));
+            if (snapshot.getBoolean("CreatesServerFaction")) create.setTooltip(Tooltip.create(tr("create_server_help")));
             deleteButton=button(tr(deleteUntil>net.minecraft.Util.getMillis()&&Objects.equals(own,deleteTarget)?"confirm_delete":"delete"),x+w-70,y+60,60,18,()->deleteSelected(own));
             deleteButton.active=own!=null&&rows.stream().anyMatch(r->r.hasUUID("Id")&&own.equals(r.getUUID("Id"))&&r.getBoolean("Manage"));deleteButton.setTooltip(Tooltip.create(tr("delete_help")));
         }else if(!factions){
@@ -148,18 +149,22 @@ public final class CoreRelationsScreen extends Screen {
                     var row = button(label, x+10, py, w-20, rowHeight,
                             () -> send(id == null ? "leave" : "join", id == null ? "" : id.toString()));
                     row.active = editable && (id == null || r.getBoolean("CanJoin"));
-                    row.setTooltip(Tooltip.create(label.copy().append("\n").append(tr("control_faction_join_help"))));
+                    var help = label.copy();
+                    if (id != null && r.getBoolean("ServerManaged")) help.append("\n").append(FactionLabels.attribution(r));
+                    row.setTooltip(Tooltip.create(help.append("\n").append(tr("control_faction_join_help"))));
                     if (Objects.equals(own, id)) selectedButtons.add(row);
                     continue;
                 }
-                String creator=r.getString("CreatorName");
-                var attribution=tr("created_by",creator.isEmpty()?tr("unknown_creator"):Component.literal(creator));
-                var joined=id!=null&&id.equals(own)?tr("joined").copy().withStyle(net.minecraft.ChatFormatting.GREEN).append(" "):Component.empty();
+                boolean serverManaged = r.getBoolean("ServerManaged");
+                var attribution = FactionLabels.attribution(r);
+                var joined=id!=null&&id.equals(own)&&!serverManaged?tr("joined").copy().withStyle(ChatFormatting.GREEN).append(" "):Component.empty();
                 var visibility=id==null?Component.empty():FactionLabels.visibility(r);
                 var invitation=r.getBoolean("Invited")?tr("invitation_badge").copy().withStyle(net.minecraft.ChatFormatting.AQUA):Component.empty();
                 var fullLabel=Component.literal(r.getString("Name")).append(visibility).append(invitation).append(id==null?Component.empty():Component.literal("    ").append(attribution));
-                int available=w-220;String suffix=font.plainSubstrByWidth(attribution.getString(),available/3);
-                int nameWidth=Math.max(12,available-font.width(joined)-font.width(suffix)-font.width("    ")-font.width(visibility)-font.width(invitation));
+                int available = w-220-font.width(joined)-font.width("    ")-font.width(visibility)-font.width(invitation);
+                String suffix = serverManaged ? attribution.getString()
+                        : font.plainSubstrByWidth(attribution.getString(), Math.max(0, (w - 220) / 3));
+                int nameWidth = Math.max(12, available-font.width(suffix));
                 var label=id==null?Component.literal(r.getString("Name")):Component.empty().append(joined)
                         .append(font.plainSubstrByWidth(r.getString("Name"),nameWidth)).append("    ")
                         .append(Component.literal(suffix).withStyle(net.minecraft.ChatFormatting.GRAY));
@@ -171,7 +176,8 @@ public final class CoreRelationsScreen extends Screen {
                 });
                 b.active=id==null||r.getBoolean("CanJoin");
                 if(Objects.equals(own,id))selectedButtons.add(b);
-                b.setTooltip(Tooltip.create(fullLabel.copy().append("\n").append(tr(blueprintFaction?"bp_open_help":"join_help")).append(id==null?"":"\n"+id)));
+                String helpKey = blueprintFaction ? "bp_open_help" : serverManaged ? "control_faction_join_help" : "join_help";
+                b.setTooltip(Tooltip.create(fullLabel.copy().append("\n").append(tr(helpKey)).append(id==null?"":"\n"+id)));
                 if(id!=null&&menu instanceof HeartSettingsMenu settings){button(tr("details"),x+w-195,py,72,rowHeight,()->{send("select",id.toString());minecraft.setScreen(new FactionDetailsScreen(this,settings,id));});var ff=button(tr(r.getBoolean("FriendlyFire")?"ff_on":"ff_off"),x+w-117,py,107,rowHeight,()->send("friendlyFire",id.toString()));ff.active=r.getBoolean("Manage");}
             }else{
                 String name=r.getString("Name");var label=button(Component.literal(name),px,py,cellWidth-16,rowHeight,()->{});label.setTooltip(Tooltip.create(Component.literal(name).append("\n").append(tr("exclude_help"))));

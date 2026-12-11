@@ -209,7 +209,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
                 if (!watch && (module.invalidated() || module.anchors().isEmpty())) return false;
             } else if (module.invalidated() || !module.type().equals("bgm") && !TargetCastOrigin.targeted(module)
                     && module.arenaCenter() == null && module.anchors().isEmpty()) return false;
-            MarkingSessions.showPreview(server, heart, module); return true;
+            return MarkingSessions.tryShowPreview(server, heart, module);
         }
         if(operation.equals("accum_reset")){var target=heart.modules().find(id);if(!heart.canAccessEditor(player)||target==null||!target.type().equals("damage_accumulation"))return false;heart.modules().damageAccumulation.reset(id);refresh();broadcastChanges();return true;}
         if(operation.equals("hurt_reset")) { if(!heart.canAccessEditor(player) || heart.modules().find(id)==null) return false; heart.modules().hurtTriggers.reset(id); refresh(); broadcastChanges(); return true; }

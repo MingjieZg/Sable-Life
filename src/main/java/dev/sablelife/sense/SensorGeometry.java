@@ -65,6 +65,12 @@ public final class SensorGeometry {
         return visible(level, creature, start, point, target, ownBodies, false);
     }
 
+    /** Long attack sight stays within already loaded terrain. */
+    public static boolean attackVisible(ServerLevel level, java.util.UUID creature, Vec3 start, Vec3 point,
+                                        java.util.UUID target) {
+        return visible(level, creature, start, point, target, java.util.Set.of(), start.distanceToSqr(point) > 128 * 128);
+    }
+
     /** Active API search fails closed when a sight ray would reach unloaded world terrain. */
     public static boolean visibleIfLoaded(ServerLevel level, java.util.UUID creature, Vec3 start, Vec3 point,
                                           java.util.UUID target, java.util.Set<java.util.UUID> ownBodies) {
@@ -92,7 +98,7 @@ public final class SensorGeometry {
         return false;
     }
 
-    private static boolean loadedRay(ServerLevel level, Vec3 start, Vec3 end) {
+    public static boolean loadedRay(ServerLevel level, Vec3 start, Vec3 end) {
         // Level.clip can project endpoints and repeat the ray in intersecting Sable plots.
         if (Sable.HELPER.getContaining(level, start) != null || Sable.HELPER.getContaining(level, end) != null
                 || !loadedRayColumns(level, start, end)) return false;
@@ -121,6 +127,32 @@ public final class SensorGeometry {
             return (plots != null && plots.inBounds(x, z)) || source.getChunkNow(x, z) != null
                     ? null : Boolean.FALSE;
         }, source -> true);
+    }
+
+    /** Shorten a world-space attack at the first missing terrain column without creating a chunk ticket. */
+    public static Vec3 loadedAttackEnd(ServerLevel level, Vec3 start, Vec3 end) {
+        var columnsStart = new Vec3(start.x / SectionPos.SECTION_SIZE, .5, start.z / SectionPos.SECTION_SIZE);
+        var columnsEnd = new Vec3(end.x / SectionPos.SECTION_SIZE, .5, end.z / SectionPos.SECTION_SIZE);
+        var chunks = level.getChunkSource();
+        var delta = end.subtract(start);
+        return BlockGetter.traverseBlocks(columnsStart, columnsEnd, chunks, (source, column) -> {
+            if (source.getChunkNow(column.getX(), column.getZ()) != null) return null;
+            double enterX = columnEntry(start.x, delta.x, column.getX());
+            double enterZ = columnEntry(start.z, delta.z, column.getZ());
+            double fraction = Math.max(enterX, enterZ) - .001 / Math.max(1, delta.length());
+            return start.lerp(end, Math.clamp(fraction, 0, 1));
+        }, source -> end);
+    }
+
+    public static Vec3 attackBeamEnd(ServerLevel level, java.util.UUID creature, Vec3 start, Vec3 end) {
+        var limit = start.distanceToSqr(end) > 128 * 128 ? loadedAttackEnd(level, start, end) : end;
+        return beamEnd(level, creature, start, limit);
+    }
+
+    private static double columnEntry(double start, double delta, int column) {
+        if (delta == 0) return Double.NEGATIVE_INFINITY;
+        int boundary = SectionPos.sectionToBlockCoord(delta > 0 ? column : column + 1);
+        return (boundary - start) / delta;
     }
 
     /** Beam collision endpoint, skipping only the emitting creature's captured voxels. */

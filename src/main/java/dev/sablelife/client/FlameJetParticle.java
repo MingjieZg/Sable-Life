@@ -3,6 +3,7 @@ package dev.sablelife.client;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.module.FlameJetGeometry;
 import dev.sablelife.module.ModuleNetworking;
+import dev.sablelife.module.ModuleFields;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.FlameParticle;
@@ -74,10 +75,10 @@ public final class FlameJetParticle extends FlameParticle {
         var o=jet.origin();var d=jet.direction();
         if(!Double.isFinite(o.x+o.y+o.z+d.x+d.y+d.z+jet.speed()+jet.range()+jet.width()+jet.fanAngle())
                 ||d.lengthSqr()<.99||d.lengthSqr()>1.01||jet.speed()<.1||jet.speed()>4
-                ||jet.range()<1||jet.range()>32||jet.width()<.25||jet.width()>4
+                ||jet.range()<1||jet.range()>ModuleFields.MAX_ATTACK_REACH||jet.width()<.25||jet.width()>4
                 ||jet.fanAngle()!=0&&(jet.fanAngle()<5||jet.fanAngle()>180)
                 ||jet.appearance()<0||jet.appearance()>1||!Float.isFinite(jet.size())||jet.size()<.1F||jet.size()>4
-                ||mc.player.position().distanceToSqr(o)>128*128)return;
+                ||!FlameJetGeometry.inVisualRange(jet,SableBodyProbe.toWorld(mc.level,mc.player.position())))return;
         if(budgetLevel!=mc.level||budgetTick!=mc.level.getGameTime()) {
             budgetLevel=mc.level;budgetTick=mc.level.getGameTime();births=0;
         }

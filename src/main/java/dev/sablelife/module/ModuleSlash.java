@@ -49,7 +49,10 @@ public final class ModuleSlash {
    var state=statesIterator.next();var s=state.getValue();
    var iterator=s.blades.iterator();while(iterator.hasNext()){
     var b=iterator.next();var from=b.origin.add(b.frame.direction.scale(b.distance));double next=Math.min(b.cast.value("range"),b.distance+b.cast.value("slashSpeed")/20);var to=b.origin.add(b.frame.direction.scale(next));
-    if(!server.hasChunkAt(BlockPos.containing(to))){stopSound(server,b);iterator.remove();continue;}
+    if(!server.hasChunkAt(BlockPos.containing(to))
+            || b.cast.value("range") > 128 && !ModuleShot.loadedProjectilePath(server,from,to,0)){
+        stopSound(server,b);iterator.remove();continue;
+    }
     var end=SensorGeometry.beamEnd(server,heart.creatureId(),from,to);boolean blocked=end.distanceToSqr(to)>.000001;
     var bounds=new AABB(from,end).inflate(b.cast.value("slashLength")/2+b.cast.value("slashWidth"));
     for(var victim:ModuleTargets.damageQuery(server,heart.creatureId(),bounds,e->ModuleTargets.matches(e,b.cast)&&!b.hits.contains(e.getUUID()))){
@@ -98,6 +101,6 @@ public final class ModuleSlash {
  }
  public static void preview(ServerPlayer player,HeartBlockEntity heart,VirtualModule m){
   MarkingSessions.previewLaunch(player,heart,m);var level=(ServerLevel)heart.getLevel();var mark=ModuleCombat.nozzle(heart,m);var dust=new DustParticleOptions(new Vector3f(1,1,1),1);
-  for(var base:ProjectileAim.previewDirections(heart,m,mark))for(var f:frames(base,m)){var start=mark;var end=SensorGeometry.beamEnd(level,heart.creatureId(),start,start.add(f.direction.scale(m.value("range"))));int count=Math.clamp((int)Math.ceil(start.distanceTo(end)*2),1,256);for(int i=0;i<=count;i++){var p=start.lerp(end,i/(double)count);level.sendParticles(player,dust,true,p.x,p.y,p.z,1,0,0,0,0);}net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,packet(new Blade(end,f,m),end,end));}
+  for(var base:ProjectileAim.previewDirections(heart,m,mark))for(var f:frames(base,m)){var start=mark;var end=SensorGeometry.attackBeamEnd(level,heart.creatureId(),start,start.add(f.direction.scale(m.value("range"))));int count=Math.clamp((int)Math.ceil(start.distanceTo(end)*2),1,256);for(int i=0;i<=count;i++){var p=start.lerp(end,i/(double)count);level.sendParticles(player,dust,true,p.x,p.y,p.z,1,0,0,0,0);}net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,packet(new Blade(end,f,m),end,end));}
  }
 }

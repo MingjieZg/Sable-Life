@@ -15,7 +15,8 @@ public record LightSourceState(ResourceLocation dimension, UUID id, UUID bodyId,
                                boolean loop, LightTimeline timeline) implements CustomPacketPayload {
     public static final int UPDATE_PERIOD = 20;
     public static final int VIEW_RANGE = 48;
-    public static final float MAX_RADIUS = 16;
+    public static final float MAX_RADIUS = VIEW_RANGE;
+    static final float LEGACY_MAX_RADIUS = 16;
     public static final int MAX_BLINK_TICKS = 1200;
     public static final Type<LightSourceState> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath(SableLife.MOD_ID, "light_source_state"));
@@ -32,6 +33,22 @@ public record LightSourceState(ResourceLocation dimension, UUID id, UUID bodyId,
 
     public static LightSourceState stopped(ResourceLocation dimension, UUID id) {
         return new LightSourceState(dimension, id, null, Vec3.ZERO, 0, 0, 1, 0, 0, 2, false, LightTimeline.DEFAULT);
+    }
+
+    LightSourceState legacyPacket() {
+        if (radius <= LEGACY_MAX_RADIUS) return this;
+        return new LightSourceState(dimension, id, bodyId, position, startTick, brightness, LEGACY_MAX_RADIUS,
+                mode, color, blinkTicks, loop, timeline);
+    }
+
+    /** Radius above 16 requires a client that negotiated this payload. */
+    public record Extended(LightSourceState state) implements CustomPacketPayload {
+        public static final Type<Extended> TYPE = new Type<>(
+                ResourceLocation.fromNamespaceAndPath(SableLife.MOD_ID, "light_source_state_extended"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Extended> CODEC =
+                LightSourceState.CODEC.map(Extended::new, Extended::state);
+
+        @Override public Type<Extended> type() { return TYPE; }
     }
 
     private static void encode(RegistryFriendlyByteBuf buf, LightSourceState state) {

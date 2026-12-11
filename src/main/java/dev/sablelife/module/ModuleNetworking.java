@@ -76,6 +76,7 @@ public final class ModuleNetworking {
                     default -> ModuleFields.arenaText(key) ? ModuleFields.ARENA_ANNOUNCEMENT_LENGTH : 80;
                 };
                 case "core" -> switch (key) {
+                    case dev.sablelife.heart.CoreOverrideSettings.PROTECT_MODULE -> dev.sablelife.heart.CoreOverrideSettings.MODULE_ID_LENGTH;
                     case "addonPage" -> CoreSettingsPage.MAX_ID_LENGTH;
                     case "addonSetting" -> CoreSettingsPage.MAX_ID_LENGTH + 1 + CoreSetting.MAX_KEY_LENGTH;
                     case "addonChoice" -> CoreSettingsPage.MAX_ID_LENGTH + 1 + CoreSetting.MAX_KEY_LENGTH
@@ -202,6 +203,8 @@ public final class ModuleNetworking {
         registrar.playToClient(TerrainDebrisPacket.TYPE,TerrainDebrisPacket.CODEC,(p,ctx)->dev.sablelife.client.TerrainDebrisClient.receive(p));
         registrar.optional().playToClient(LightSourceState.TYPE, LightSourceState.CODEC,
                 (packet, context) -> dev.sablelife.client.LightSourceClient.receive(packet));
+        registrar.optional().playToClient(LightSourceState.Extended.TYPE, LightSourceState.Extended.CODEC,
+                (packet, context) -> dev.sablelife.client.LightSourceClient.receive(packet.state()));
         registrar.playToClient(DistortionTrailPacket.TYPE,DistortionTrailPacket.CODEC,(p,ctx)->dev.sablelife.client.DistortionTrailClient.receive(p));
         registrar.optional().playToClient(WingtipTrailPacket.TYPE, WingtipTrailPacket.CODEC,
                 (packet, context) -> dev.sablelife.client.WingtipTrailClient.receive(packet));

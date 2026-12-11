@@ -43,7 +43,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
     private final List<Button> applies=new ArrayList<>();
     private final Map<String,Button> toggles=new LinkedHashMap<>(), sounds=new LinkedHashMap<>(), soundNones=new LinkedHashMap<>();
     private final java.text.DecimalFormat lifeFormat=new java.text.DecimalFormat("0.##");
-    private Button particle,pattern,preview,restore,experienceMode,release,bossColor,targetPriority,hitParticles,relations,override;
+    private Button particle,pattern,preview,restore,experienceMode,release,bossColor,targetPriority,hitParticles,relations,override,overrideProtection;
     private List<FormattedCharSequence> limbCleanupNote = List.of();
     private float limbCleanupNoteScale = 1;
     private int overrideY;
@@ -62,6 +62,20 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
     private Button button(Component text,int x,int y,int width,Runnable action) { return addRenderableWidget(LifeUiStyle.button(text,leftPos+x,topPos+y,width,BUTTON_HEIGHT,action)); }
     private void navigation(int id) { if(minecraft!=null&&minecraft.gameMode!=null)minecraft.gameMode.handleInventoryButtonClick(menu.containerId,id); }
     private void edit(String key,double value,String text) { PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId,0,new UUID(0,0),"core",key,value,text)); }
+    private void openOverrideProtection() {
+        edit(CoreOverrideSettings.PROTECTION_VIEW, 1, "");
+        minecraft.setScreen(new OverrideProtectionScreen(this));
+    }
+
+    void setOverrideProtection(UUID module, boolean selected) {
+        edit(CoreOverrideSettings.PROTECT_MODULE, selected ? 1 : 0, module.toString());
+    }
+
+    void closeOverrideProtection() {
+        edit(CoreOverrideSettings.PROTECTION_VIEW, 0, "");
+        minecraft.setScreen(this);
+    }
+
     private boolean survival(){return menu.snapshot().getBoolean("SurvivalCore");}
     private boolean hitEffectPage(){return page==HeartSettingsMenu.HIT_EFFECT_PAGE;}
     private int builtinPages() { return controlCore ? 1 : survival() ? 3 : 7; }
@@ -99,7 +113,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
         controlCore = snapshot.getBoolean("ControlCore");
         imageHeight = addonPage != null ? Math.min(246, height - 12) : controlCore ? (addonPages.isEmpty() ? 91 : 101)
                 : page > 0 ? Math.min(246, height - (page == 6 ? 4 : 12)) : 246;
-        super.init();inputs.clear();applies.clear();toggles.clear();sounds.clear();soundNones.clear();particle=pattern=preview=restore=experienceMode=bossColor=targetPriority=hitParticles=relations=release=override=null;
+        super.init();inputs.clear();applies.clear();toggles.clear();sounds.clear();soundNones.clear();particle=pattern=preview=restore=experienceMode=bossColor=targetPriority=hitParticles=relations=release=override=overrideProtection=null;
         addonRows.clear();
         keys=controlCore?new String[]{"ownerName"}:hitEffectPage()?new String[]{"hitParticleCount","hitParticleSpread"}:page==6?new String[]{"limbCleanupDelay",CoreOverrideSettings.CHARGE,CoreOverrideSettings.DURATION,CoreOverrideSettings.COOLDOWN,CoreOverrideSettings.OUTPUT_CHANNEL}:page==5?new String[]{"crushDelay"}:page==4?new String[]{"defenseThreshold","defenseMaximum","defenseWindow","knockbackResistance"}:page==0?new String[]{"name","health","delay","xp","regen","regenPercent","regenDelay"}:page==1?new String[]{"voidDeathHeight","ownerName"}:page==2?new String[]{"deathCount","deathSpread","deathEffectRadius",DeathPresentation.OFFSET_Y}:page==3?new String[]{"vanishCount","vanishSpread"}:new String[]{};
         if(survival()&&page==0)keys=new String[]{"name","health","regen","regenPercent","regenDelay","ownerName"};
@@ -161,9 +175,11 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
         if(page==6){
             var toggle=button(Component.empty(),150,51,170,()->edit("limbCleanup",menu.snapshot().getBoolean("limbCleanup")?0:1,""));
             toggle.setTooltip(Tooltip.create(tr("limbCleanup_help")));toggles.put("limbCleanup",toggle);
-            override = button(Component.empty(), 150, overrideY, 170,
+            override = button(Component.empty(), 150, overrideY, 45,
                     () -> edit(CoreOverrideSettings.ENABLED, menu.snapshot().getBoolean(CoreOverrideSettings.ENABLED) ? 0 : 1, ""));
             override.setTooltip(Tooltip.create(tr("override_help")));
+            overrideProtection = button(Component.empty(), 200, overrideY, 120, this::openOverrideProtection);
+            overrideProtection.setTooltip(Tooltip.create(tr("override_protection_help")));
         }
         if(page==5){
             String[] options={"crushEnabled","crushFloor","crushDebris","crushDrops"};int[] ys={51,69,123,141};
@@ -437,6 +453,10 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
             override.visible = overrideAvailable;
             override.active = overrideEditable;
             override.setMessage(tr(overrideEnabled ? "on" : "off"));
+            overrideProtection.visible = overrideAvailable;
+            overrideProtection.active = overrideEditable && overrideEnabled;
+            overrideProtection.setMessage(Component.translatable("core.sablelife.override_protection_open",
+                    data.getInt(HeartSettingsMenu.OVERRIDE_PROTECTION_COUNT)));
         }
         if(targetPriority!=null){targetPriority.active=live;targetPriority.setMessage(TargetPriorityScreen.summary(data).copy().append("  ›"));}
         if(bossColor!=null){bossColor.active=live;var color=net.minecraft.world.BossEvent.BossBarColor.values()[Math.clamp(data.getInt("bossbarColor"),0,6)];bossColor.setMessage(tr("bossbar_color_"+color.name().toLowerCase(Locale.ROOT)));}

@@ -64,6 +64,14 @@ public final class ModuleLaser {
             net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,
                     new ModuleNetworking.ModuleSound(id, sound, stop, point, 1, 1));
     }
+    private static boolean nearBeam(Vec3 point, Vec3 start, Vec3 end) {
+        var ray = end.subtract(start);
+        double lengthSquared = ray.lengthSqr();
+        if (lengthSquared < 1e-8) return false;
+        double fraction = Math.clamp(point.subtract(start).dot(ray) / lengthSquared, 0, 1);
+        return point.distanceToSqr(start.lerp(end, fraction)) <= 64 * 64;
+    }
+
     private static boolean eligible(LivingEntity e, VirtualModule m) {
         return ModuleTargets.matches(e,m);
     }
@@ -108,7 +116,7 @@ public final class ModuleLaser {
     }
 
     static boolean canSee(ServerLevel level, HeartBlockEntity heart, VirtualModule module, Vec3 origin, LivingEntity target) {
-        return !SightMemory.enabled(module) || SensorGeometry.visible(level, heart.creatureId(), origin, trackingPoint(level, target),
+        return !SightMemory.enabled(module) || SensorGeometry.attackVisible(level, heart.creatureId(), origin, trackingPoint(level, target),
                 target instanceof ModuleTargets.LifeTarget ? target.getUUID() : null);
     }
 
@@ -220,7 +228,7 @@ public final class ModuleLaser {
         var rememberedDirection = direction(heart, module, beam);
         if (beam.warningUpdated)
             draw(level, null, module, origin,
-                    SensorGeometry.beamEnd(level, heart.creatureId(), origin, origin.add(rememberedDirection.scale(range))), true);
+                    SensorGeometry.attackBeamEnd(level, heart.creatureId(), origin, origin.add(rememberedDirection.scale(range))), true);
     }
     public static DustParticleOptions color(VirtualModule m) {
         return new DustParticleOptions(ModuleColors.vector(m,"beamColor"),(float)Math.clamp(m.value("beamWidth")*2,.2,4));
@@ -245,6 +253,10 @@ public final class ModuleLaser {
             }
         }
     }
+    private static Vec3 previewEnd(ServerLevel level, HeartBlockEntity heart, VirtualModule module, Vec3 start, Vec3 direction) {
+        return SensorGeometry.attackBeamEnd(level, heart.creatureId(), start, start.add(direction.scale(module.value("beamLength"))));
+    }
+
     public static void preview(ServerPlayer player, HeartBlockEntity heart, VirtualModule m) {
         MarkingSessions.previewLaunch(player,heart,m);
         var level = (ServerLevel) player.level(); var state = new State();
@@ -254,17 +266,17 @@ public final class ModuleLaser {
                 var preview = new State(); preview.target = target;
                 preview.visiblePoint = trackingPoint(level, target);
                 var dir = direction(heart, m, preview); var start = origin;
-                draw(level, player, m, start, SensorGeometry.beamEnd(level, heart.creatureId(), start, start.add(dir.scale(m.value("beamLength")))), false);
+                draw(level, player, m, start, previewEnd(level, heart, m, start, dir), false);
             }
             return;
         }
         var dir = direction(heart, m, state); var start = origin;
-        draw(level, player, m, start, SensorGeometry.beamEnd(level, heart.creatureId(), start, start.add(dir.scale(m.value("beamLength")))), false);
+        draw(level, player, m, start, previewEnd(level, heart, m, start, dir), false);
         if (sweeping(m)) {
             var rotation = new org.joml.Quaterniond(m.anchors().getFirst().body(heart).logicalPose().orientation());
             for (int edge = 0; edge < 2; edge++) {
                 dir = sweep(ModuleCombat.direction(heart,m), rotation, m.value("sweepAngle"), m.value("verticalSweepAngle"), edge); start = origin;
-                draw(level, player, m, start, SensorGeometry.beamEnd(level, heart.creatureId(), start, start.add(dir.scale(m.value("beamLength")))), true);
+                draw(level, player, m, start, previewEnd(level, heart, m, start, dir), true);
             }
         }
     }
@@ -324,6 +336,7 @@ public final class ModuleLaser {
             double radius = shieldBlockable || hit ? m.value("beamWidth") / 2 : 0;
             var damaged = new HashSet<UUID>();
             var visualEnds=new ArrayList<LaserVisual.End>();
+            List<LaserVisual.End> worldEnds = range > 192 ? new ArrayList<>() : List.of();
             var body=!external&&s.firing&&continuousVisual(m)?m.anchors().getFirst().body(heart):null;
             for (var beam : s.beams) {
                 if (tracking) {
@@ -365,7 +378,9 @@ public final class ModuleLaser {
                     ModuleAudio.play(level, m, "fireSound", origin);
                 }
                 var dir = direction(heart, m, beam); var start = origin;
-                var endpoint = start.add(dir.scale(range));
+                var destination = start.add(dir.scale(range));
+                var endpoint = range > 128 ? SensorGeometry.loadedAttackEnd(level, start, destination) : destination;
+                if (endpoint.distanceToSqr(start) < 1e-8) continue;
                 var shield = shieldBlockable ? nearestShield(level, start, endpoint, dir, radius) : null;
                 var limit = shield == null ? endpoint : shield.point();
                 var end = s.firing && m.value("laserBreakBlocks") == 1
@@ -373,8 +388,9 @@ public final class ModuleLaser {
                         : SensorGeometry.beamEnd(level, heart.creatureId(), start, limit);
                 boolean reachedLimit = end.distanceToSqr(limit) <= 1e-6;
                 if(s.firing&&continuousVisual(m)){
-                    boolean local=body!=null&&!tracking&&end.distanceToSqr(endpoint)<1e-6;
+                    boolean local=body!=null&&!tracking&&end.distanceToSqr(destination)<1e-6;
                     visualEnds.add(new LaserVisual.End(local?body.logicalPose().transformPositionInverse(end):end,local));
+                    if (range > 192) worldEnds.add(new LaserVisual.End(end, false));
                 }
                 if (s.firing || (tracking ? beam.warningUpdated : now % 4 == 0)) draw(level, null, m, start, end, !s.firing);
                 if (!s.firing) {
@@ -397,7 +413,7 @@ public final class ModuleLaser {
                     if (shield != null && (victim == shield.defender() || intersection.fraction() >= shield.fraction())) continue;
                     var contact = intersection.point();
                     boolean clear = tracking && victim instanceof net.minecraft.world.entity.player.Player
-                            ? SensorGeometry.visible(level, heart.creatureId(), start, contact)
+                            ? SensorGeometry.attackVisible(level, heart.creatureId(), start, contact, null)
                             : ModuleTargets.visible(level, heart.creatureId(), start, victim);
                     if (!clear) continue;
                     if (damaged.add(victim.getUUID())) {
@@ -412,8 +428,18 @@ public final class ModuleLaser {
             int rgb=(Math.round(color.x*255)<<16)|(Math.round(color.y*255)<<8)|Math.round(color.z*255);
             var packet=new LaserVisual(visualId,body==null?null:body.getUniqueId(),origin,
                     body==null?null:body.logicalPose().transformPositionInverse(origin),(float)m.value("beamWidth"),rgb,visualEnds);
-            for(var player:level.players())if(player.position().distanceToSqr(origin)<=192*192){
-                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,packet);
+            LaserVisual remotePacket = null;
+            for (var player : level.players()) {
+                var point = SableBodyProbe.toWorld(level, player.position());
+                LaserVisual visible = packet;
+                if (point.distanceToSqr(origin) > 192 * 192) {
+                    if (worldEnds.stream().noneMatch(end -> nearBeam(point, origin, end.point()))
+                            || !VisualBudget.allow(player, 1)) continue;
+                    if (remotePacket == null) remotePacket = new LaserVisual(visualId, null, origin, null,
+                            (float) m.value("beamWidth"), rgb, worldEnds);
+                    visible = remotePacket;
+                }
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player, visible);
                 s.viewers.add(player.getUUID());
             }
         }

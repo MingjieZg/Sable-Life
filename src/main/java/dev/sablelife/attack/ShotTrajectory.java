@@ -3,7 +3,6 @@ package dev.sablelife.attack;
 import dev.sablelife.module.*;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.compat.sable.SableBodyProbe;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.server.level.*;
 import net.minecraft.world.level.ClipContext;
@@ -57,13 +56,15 @@ public final class ShotTrajectory {
         return results.limit(multiple ? 64 : 1).toList();
     }
     private static Vec3 ballisticVelocity(Vec3 delta, double speed) {
-        Vec3 solution = null;
+        int duration = 0;
+        double speedSquared = speed * speed;
         // Last feasible duration gives the high arc. Integer duration lands exactly at the snapshot.
         for (int ticks = 1; ticks <= 600; ticks++) {
-            var velocity = new Vec3(delta.x / ticks, delta.y / ticks + GRAVITY * (ticks - 1) / 2, delta.z / ticks);
-            if (velocity.y > 0 && velocity.lengthSqr() <= speed * speed) solution = velocity;
+            double x = delta.x / ticks, y = delta.y / ticks + GRAVITY * (ticks - 1) / 2, z = delta.z / ticks;
+            if (y > 0 && x * x + y * y + z * z <= speedSquared) duration = ticks;
         }
-        return solution;
+        return duration == 0 ? null : new Vec3(delta.x / duration,
+                delta.y / duration + GRAVITY * (duration - 1) / 2, delta.z / duration);
     }
     public static Vec3 velocity(HeartBlockEntity heart, VirtualModule module) {
         var forward = ModuleCombat.direction(heart, module).multiply(1, 0, 1);
@@ -75,7 +76,7 @@ public final class ShotTrajectory {
         var points = new ArrayList<Vec3>(); points.add(start);
         for (int i = 0; i < 600; i++) {
             var end = start.add(velocity);
-            if (!world.hasChunkAt(BlockPos.containing(end)) || end.y < world.getMinBuildHeight() - 16) break;
+            if (end.y < world.getMinBuildHeight() - 16 || !ModuleShot.loadedProjectilePath(world, start, end, 0)) break;
             var hit = world.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
             if (hit.getType() != HitResult.Type.MISS) {
                 var landing = SableBodyProbe.toWorld(world, hit.getLocation()); points.add(landing); return new Flight(points, landing);

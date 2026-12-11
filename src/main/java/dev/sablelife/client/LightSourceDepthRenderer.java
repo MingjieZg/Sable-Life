@@ -37,7 +37,8 @@ public final class LightSourceDepthRenderer {
     private static final String TESTED_IRIS = "1.8.14-beta.1+mc1.21.1";
     private static final VertexFormat FORMAT = DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP;
     private static final ScreenRect FULL_SCREEN = new ScreenRect(-1, -1, 1, 1);
-    private static final int RADIUS_SCALE = 1024;
+    // Keep the encoded radius within signed UV2 shorts, matching light_source_depth.vsh.
+    private static final int RADIUS_SCALE = 512;
     private static ShaderInstance shader;
     private static TextureTarget depthCopy;
     private static boolean failed;
@@ -126,9 +127,13 @@ public final class LightSourceDepthRenderer {
         var old = new RenderState();
         try (mesh) {
             RenderSystem.disableScissor();
-            if (depthCopy == null || depthCopy.width != target.width || depthCopy.height != target.height) {
+            boolean stencil = target.isStencilEnabled();
+            if (depthCopy == null || depthCopy.width != target.width || depthCopy.height != target.height
+                    || depthCopy.isStencilEnabled() != stencil) {
                 destroyCopy();
                 depthCopy = new TextureTarget(target.width, target.height, true, Minecraft.ON_OSX);
+                // OpenGL requires matching formats when blitting depth. Some mods enable stencil on the main target.
+                if (stencil) depthCopy.enableStencil();
             }
             depthCopy.copyDepthFrom(target);
             target.bindWrite(false);

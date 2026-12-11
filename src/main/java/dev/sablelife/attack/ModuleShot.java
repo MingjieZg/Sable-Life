@@ -248,7 +248,7 @@ public final class ModuleShot extends Entity implements ItemSupplier {
     private boolean homingStepClear(ServerLevel world, Vec3 step) {
         var from = position();
         var to = from.add(step);
-        return (!summonedHomingProjectile() || loadedProjectilePath(world, from, to, 0))
+        return (!summonedHomingProjectile() && homingConfig.value("targetRange") <= 128 || loadedProjectilePath(world, from, to, 0))
                 && world.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this)).getType() == HitResult.Type.MISS;
     }
     private static boolean aligned(Vec3 delta,net.minecraft.core.Direction direction) {
@@ -332,7 +332,8 @@ public final class ModuleShot extends Entity implements ItemSupplier {
             double remaining = range - traveled;
             if (velocity.length() > remaining) end = start.add(velocity.normalize().scale(remaining));
             boolean summoned = transientSummonedProjectile();
-            if (summoned && !loadedProjectilePath(world, start, end, projectileDiameter() * .5)) {
+            boolean loadedOnly = summoned || mortar() || homingProjectile() && homingConfig.value("targetRange") > 128;
+            if (loadedOnly && !loadedProjectilePath(world, start, end, projectileDiameter() * .5)) {
                 discard();
                 return;
             }
@@ -373,7 +374,7 @@ public final class ModuleShot extends Entity implements ItemSupplier {
             if (tracer == null) {
                 if(homingProjectile()) drawHomingTrail(world,start,end); else dev.sablelife.module.ProjectileTrail.draw(world, start, end, trail);
             }
-            if (mortar() && age % 5 == 0 && (!summonedMortar || !world.players().isEmpty())) ShotTrajectory.ring(world, null,
+            if (mortar() && age % 5 == 0 && !world.players().isEmpty()) ShotTrajectory.ring(world, null,
                     ShotTrajectory.trace(world, end, velocity.add(0, -ShotTrajectory.GRAVITY, 0)).landing(), blast.getFloat("Radius"), mortarWarningColor);
         }
         setPos(end); if (mortar()) setDeltaMovement(velocity.add(0, -ShotTrajectory.GRAVITY, 0));

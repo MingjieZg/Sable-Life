@@ -6,6 +6,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
+import org.jetbrains.annotations.Nullable;
 
 /** World-owned player membership and direct, bilateral faction relationships. */
 @net.neoforged.fml.common.EventBusSubscriber(modid="sablelife")
@@ -25,13 +26,23 @@ public final class FactionRegistry extends SavedData {
     public record BlueprintFactionCreation(UUID id, String error) {}
 
     private static final class Faction {
-        final UUID id,owner;
+        final UUID id;
+        final @Nullable UUID owner;
         final String name;
         String creatorName;
         boolean friendlyFire,privateFaction,alliedFire;
         final Map<UUID,String> members=new LinkedHashMap<>(),invitations=new LinkedHashMap<>();
         final Set<UUID> allies=new LinkedHashSet<>(),requests=new LinkedHashSet<>();
-        Faction(UUID id,UUID owner,String name,String creatorName){this.id=id;this.owner=owner;this.name=name;this.creatorName=creatorName;members.put(owner,creatorName);}
+        Faction(UUID id, @Nullable UUID owner, String name, String creatorName) {
+            this.id = id;
+            this.owner = owner;
+            this.name = name;
+            this.creatorName = creatorName;
+            if (owner != null) members.put(owner, creatorName);
+        }
+
+        boolean serverManaged() { return owner == null; }
+        boolean ownedBy(@Nullable UUID player) { return owner != null && owner.equals(player); }
     }
     private final Map<UUID,Faction> factions=new LinkedHashMap<>();
     private final Map<UUID,String> players=new LinkedHashMap<>();
@@ -55,7 +66,7 @@ public final class FactionRegistry extends SavedData {
         UUID joined = null;
         boolean multipleMemberships = false;
         for (var group : factions.values()) {
-            if (group.owner.equals(player)) {
+            if (group.ownedBy(player)) {
                 if (owned != null) return null;
                 owned = group.id;
             }
@@ -83,7 +94,16 @@ public final class FactionRegistry extends SavedData {
         if(source.equals(victim))return friendlyFire(victim);
         return factions.get(source).alliedFire&&factions.get(victim).alliedFire;
     }
-    private boolean manages(ServerPlayer player,Faction f){return f!=null&&(f.owner.equals(player.getUUID())||player.hasPermissions(2));}
+    static boolean serverAdmin(ServerPlayer player) {
+        return player.hasPermissions(2) || player.server.isSingleplayerOwner(player.getGameProfile());
+    }
+
+    boolean serverManaged(UUID id) {
+        var faction = factions.get(id);
+        return faction != null && faction.serverManaged();
+    }
+
+    private boolean manages(ServerPlayer player,Faction f){return f!=null&&(f.ownedBy(player.getUUID())||serverAdmin(player));}
     public boolean canAssign(ServerPlayer player,UUID id){var f=factions.get(id);return f!=null&&(!f.privateFaction||f.members.containsKey(player.getUUID())||manages(player,f));}
     /** The authoritative reason is shared by menu feedback and all creation callers. */
     public String creationError(ServerPlayer player,String text){
@@ -94,12 +114,20 @@ public final class FactionRegistry extends SavedData {
         if(nameInUse(name))return "faction_name_duplicate";
         if(factions.size()>=MAX_FACTIONS)return "faction_server_limit";
         int limit=dev.sablelife.SableLifeServerConfig.maximumFactionsPerPlayer();
-        if(limit>0&&!player.hasPermissions(2)&&factions.values().stream().filter(f->f.owner.equals(player.getUUID())).count()>=limit)return "faction_player_limit";
+        if(limit>0&&!serverAdmin(player)&&factions.values().stream().filter(f->f.ownedBy(player.getUUID())).count()>=limit)return "faction_player_limit";
         return "";
     }
     public UUID create(ServerPlayer player,String text){
         if(!creationError(player,text).isEmpty())return null;
         var faction = addFaction(player, text.strip());
+        setDirty();
+        return faction.id;
+    }
+
+    @Nullable UUID createServerManaged(ServerPlayer actor, String text) {
+        if (!serverAdmin(actor) || !creationError(actor, text).isEmpty()) return null;
+        var faction = new Faction(UUID.randomUUID(), null, text.strip(), "");
+        factions.put(faction.id, faction);
         setDirty();
         return faction.id;
     }
@@ -248,7 +276,7 @@ public final class FactionRegistry extends SavedData {
     }
     public boolean decline(ServerPlayer player,UUID id){var f=factions.get(id);if(f==null||f.invitations.remove(player.getUUID())==null)return false;setDirty();return true;}
     public boolean removeMember(ServerPlayer player,UUID id,UUID target){
-        var f=factions.get(id);if(f==null||f.owner.equals(target)||!player.getUUID().equals(target)&&!manages(player,f))return false;
+        var f=factions.get(id);if(f==null||f.ownedBy(target)||!player.getUUID().equals(target)&&!manages(player,f))return false;
         if(f.members.remove(target)==null)return false;setDirty();return true;
     }
     public boolean revoke(ServerPlayer player,UUID id,UUID target){var f=factions.get(id);if(!manages(player,f)||f.invitations.remove(target)==null)return false;setDirty();return true;}
@@ -272,7 +300,18 @@ public final class FactionRegistry extends SavedData {
         for(var level:player.server.getAllLevels())for(var core:dev.sablelife.ownership.LoadedCoreIndex.all(level))if(id.equals(core.relations().faction())){core.relations().bindBlueprintFaction(null);core.setChanged();}
         return true;
     }
-    private CompoundTag row(Faction f){var r=new CompoundTag();r.putUUID("Id",f.id);r.putUUID("Owner",f.owner);r.putString("Name",f.name);r.putString("CreatorName",f.creatorName);r.putBoolean("FriendlyFire",f.friendlyFire);r.putBoolean("Private",f.privateFaction);r.putBoolean("AlliedFire",f.alliedFire);return r;}
+    private CompoundTag row(Faction faction) {
+        var row = new CompoundTag();
+        row.putUUID("Id", faction.id);
+        if (faction.owner != null) row.putUUID("Owner", faction.owner);
+        else row.putBoolean("ServerManaged", true);
+        row.putString("Name", faction.name);
+        row.putString("CreatorName", faction.creatorName);
+        row.putBoolean("FriendlyFire", faction.friendlyFire);
+        row.putBoolean("Private", faction.privateFaction);
+        row.putBoolean("AlliedFire", faction.alliedFire);
+        return row;
+    }
     public ListTag assignmentSnapshot(ServerPlayer player, UUID current) {
         var rows = new ListTag();
         for (var faction : factions.values()) {
@@ -287,8 +326,8 @@ public final class FactionRegistry extends SavedData {
     public ListTag snapshot(ServerPlayer player){
         for(var online:player.server.getPlayerList().getPlayers())observe(online);
         observe(player);var rows=new ListTag();for(var f:factions.values()){
-            if(f.members.containsKey(player.getUUID())&&!player.getGameProfile().getName().equals(f.members.get(player.getUUID()))){f.members.put(player.getUUID(),player.getGameProfile().getName());if(f.owner.equals(player.getUUID()))f.creatorName=player.getGameProfile().getName();setDirty();}
-            if(f.creatorName.isEmpty()&&player.server.getProfileCache()!=null){var cached=player.server.getProfileCache().get(f.owner);if(cached.isPresent()){f.creatorName=cached.get().getName();f.members.put(f.owner,f.creatorName);setDirty();}}
+            if(f.members.containsKey(player.getUUID())&&!player.getGameProfile().getName().equals(f.members.get(player.getUUID()))){f.members.put(player.getUUID(),player.getGameProfile().getName());if(f.ownedBy(player.getUUID()))f.creatorName=player.getGameProfile().getName();setDirty();}
+            if(f.owner!=null&&f.creatorName.isEmpty()&&player.server.getProfileCache()!=null){var cached=player.server.getProfileCache().get(f.owner);if(cached.isPresent()){f.creatorName=cached.get().getName();f.members.put(f.owner,f.creatorName);setDirty();}}
             var r=row(f);r.putBoolean("Manage",manages(player,f));r.putBoolean("Member",f.members.containsKey(player.getUUID()));r.putBoolean("Invited",f.invitations.containsKey(player.getUUID()));r.putBoolean("CanJoin",canAssign(player,f.id));rows.add(r);
         }return rows;
     }
@@ -346,8 +385,10 @@ public final class FactionRegistry extends SavedData {
     private static void loadPeople(CompoundTag t,String key,Map<UUID,String> values){for(var v:t.getList(key,10)){if(values.size()>=PLAYER_LIMIT)break;var r=(CompoundTag)v;if(r.hasUUID("Id"))values.put(r.getUUID("Id"),r.getString("Name"));}}
     private static void loadIds(CompoundTag t,String key,Set<UUID> values){for(var v:t.getList(key,11)){if(values.size()>=MAX_FACTIONS)break;try{values.add(NbtUtils.loadUUID(v));}catch(IllegalArgumentException ignored){}}}
     public static FactionRegistry load(CompoundTag t,HolderLookup.Provider registries){
-        var result=new FactionRegistry();for(var v:t.getList("KnownPlayers",10)){var r=(CompoundTag)v;if(r.hasUUID("Id"))result.players.put(r.getUUID("Id"),r.getString("Name"));}for(var v:t.getList("Factions",10)){var r=(CompoundTag)v;if(result.factions.size()>=MAX_FACTIONS)break;if(!r.hasUUID("Id")||!r.hasUUID("Owner")||WILDS.equals(r.getUUID("Id")))continue;
-            var f=new Faction(r.getUUID("Id"),r.getUUID("Owner"),r.getString("Name"),r.getString("CreatorName"));f.friendlyFire=r.getBoolean("FriendlyFire");f.privateFaction=r.getBoolean("Private");f.alliedFire=r.getBoolean("AlliedFire");loadPeople(r,"Members",f.members);loadPeople(r,"Invitations",f.invitations);f.members.keySet().forEach(f.invitations::remove);loadIds(r,"Allies",f.allies);loadIds(r,"Requests",f.requests);result.factions.put(f.id,f);
+        var result=new FactionRegistry();for(var v:t.getList("KnownPlayers",10)){var r=(CompoundTag)v;if(r.hasUUID("Id"))result.players.put(r.getUUID("Id"),r.getString("Name"));}for(var v:t.getList("Factions",10)){var r=(CompoundTag)v;if(result.factions.size()>=MAX_FACTIONS)break;if(!r.hasUUID("Id")||WILDS.equals(r.getUUID("Id")))continue;
+            UUID owner = r.hasUUID("Owner") ? r.getUUID("Owner") : null;
+            if (owner == null && !r.getBoolean("ServerManaged")) continue;
+            var f=new Faction(r.getUUID("Id"),owner,r.getString("Name"),r.getString("CreatorName"));f.friendlyFire=r.getBoolean("FriendlyFire");f.privateFaction=r.getBoolean("Private");f.alliedFire=r.getBoolean("AlliedFire");loadPeople(r,"Members",f.members);loadPeople(r,"Invitations",f.invitations);f.members.keySet().forEach(f.invitations::remove);loadIds(r,"Allies",f.allies);loadIds(r,"Requests",f.requests);result.factions.put(f.id,f);
         }
         for(var f:result.factions.values()){f.allies.removeIf(id->id.equals(f.id)||!result.contains(id)||!result.factions.get(id).allies.contains(f.id));f.requests.removeIf(id->id.equals(f.id)||!result.contains(id)||f.allies.contains(id));}
         result.loadBlueprintMappings(t);

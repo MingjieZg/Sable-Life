@@ -179,10 +179,22 @@ public final class ModuleQuake {
         for (var area : s.areas) { s.origin = area.origin(); waveAt(heart, s, wave, previous, current); }
         s.origin = primary;
     }
+    private static AABB waveBounds(VirtualModule module, Vec3 origin, Vec3 direction, double previous, double current) {
+        double range = module.value("quakeRange");
+        if (range <= 64 || module.value("quakeMode") != 0) {
+            return new AABB(origin, origin).inflate(range, 64, range);
+        }
+        double halfWidth = module.value("quakeWidth") / 2;
+        var from = origin.add(direction.scale(Math.max(0, Math.min(previous, current) - halfWidth)));
+        var to = origin.add(direction.scale(Math.min(range, Math.max(previous, current) + halfWidth)));
+        return new AABB(from, to).inflate(Math.abs(direction.z) * halfWidth + .001, 64,
+                Math.abs(direction.x) * halfWidth + .001);
+    }
+
     private void waveAt(HeartBlockEntity heart, State s, int wave, double previous, double current) {
         var m = s.cast; var hits = s.hit.computeIfAbsent(wave, ignored -> new HashSet<>());
         double push = reverse(m) ? -m.value("quakePush") : m.value("quakePush");
-        for (var victim : ModuleTargets.damageQuery(level,heart.creatureId(),new AABB(s.origin,s.origin).inflate(m.value("quakeRange"),64,m.value("quakeRange")),e->eligible(e,m))) {
+        for (var victim : ModuleTargets.damageQuery(level,heart.creatureId(),waveBounds(m, s.origin, s.direction, previous, current),e->eligible(e,m))) {
             if (hits.contains(victim.getUUID())) continue;
             var delta = victim.position().subtract(s.origin);
             if (!path(m, s.direction, delta, previous, current)) continue;

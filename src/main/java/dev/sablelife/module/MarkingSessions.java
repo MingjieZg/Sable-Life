@@ -22,15 +22,16 @@ import java.util.*;
 
 public final class MarkingSessions {
     public static final String NAVIGATION_POINT = "facingPoint";
+    public static final int PREVIEW_RANGE = 256;
     private record Session(HeartBlockEntity heart, UUID module, int revision, long expires, List<ModuleAnchor> points,
                            boolean watchedPart, boolean remote, int outputFace, ChannelFace channelFace,
                            boolean navigationPoint) {}
     private record ChannelFace(int channel, dev.sablelife.heart.WirelessChannel identity, List<ModuleAnchor> faces) {}
     private static final Map<UUID, Session> sessions = new HashMap<>();
-    private record Preview(HeartBlockEntity heart, UUID module, long expires, int outputFace, int revision,
+    private record Preview(HeartBlockEntity heart, UUID module, long expires, int outputFace, int revision, boolean remote,
                            MineSpread.ItemPreview mineItems) {}
     private static final Map<UUID, Preview> previews = new HashMap<>();
-    private record ChannelPreview(HeartBlockEntity heart, ChannelFace channel, int index, long expires) {}
+    private record ChannelPreview(HeartBlockEntity heart, ChannelFace channel, int index, long expires, boolean remote) {}
     private static final Map<UUID,ChannelPreview> channelPreviews = new HashMap<>();
 
     private static boolean sameChannel(HeartBlockEntity heart, ChannelFace target) {
@@ -54,11 +55,14 @@ public final class MarkingSessions {
 
     public static boolean showChannelFace(ServerPlayer player, HeartBlockEntity heart,
                                           dev.sablelife.heart.WirelessChannel channel, int channelIndex, int index) {
-        if (channelIndex < 0 || !heart.canAccessEditor(player) || index < 0 || index >= channel.outputFaces().size()) return false;
+        boolean remote = CoreRemoteItem.isRemoteEditor(player, heart);
+        if (channelIndex < 0 || !previewAvailable(player, heart, remote) || index < 0 || index >= channel.outputFaces().size()) return false;
+        var target = new ChannelFace(channelIndex, channel, channel.outputFaces());
+        if (!sameChannel(heart, target)) return false;
         var anchor = channel.outputFaces().get(index);
-        if (!anchor.status(heart).equals("valid")) return false;
-        channelPreviews.put(player.getUUID(), new ChannelPreview(heart,new ChannelFace(channelIndex,channel,channel.outputFaces()),
-                index,player.level().getGameTime()+100));
+        if (!ModulePreviewRange.nearMark(player, heart, anchor)) return false;
+        previews.remove(player.getUUID());
+        channelPreviews.put(player.getUUID(), new ChannelPreview(heart, target, index, player.level().getGameTime() + 100, remote));
         previewRedstoneSurface(player,heart,anchor,false,index+1);
         player.closeContainer();
         return true;
@@ -69,6 +73,15 @@ public final class MarkingSessions {
         return preview != null && preview.heart == heart;
     }
 
+    public static boolean isPreviewing(Player player, HeartBlockEntity heart) {
+        var preview = previews.get(player.getUUID());
+        return preview != null && preview.heart == heart || isPreviewingChannelFace(player, heart);
+    }
+
+    private static boolean previewAvailable(ServerPlayer player, HeartBlockEntity heart, boolean remote) {
+        return ModulePreviewRange.available(player, heart) && (!remote || CoreRemoteItem.hasAuthorizedSession(player, heart));
+    }
+
     private static void finishChannelFace(Player player, Session session, String message) {
         sessions.remove(player.getUUID());
         if (player instanceof ServerPlayer server) PacketDistributor.sendToPlayer(server,new ModuleNetworking.MarkState(false));
@@ -76,11 +89,14 @@ public final class MarkingSessions {
         session.heart.openWireless(player,session.channelFace.channel,session.outputFace);
     }
     public static void showPreview(ServerPlayer player, HeartBlockEntity heart, VirtualModule module) {
-        if(!ModuleAvailability.enabled(heart,module)||module.type().equals("surface_field"))return;
-        if (module.type().equals("wireless_redstone")) {
-            showOutputFace(player, heart, module, 0);
-            return;
-        }
+        tryShowPreview(player, heart, module);
+    }
+
+    static boolean tryShowPreview(ServerPlayer player, HeartBlockEntity heart, VirtualModule module) {
+        if (module.type().equals("wireless_redstone")) return showOutputFace(player, heart, module, 0);
+        if (!previewAvailable(player, heart, CoreRemoteItem.isRemoteEditor(player, heart))
+                || !ModuleAvailability.enabled(heart, module) || module.type().equals("surface_field")
+                || !ModulePreviewRange.nearModule(player, heart, module)) return false;
         if(module.type().equals("visual_shockwave"))ModuleShockwave.preview(player,heart,module);
         beginPreview(player, heart, module);
         if (TargetNavigation.worldPoint(module) || ArmorWeakPoint.selected(module) || module.type().equals("sensor_mine")
@@ -88,6 +104,7 @@ public final class MarkingSessions {
             previewModule(player, heart, module);
         if(module.type().equals("blueprint_spawn"))dev.sablelife.ownership.BlueprintSpawns.preview(player,heart,module,true);
         player.closeContainer();
+        return true;
     }
     static boolean canPreviewNavigationPoint(HeartBlockEntity heart, VirtualModule module) {
         var anchors = module.anchors();
@@ -100,12 +117,14 @@ public final class MarkingSessions {
     private static void beginPreview(ServerPlayer player, HeartBlockEntity heart, VirtualModule module, int outputFace) {
         var mineItems = module.type().equals(VirtualModule.SENSOR_MINE) && player.connection != null
                 && NetworkRegistry.hasChannel(player.connection, MineItemPreviewPacket.TYPE.id()) ? new MineSpread.ItemPreview() : null;
+        channelPreviews.remove(player.getUUID());
         previews.put(player.getUUID(), new Preview(heart, module.id(), player.level().getGameTime() + 100,
-                outputFace, heart.modules().revision(), mineItems));
+                outputFace, heart.modules().revision(), CoreRemoteItem.isRemoteEditor(player, heart), mineItems));
     }
     public static boolean showOutputFace(ServerPlayer player, HeartBlockEntity heart, VirtualModule module, int index) {
-        if (!heart.canAccessEditor(player) || !ModuleAvailability.enabled(heart, module)
-                || !ModuleRedstone.validIndex(module, index, false) || !module.redstoneFaceStatus(index, heart).equals("valid"))
+        if (!previewAvailable(player, heart, CoreRemoteItem.isRemoteEditor(player, heart)) || !ModuleAvailability.enabled(heart, module)
+                || !ModuleRedstone.validIndex(module, index, false) || !module.redstoneFaceStatus(index, heart).equals("valid")
+                || !ModulePreviewRange.nearMark(player, heart, module.redstoneFace(index)))
             return false;
         beginPreview(player, heart, module, index);
         previewOutputFace(player, heart, module, index);
@@ -352,39 +371,46 @@ public final class MarkingSessions {
             var entry = channelIterator.next();
             var preview = entry.getValue();
             var player = event.getServer().getPlayerList().getPlayer(entry.getKey());
-            if (player == null || !player.isAlive() || player.containerMenu != player.inventoryMenu || isMarking(player)
-                    || player.level()!=preview.heart.getLevel() || preview.heart.isRemoved()
-                    || !preview.heart.canAccessEditor(player) || !preview.heart.editorInRange(player,64)
+            if (player == null || player.containerMenu != player.inventoryMenu || isMarking(player)
+                    || !previewAvailable(player, preview.heart, preview.remote)
                     || !sameChannel(preview.heart,preview.channel)) {
                 channelIterator.remove(); continue;
             }
             if (player.level().getGameTime() >= preview.expires) {
                 channelIterator.remove();
-                preview.heart.openWireless(player, preview.channel.channel, preview.index);
+                if (preview.heart.editorInRange(player, 64))
+                    preview.heart.openWireless(player, preview.channel.channel, preview.index);
                 continue;
             }
-            var anchor = preview.channel.faces.get(preview.index);
-            if (player.level().getGameTime()%5==0 && anchor.status(preview.heart).equals("valid"))
-                previewRedstoneSurface(player,preview.heart,anchor,false,preview.index+1);
+            if (player.level().getGameTime() % 5 == 0) {
+                var anchor = preview.channel.faces.get(preview.index);
+                if (!ModulePreviewRange.nearMark(player, preview.heart, anchor)) channelIterator.remove();
+                else previewRedstoneSurface(player, preview.heart, anchor, false, preview.index + 1);
+            }
         }
         for (var id : List.copyOf(previews.keySet())) {
             var p = previews.get(id); var player = event.getServer().getPlayerList().getPlayer(id);
             var module = p.heart.modules().find(p.module);
-            if (player == null || !p.heart.canAccessEditor(player) || player.level() != p.heart.getLevel() || p.heart.isRemoved()
+            if (player == null || !previewAvailable(player, p.heart, p.remote)
                     || module == null || !ModuleAvailability.enabled(p.heart, module)
                     || module.invalidated() && !ModuleLinearMovement.worldDestination(module)
                     && !TargetNavigation.worldPoint(module) && !module.type().equals("part_break")
                     || p.outputFace >= 0 && p.revision != p.heart.modules().revision()
-                    || player.level().getGameTime() >= p.expires
-                    || SableBodyProbe.toWorld(player.level(), player.getEyePosition()).distanceToSqr(SableBodyProbe.toWorld(player.level(), p.heart.getBlockPos().getCenter())) > 4096) {
+                    || player.level().getGameTime() >= p.expires) {
                 previews.remove(id); continue;
             }
             long now = player.level().getGameTime();
             boolean placementPreview = now % 2 == 0 && module.type().equals("block_interaction")
                     && ModuleBlockInteraction.hasPlacementItem(p.heart, module);
             if (now % 5 == 0 || placementPreview) {
-                if (p.outputFace >= 0) previewOutputFace(player, p.heart, module, p.outputFace);
-                else previewModule(player, p.heart, module);
+                if (p.outputFace >= 0) {
+                    if (p.outputFace >= module.redstoneFaceCount() || !module.redstoneFaceStatus(p.outputFace, p.heart).equals("valid")
+                            || !ModulePreviewRange.nearMark(player, p.heart, module.redstoneFace(p.outputFace))) {
+                        previews.remove(id);
+                    } else previewOutputFace(player, p.heart, module, p.outputFace);
+                } else if (!ModulePreviewRange.nearModule(player, p.heart, module)) {
+                    previews.remove(id);
+                } else previewModule(player, p.heart, module);
             }
         }
         for (var id : List.copyOf(sessions.keySet())) {

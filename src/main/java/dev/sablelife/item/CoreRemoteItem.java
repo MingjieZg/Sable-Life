@@ -155,7 +155,7 @@ public final class CoreRemoteItem extends Item {
         if (!SESSIONS.isEmpty() && event.getEntity() instanceof ServerPlayer player
                 && player.containerMenu == player.inventoryMenu && !MarkingSessions.isMarking(player)) {
             var session = SESSIONS.get(player);
-            if (session != null && !MarkingSessions.isPreviewingChannelFace(player, session.core())) {
+            if (session != null && !MarkingSessions.isPreviewing(player, session.core())) {
                 SESSIONS.remove(player);
             }
         }

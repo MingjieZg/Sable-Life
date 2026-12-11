@@ -168,11 +168,15 @@ public class OverrideToolItem extends Item {
         }
 
         boolean finished = ticks >= charge.durationTicks();
-        if (finished || ticks % HUD_INTERVAL == 0) {
+        boolean checkConnection = finished || ticks % HUD_INTERVAL == 0;
+        if (checkConnection || !aim.core().overrideSettings().protectedModules().isEmpty()) {
             var status = CoreOverride.status(aim.core(), player);
-            if (status.state() != CoreOverride.State.AVAILABLE || !SableBodyProbe.connected(server,
-                    aim.core().getBlockPos(), aim.body())) {
+            if (checkConnection && !SableBodyProbe.connected(server, aim.core().getBlockPos(), aim.body())) {
                 cancel(player);
+                return;
+            }
+            if (status.state() != CoreOverride.State.AVAILABLE) {
+                cancel(player, preview(aim, status));
                 return;
             }
         }
@@ -251,10 +255,14 @@ public class OverrideToolItem extends Item {
     }
 
     private static void cancel(ServerPlayer player) {
+        cancel(player, Hud.HIDDEN);
+    }
+
+    private static void cancel(ServerPlayer player, Hud replacement) {
         var charge = CHARGES.remove(player);
         if (charge == null) return;
         if (player.getUseItem().is(charge.weapon())) player.stopUsingItem();
-        updateHud(player, Hud.HIDDEN);
+        updateHud(player, replacement);
     }
 
     private static boolean canContinue(ServerPlayer player, Charge charge) {
@@ -299,7 +307,10 @@ public class OverrideToolItem extends Item {
         var level = aim.core().getLevel();
         var coreBody = level == null ? null : Sable.HELPER.getContaining(level, aim.core().getBlockPos());
         var previewBody = coreBody == null ? aim.body() : coreBody.getUniqueId();
-        return new Hud(phase, previewBody, seconds, settings.chargeSeconds() * TICKS_PER_SECOND, 0, "");
+        // The bounded text slot carries a core name while charging, or a reason code while unavailable.
+        var reason = status.blockReason();
+        return new Hud(phase, previewBody, seconds, settings.chargeSeconds() * TICKS_PER_SECOND, 0,
+                reason == null ? "" : reason.code());
     }
 
     private static double chargeRange(Player player) { return Math.min(MAX_CHARGE_RANGE, player.blockInteractionRange()); }

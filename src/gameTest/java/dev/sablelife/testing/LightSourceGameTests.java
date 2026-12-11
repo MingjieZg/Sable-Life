@@ -80,6 +80,23 @@ public final class LightSourceGameTests {
                 "ffffff,0,0;ff0000,0,1201"), "Dashboard accepted oversized stop duration");
         test.assertTrue(!menu.action(author, revision, module.id(), "edit", "lightTimeline", 0, LightTimeline.DEFAULT.encode()),
                 "Dashboard accepted stale editor revision");
+        test.assertTrue(module.value("lightRadius") == 8, "Default light radius changed");
+        for (double radius : new double[] {12.25, 37.25, 48, 49}) {
+            var radiusEdit = new ModuleNetworking.Action(menu.containerId, core.modules().revision(), module.id(),
+                    "edit", "lightRadius", radius, "");
+            var bytes = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+            try {
+                ModuleNetworking.Action.CODEC.encode(bytes, radiusEdit);
+                var decoded = ModuleNetworking.Action.CODEC.decode(bytes);
+                test.assertTrue(decoded.equals(radiusEdit) && !bytes.isReadable(), "Radius action codec changed the edit");
+                test.assertTrue(menu.action(author, decoded.revision(), decoded.module(), decoded.operation(),
+                        decoded.key(), decoded.value(), decoded.text()), "Dashboard rejected the radius edit");
+            } finally { bytes.release(); }
+            double expectedRadius = Math.min(radius, 48);
+            test.assertTrue(module.value("lightRadius") == expectedRadius
+                            && VirtualModule.load(module.save()).value("lightRadius") == expectedRadius,
+                    "Light radius did not retain its precision or respect the viewing limit");
+        }
         author.setGameMode(GameType.SPECTATOR);
         test.assertTrue(!menu.action(author, core.modules().revision(), module.id(), "edit", "lightTimeline", 0, LightTimeline.DEFAULT.encode()),
                 "Spectator changed timeline");
@@ -95,6 +112,15 @@ public final class LightSourceGameTests {
                         "Light state codec changed the lamp");
             } finally { packetBytes.release(); }
         }
+        var extended = new LightSourceState.Extended(new LightSourceState(state.dimension(), state.id(), state.bodyId(),
+                state.position(), state.startTick(), state.brightness(), 48, state.mode(), state.color(), state.blinkTicks(),
+                state.loop(), timeline));
+        var extendedBytes = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+        try {
+            LightSourceState.Extended.CODEC.encode(extendedBytes, extended);
+            test.assertTrue(extended.equals(LightSourceState.Extended.CODEC.decode(extendedBytes)) && !extendedBytes.isReadable(),
+                    "Extended light state codec did not retain the maximum radius");
+        } finally { extendedBytes.release(); }
         var gradient = new LightTimeline(List.of(new LightTimeline.Stop(0xFF0000, 10, 20),
                 new LightTimeline.Stop(0x0000FF, 0, 10), new LightTimeline.Stop(0x00FF00, 20, 10)));
         test.assertTrue(gradient.colorAt(5, true) == 0xFF0000 && gradient.colorAt(20, true) == 0x800080

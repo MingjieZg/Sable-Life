@@ -124,6 +124,9 @@ public final class OverrideToolClient {
         if (view.phase() == Phase.CHARGING && !view.name().isBlank()) {
             String name = mc.font.plainSubstrByWidth(view.name(), graphics.guiWidth() - 12);
             graphics.drawCenteredString(mc.font, name, x, y + 13, 0xFFD7D1CA);
+        } else if (view.phase() == Phase.UNAVAILABLE && !hud.name().isBlank()) {
+            String reason = mc.font.plainSubstrByWidth(text("reason_" + hud.name()).getString(), graphics.guiWidth() - 12);
+            graphics.drawCenteredString(mc.font, reason, x, y + 13, 0xFFD7D1CA);
         } else if (view.phase() == Phase.AVAILABLE && !view.withinChargeReach()) {
             String hint = mc.font.plainSubstrByWidth(text("move_closer").getString(), graphics.guiWidth() - 12);
             graphics.drawCenteredString(mc.font, hint, x, y + 13, 0xFFD7D1CA);
@@ -147,7 +150,7 @@ public final class OverrideToolClient {
                 ? (int) Math.clamp(hud.elapsedTicks() + mc.level.getGameTime() - receivedAt, 0, Math.max(0, hud.chargeTicks() - 1))
                 : 0;
         return new View(hud.phase(), hud.body(), hud.seconds(), hud.chargeTicks(), elapsedTicks,
-                hud.phase() == Phase.CHARGING || reach == Reach.NEAR, hud.name());
+                hud.phase() == Phase.CHARGING || reach == Reach.NEAR, hud.phase() == Phase.CHARGING ? hud.name() : "");
     }
 
     private static void updateDistantAim(Minecraft mc) {

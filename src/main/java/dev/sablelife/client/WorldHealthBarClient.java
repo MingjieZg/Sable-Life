@@ -44,10 +44,10 @@ public final class WorldHealthBarClient {
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
         var stage=event.getStage();
         if(stage!=RenderLevelStageEvent.Stage.AFTER_ENTITIES&&stage!=RenderLevelStageEvent.Stage.AFTER_PARTICLES)return;
-        // Iris composites font materials during the entity pass; keep the bar's water-safe later pass.
-        boolean shaderNames=ShaderParticleCompat.active();
-        boolean namesPass=shaderNames&&stage==RenderLevelStageEvent.Stage.AFTER_ENTITIES;
-        if(!namesPass&&stage!=RenderLevelStageEvent.Stage.AFTER_PARTICLES)return;
+        // Iris composites both text materials during the entity pass. Without a shader pack,
+        // the later pass preserves the item-entity depth used by Fabulous water.
+        boolean shaderPack=ShaderParticleCompat.active();
+        if(stage!=(shaderPack?RenderLevelStageEvent.Stage.AFTER_ENTITIES:RenderLevelStageEvent.Stage.AFTER_PARTICLES))return;
         var mc=Minecraft.getInstance();var level=mc.level;if(level==null||level!=previous){cores.clear();previews.clear();previous=level;return;}
         cores.entrySet().removeIf(e->e.getValue().expires<level.getGameTime());previews.entrySet().removeIf(e->e.getValue().expires<level.getGameTime());
         var camera=event.getCamera().getPosition();var pose=event.getPoseStack();var container=SubLevelContainer.getContainer(level);if(container==null)return;int count=0;
@@ -60,8 +60,8 @@ public final class WorldHealthBarClient {
                 var world=client.renderPose(event.getPartialTick().getGameTimeDeltaPartialTick(false)).transformPosition(ModuleHealthBar.localPoint(bar.anchor,body,bar.distance));
                 if(world.distanceToSqr(camera)>bar.viewDistance*bar.viewDistance)continue;if(++count>128)return;
                 pose.pushPose();pose.translate(world.x-camera.x,world.y-camera.y,world.z-camera.z);pose.mulPose(event.getCamera().rotation());
-                if(!namesPass){WorldHealthBarRenderer.draw(pose,mc.renderBuffers().bufferSource(),bar.width,bar.height,bar.fraction,bar.style);renderedBars++;}
-                if((namesPass||!shaderNames)&&bar.showName&&!group.name.getString().isBlank()){WorldHealthBarRenderer.drawName(pose,group.name,bar.height,bar.nameSize,bar.nameGap);renderedNames++;}
+                WorldHealthBarRenderer.draw(pose,mc.renderBuffers().bufferSource(),bar.width,bar.height,bar.fraction,bar.style);renderedBars++;
+                if(bar.showName&&!group.name.getString().isBlank()){WorldHealthBarRenderer.drawName(pose,group.name,bar.height,bar.nameSize,bar.nameGap);renderedNames++;}
                 pose.popPose();
             }
         }

@@ -8,6 +8,7 @@ import dev.sablelife.attack.ContactBox;
 import dev.sablelife.item.InspectionSpyglass;
 import dev.sablelife.module.InspectionSnapshot;
 import dev.sablelife.module.MarkOutline;
+import dev.sablelife.module.MarkingSessions;
 import dev.sablelife.module.InspectionSnapshot.Piece;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -34,7 +35,7 @@ import java.util.function.UnaryOperator;
 @EventBusSubscriber(modid = SableLife.MOD_ID, value = Dist.CLIENT)
 public final class InspectionClient {
     static final int MAX_SELECTED = 32;
-    private static final double LINE_DISTANCE = 96;
+    private static final double LINE_DISTANCE = MarkingSessions.PREVIEW_RANGE;
     private static final double LABEL_DISTANCE = 48;
     private static final float LABEL_SCALE = .025F;
     private static final int CIRCLE_STEPS = 24;

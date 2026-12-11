@@ -120,7 +120,7 @@ public final class ModuleTargets {
     public static void refresh(LivingEntity target) { if(target instanceof LifeTarget life) life.refresh(); }
     public static boolean visible(ServerLevel level,UUID owner,Vec3 start,LivingEntity target) {
         refresh(target);
-        return dev.sablelife.sense.SensorGeometry.visible(level,owner,start,target.getBoundingBox().getCenter(),target instanceof LifeTarget ? target.getUUID() : null);
+        return dev.sablelife.sense.SensorGeometry.attackVisible(level,owner,start,SableBodyProbe.toWorld(level,target.getBoundingBox().getCenter()),target instanceof LifeTarget ? target.getUUID() : null);
     }
     /** Standing, crouching and swimming use their actual eye and collision-box heights. */
     public static Vec3 upperChest(LivingEntity target) {

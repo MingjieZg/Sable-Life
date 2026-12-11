@@ -59,6 +59,36 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     public CoreOverrideSettings overrideSettings() { return overrideSettings; }
     void overrideChannelDeleted(int index) { overrideSettings = overrideSettings.channelDeleted(index); }
 
+    public boolean overrideProtectionActive() {
+        return overrideSettings.enabled() && modules.anyTriggered(overrideSettings.protectedModules(), this);
+    }
+
+    public void overrideModuleRemoved(UUID module) {
+        var edited = overrideSettings.protect(module, false);
+        if (edited != overrideSettings) {
+            overrideSettings = edited;
+            setChanged();
+        }
+    }
+
+    private boolean protectOverrideModule(Player player, double value, String text) {
+        if (!canEditOverride(player) || !overrideSettings.enabled() || value != 0 && value != 1
+                || text.length() != CoreOverrideSettings.MODULE_ID_LENGTH) return false;
+        UUID id;
+        try {
+            id = UUID.fromString(text);
+        } catch (IllegalArgumentException invalidId) {
+            return false;
+        }
+        if (!text.equalsIgnoreCase(id.toString()) || modules.find(id) == null) return false;
+        var edited = overrideSettings.protect(id, value == 1);
+        if (edited != overrideSettings) {
+            overrideSettings = edited;
+            setChanged();
+        }
+        return true;
+    }
+
     public boolean supportsOverride() { return getBlockState().is(SableLife.HEART.get()); }
 
     public boolean canEditOverride(Player player) {
@@ -657,9 +687,12 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
             for (String key : java.util.List.of("GyroDown", "Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "ArenaCenter", "ImportSource", "RewardOwner", "Invalidated", "Detached",
                     ArmorWeakPoint.RECTANGLE_ANCHORS, VirtualModule.ARMOR_RECTANGLE_INVALIDATED, VirtualModule.ARMOR_RECTANGLE_DETACHED)) tag.remove(key);
             var newId = java.util.UUID.randomUUID();
-            if (tag.hasUUID("CopySourceId")) copiedIds.put(tag.getUUID("CopySourceId"), newId);
+            UUID sourceId = tag.hasUUID("CopySourceId") ? tag.getUUID("CopySourceId") : null;
             tag.remove("CopySourceId"); tag.putUUID("Id", newId);
-            if (dev.sablelife.module.VirtualModule.load(tag).known()) copiedModules.add(tag);
+            if (dev.sablelife.module.VirtualModule.load(tag).known()) {
+                if (sourceId != null) copiedIds.put(sourceId, newId);
+                copiedModules.add(tag);
+            }
         }
         for (int i = 0; i < copiedModules.size(); i++) {
             var copied = dev.sablelife.module.VirtualModule.load(copiedModules.getCompound(i));
@@ -681,7 +714,10 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         var configurationRelations = copiedRelations.copy();
         configurationRelations.remove(BlueprintFaction.TAG);
         relations.load(configurationRelations);
-        if (canEditOverride(player)) loadOverrideSettings(data);
+        if (canEditOverride(player)) {
+            loadOverrideSettings(data);
+            overrideSettings = overrideSettings.remapProtection(copiedIds);
+        }
         clearRecentDamage();
         combatMusicHits = 0;
         terrainSettings.load(data.getCompound("TerrainBreaking"));terrainBreaker.clear();
@@ -711,6 +747,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
                 && (health.state() == HeartState.DORMANT || health.state() == HeartState.ALIVE);
     }
     public boolean editCore(Player player, String key, double value, String text) {
+        if (key.equals(CoreOverrideSettings.PROTECT_MODULE)) return protectOverrideModule(player, value, text);
         boolean controlCore = isControlCore();
         if (CoreOverrideSettings.editableKey(key)) {
             if (!canEditOverride(player) || !text.isEmpty()) return false;

@@ -6,6 +6,7 @@ import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.heart.SurvivalLifeCorePolicy;
 import dev.sablelife.heart.SurvivalTokens;
 import dev.sablelife.SableLifeServerConfig;
+import dev.sablelife.sense.SensorGeometry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
@@ -269,6 +270,7 @@ public final class ModuleCombat {
     private void flame(ServerLevel world, HeartBlockEntity heart, VirtualModule module, State state) {
         var start = nozzle(heart, module); var direction = direction(heart, module);
         double range = module.value("range"), width = module.value("width"), speed = module.value("flameSpeed");
+        boolean extended = range > 32;
         int emissionPeriod = Math.max(2, (int) Math.ceil(.4 / speed));
         boolean emitted=(ModuleHurt.once(module) || world.getGameTime() % emissionPeriod == 0) && (module.emitter()!=null||heart.modules().hurtTriggers.start(module));
         double fanAngle = FlameFanGeometry.angle(module);
@@ -286,6 +288,10 @@ public final class ModuleCombat {
             }
             var previous = flame.point;
             var intended = previous.add(flame.direction.scale(Math.min(speed, range - flame.distance)));
+            if (extended && !ModuleShot.loadedProjectilePath(world, previous, intended, 0)) {
+                iterator.remove();
+                continue;
+            }
             var terrainHit=world.clip(new ClipContext(previous,intended,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
             var end=terrainHit.getType()==HitResult.Type.MISS?intended:SableBodyProbe.toWorld(world,terrainHit.getLocation());
             if(terrainHit.getType()==HitResult.Type.BLOCK)heart.modules().surfaceFields.impact(heart,module,end,Vec3.atLowerCornerOf(terrainHit.getDirection().getNormal()),flame.direction);
@@ -297,6 +303,7 @@ public final class ModuleCombat {
                 double half = victim.getBbWidth() / 2;
                 if (along < -half || along > previous.distanceTo(end) + half
                         || delta.subtract(flame.direction.scale(Math.clamp(along, 0, previous.distanceTo(end)))).lengthSqr() > Math.pow(radius + half, 2)
+                        || extended && !ModuleShot.loadedProjectilePath(world, previous, point, 0)
                         || clip(world, previous, point).distanceToSqr(point) > .0001) continue;
                 hurtFlameTarget(world, heart, module, state, victim);
             }
@@ -307,7 +314,7 @@ public final class ModuleCombat {
         }
         if(!ModuleHurt.once(module)||emitted){
             var packet=new ModuleNetworking.FlameJet(start,direction,speed,range,width,0,1F,module.id().getLeastSignificantBits()^world.getGameTime()*0x9E3779B97F4A7C15L,module.particleEntries(),fanAngle);
-            for(var player:world.players())if(player.position().distanceToSqr(start)<=128*128&&VisualBudget.allow(player,1))
+            for(var player:world.players())if(FlameJetGeometry.inVisualRange(packet,SableBodyProbe.toWorld(world,player.position()))&&VisualBudget.allow(player,1))
                 net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,packet);
         }
         if(state.flames.isEmpty()&&module.emitter()==null) heart.modules().hurtTriggers.completed(module);
@@ -315,6 +322,7 @@ public final class ModuleCombat {
     private boolean fanStep(ServerLevel world, HeartBlockEntity heart, VirtualModule module, State state,
                             FlameFront front, double speed) {
         var fan = front.fan;
+        boolean extended = fan.range() > 32;
         double end = Math.min(fan.range(), front.distance + speed);
         var volumes = fan.sweep(front.distance, end);
         AABB bounds = volumes.getFirst().bounds();
@@ -325,13 +333,17 @@ public final class ModuleCombat {
             var point = SableBodyProbe.toWorld(world, box.getCenter());
             var hitbox = new AttackVolume(point, new Vec3(box.getXsize() / 2, 0, 0),
                     new Vec3(0, box.getYsize() / 2, 0), new Vec3(0, 0, box.getZsize() / 2));
-            if (volumes.stream().noneMatch(volume -> volume.intersects(hitbox)) || clip(world, fan.origin(), point).distanceToSqr(point) > .0001) continue;
+            if (volumes.stream().noneMatch(volume -> volume.intersects(hitbox))
+                    || extended && !SensorGeometry.loadedRay(world, fan.origin(), point)
+                    || clip(world, fan.origin(), point).distanceToSqr(point) > .0001) continue;
             hurtFlameTarget(world, heart, module, state, victim);
         }
         for (var hit : dev.sablelife.combat.BodySphereQuery.queryVolumes(world, heart.creatureId(), fan.origin(), volumes))
             hurtFlameBody(world, heart, module, state, hit);
-        if (!front.terrainImpact) {
-            var terrain = world.clip(new ClipContext(fan.point(front.distance, 0, 0), fan.point(end, 0, 0),
+        var from = fan.point(front.distance, 0, 0);
+        var to = fan.point(end, 0, 0);
+        if (!front.terrainImpact && (!extended || ModuleShot.loadedProjectilePath(world, from, to, 0))) {
+            var terrain = world.clip(new ClipContext(from, to,
                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
             if (terrain.getType() == HitResult.Type.BLOCK) {
                 front.terrainImpact = true;

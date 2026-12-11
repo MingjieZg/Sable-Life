@@ -61,6 +61,7 @@ public final class ModuleEvents {
         owner = heart;
         if (!(heart.getLevel() instanceof ServerLevel level)) return;
         var weakFaces = new HashMap<ModuleSignals.Face, Integer>();
+        var markedFaces = new HashMap<ModuleSignals.Face, Integer>();
         var activeSounds = new HashSet<UUID>();
         var activeNavigation = new HashSet<UUID>();
         var activeSensors = new HashSet<UUID>();
@@ -125,9 +126,9 @@ public final class ModuleEvents {
         var iterator = sounds.entrySet().iterator();
         while (iterator.hasNext()) { var entry = iterator.next(); if (!activeSounds.contains(entry.getKey())) { stopAudio(heart, entry.getKey(), entry.getValue()); iterator.remove(); } }
         heart.wireless().programOutputs("navigation",navigationChannels,trace);
-        redstone.tickOutputs(heart, weakFaces, this::wirelessSensorSignal);
-        heart.wireless().collectOutputFaces(weakFaces);
-        ModuleSignals.updateWeakFaces(heart, weakFaces);
+        redstone.tickOutputs(heart, weakFaces, markedFaces, this::wirelessSensorSignal);
+        heart.wireless().collectOutputFaces(markedFaces);
+        ModuleSignals.updateWeakFaces(heart, weakFaces, markedFaces);
         ModuleSignals.update(heart, Map.of());
         navigation.retain(activeNavigation);
         sensorMemory.keySet().retainAll(activeSensors);

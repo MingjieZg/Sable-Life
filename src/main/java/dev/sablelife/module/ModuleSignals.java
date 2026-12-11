@@ -10,10 +10,19 @@ import java.util.*;
 /** Server-only ephemeral output at sensor anchors. Cleared on death, unload and reset. */
 public final class ModuleSignals {
     public record Face(BlockPos pos, Direction outward) {}
+    private record FaceOutputs(Map<Face, Integer> power, Map<Face, Integer> broadcast) {
+        private static final FaceOutputs EMPTY = new FaceOutputs(Map.of(), Map.of());
+
+        private FaceOutputs snapshot() {
+            var savedPower = Map.copyOf(power);
+            return new FaceOutputs(savedPower, broadcast == power ? savedPower : Map.copyOf(broadcast));
+        }
+    }
+
     private static final Map<ServerLevel, Map<HeartBlockEntity, Map<BlockPos, Integer>>> LEVELS = new WeakHashMap<>();
-    private static final Map<ServerLevel, Map<HeartBlockEntity, Map<Face, Integer>>> FACES = new WeakHashMap<>();
+    private static final Map<ServerLevel, Map<HeartBlockEntity, FaceOutputs>> FACES = new WeakHashMap<>();
     // Wireless marker outputs are weak: a neighboring solid block must not relay to diagonal cells.
-    private static final Map<ServerLevel, Map<HeartBlockEntity, Map<Face, Integer>>> WEAK_FACES = new WeakHashMap<>();
+    private static final Map<ServerLevel, Map<HeartBlockEntity, FaceOutputs>> WEAK_FACES = new WeakHashMap<>();
     private static final Map<ServerLevel,Map<BlockPos,Map<HeartBlockEntity,Integer>>> POSITION_INDEX=new WeakHashMap<>();
     private static final Map<ServerLevel,Map<Face,Map<HeartBlockEntity,Integer>>> FACE_INDEX=new WeakHashMap<>(),WEAK_INDEX=new WeakHashMap<>();
     private static <K> void indexUpdate(Map<ServerLevel,Map<K,Map<HeartBlockEntity,Integer>>> index,ServerLevel level,HeartBlockEntity heart,Map<K,Integer> old,Map<K,Integer> next){
@@ -31,42 +40,85 @@ public final class ModuleSignals {
         int value=0;for(var entry:publishers.entrySet())if(!entry.getKey().isRemoved()&&entry.getKey().operational())value=Math.max(value,entry.getValue());return value;
     }
     public static boolean connects(ServerLevel level, BlockPos pos, Direction outward) {
-        return connects(FACES, level, pos, outward) || connects(WEAK_FACES, level, pos, outward);
+        var face = new Face(pos, outward);
+        return connects(FACE_INDEX, level, face) || connects(WEAK_INDEX, level, face);
     }
-    private static boolean connects(Map<ServerLevel, Map<HeartBlockEntity, Map<Face, Integer>>> source, ServerLevel level, BlockPos pos, Direction outward) {
-        var index=source==FACES?FACE_INDEX:WEAK_INDEX;var positions=index.get(level);
-        var publishers=positions==null?null:positions.get(new Face(pos,outward));
+    private static boolean connects(Map<ServerLevel, Map<Face, Map<HeartBlockEntity, Integer>>> index, ServerLevel level, Face face) {
+        var positions=index.get(level);
+        var publishers=positions==null?null:positions.get(face);
         if(publishers!=null)for(var heart:publishers.keySet())if(!heart.isRemoved()&&heart.operational())return true;
         return false;
     }
 
     public static int signal(ServerLevel level, BlockPos pos, Direction query) {
-        return Math.max(directSignal(level, pos, query), faceSignal(WEAK_FACES, level, pos, query));
+        return Math.max(directSignal(level, pos, query), indexedSignal(WEAK_INDEX, level, new Face(pos, query.getOpposite())));
     }
     public static int directSignal(ServerLevel level, BlockPos pos, Direction query) {
-        return Math.max(signal(level, pos), faceSignal(FACES, level, pos, query));
-    }
-    private static int faceSignal(Map<ServerLevel, Map<HeartBlockEntity, Map<Face, Integer>>> source, ServerLevel level, BlockPos pos, Direction query) {
-        return indexedSignal(source==FACES?FACE_INDEX:WEAK_INDEX,level,new Face(pos,query.getOpposite()));
+        return Math.max(signal(level, pos), indexedSignal(FACE_INDEX, level, new Face(pos, query.getOpposite())));
     }
 
     public static void updateFaces(HeartBlockEntity heart, Map<Face, Integer> next) {
-        updateFaces(FACES, heart, next);
+        updateFaces(FACES, FACE_INDEX, heart, new FaceOutputs(next, next));
     }
     public static void updateWeakFaces(HeartBlockEntity heart, Map<Face, Integer> next) {
-        updateFaces(WEAK_FACES, heart, next);
+        updateWeakFaces(heart, next, Map.of());
     }
-    private static void updateFaces(Map<ServerLevel, Map<HeartBlockEntity, Map<Face, Integer>>> source, HeartBlockEntity heart, Map<Face, Integer> next) {
+    static void updateWeakFaces(HeartBlockEntity heart, Map<Face, Integer> broadcast, Map<Face, Integer> marked) {
+        Map<Face, Integer> power = broadcast;
+        if (!marked.isEmpty()) {
+            if (broadcast.isEmpty()) power = marked;
+            else {
+                power = new HashMap<>(broadcast);
+                for (var output : marked.entrySet()) power.merge(output.getKey(), output.getValue(), Math::max);
+            }
+        }
+        updateFaces(WEAK_FACES, WEAK_INDEX, heart, new FaceOutputs(power, broadcast));
+    }
+
+    private static void updateFaces(Map<ServerLevel, Map<HeartBlockEntity, FaceOutputs>> source,
+                                    Map<ServerLevel, Map<Face, Map<HeartBlockEntity, Integer>>> index,
+                                    HeartBlockEntity heart, FaceOutputs next) {
         if (!(heart.getLevel() instanceof ServerLevel level)) return;
         var cores = source.computeIfAbsent(level, ignored -> new WeakHashMap<>());
-        var old = cores.getOrDefault(heart, Map.of());
+        var old = cores.getOrDefault(heart, FaceOutputs.EMPTY);
         if (old.equals(next)) return;
-        var changed = new HashSet<Face>(old.keySet()); changed.addAll(next.keySet());
-        if (next.isEmpty()) cores.remove(heart); else cores.put(heart, Map.copyOf(next));
-        indexUpdate(source==FACES?FACE_INDEX:WEAK_INDEX,level,heart,old,next);
-        var positions = new HashSet<BlockPos>();
-        for (var face : changed) if (!Objects.equals(old.get(face), next.get(face))) positions.add(face.pos());
-        for (var pos : positions) if (level.getServer().isRunning() && level.hasChunkAt(pos)) level.updateNeighborsAt(pos, level.getBlockState(pos).getBlock());
+        if (next.power().isEmpty()) cores.remove(heart); else cores.put(heart, next.snapshot());
+        if (old.power().equals(next.power())) return;
+        indexUpdate(index, level, heart, old.power(), next.power());
+        if (!level.getServer().isRunning()) return;
+
+        var faces = new HashSet<>(old.power().keySet());
+        faces.addAll(next.power().keySet());
+        var broadcastPositions = new HashSet<BlockPos>();
+        var releasedFaces = new ArrayList<Face>();
+        var poweredFaces = new ArrayList<Face>();
+        for (var face : faces) {
+            var power = next.power().get(face);
+            if (Objects.equals(old.power().get(face), power)) continue;
+            if (!Objects.equals(old.broadcast().get(face), next.broadcast().get(face))) {
+                broadcastPositions.add(face.pos());
+            } else if (power == null || power == 0) {
+                releasedFaces.add(face);
+            } else {
+                poweredFaces.add(face);
+            }
+        }
+        for (var pos : broadcastPositions) {
+            if (level.hasChunkAt(pos)) level.updateNeighborsAt(pos, level.getBlockState(pos).getBlock());
+        }
+        // When switching inputs on a receiver, deliver the released face before the powered face.
+        notifyFaces(level, releasedFaces, broadcastPositions);
+        notifyFaces(level, poweredFaces, broadcastPositions);
+    }
+
+    private static void notifyFaces(ServerLevel level, List<Face> faces, Set<BlockPos> alreadyBroadcast) {
+        for (var face : faces) {
+            var source = face.pos();
+            var receiver = source.relative(face.outward());
+            if (!alreadyBroadcast.contains(source) && level.hasChunkAt(source) && level.hasChunkAt(receiver)) {
+                level.neighborChanged(receiver, level.getBlockState(source).getBlock(), source);
+            }
+        }
     }
     public static int signal(ServerLevel level, BlockPos pos) {
         return indexedSignal(POSITION_INDEX,level,pos);
@@ -88,7 +140,18 @@ public final class ModuleSignals {
     /** Teardown must not turn off blocks after Sable has removed their native rigid bodies. */
     public static void forget(HeartBlockEntity heart) {
         if (!(heart.getLevel() instanceof ServerLevel level)) return;
-        forget(LEVELS,POSITION_INDEX,level,heart);forget(FACES,FACE_INDEX,level,heart);forget(WEAK_FACES,WEAK_INDEX,level,heart);
+        forget(LEVELS,POSITION_INDEX,level,heart);
+        forgetFaces(FACES, FACE_INDEX, level, heart);
+        forgetFaces(WEAK_FACES, WEAK_INDEX, level, heart);
+    }
+    private static void forgetFaces(Map<ServerLevel, Map<HeartBlockEntity, FaceOutputs>> source,
+                                    Map<ServerLevel, Map<Face, Map<HeartBlockEntity, Integer>>> index,
+                                    ServerLevel level, HeartBlockEntity heart) {
+        var cores = source.get(level);
+        if (cores == null) return;
+        var old = cores.remove(heart);
+        if (old != null) indexUpdate(index, level, heart, old.power(), Map.of());
+        if (cores.isEmpty()) source.remove(level);
     }
     private static <K> void forget(Map<ServerLevel,Map<HeartBlockEntity,Map<K,Integer>>> source,Map<ServerLevel,Map<K,Map<HeartBlockEntity,Integer>>> index,ServerLevel level,HeartBlockEntity heart) {
         var cores=source.get(level);if(cores==null)return;var old=cores.remove(heart);if(old!=null)indexUpdate(index,level,heart,old,Map.of());if(cores.isEmpty())source.remove(level);

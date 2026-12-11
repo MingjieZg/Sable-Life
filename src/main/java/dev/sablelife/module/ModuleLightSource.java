@@ -96,9 +96,14 @@ final class ModuleLightSource {
                 return true;
             });
         }
+        var legacy = light.state.legacyPacket();
+        var extended = legacy == light.state ? null : new LightSourceState.Extended(light.state);
         for (var player : world.players()) {
             if (player.distanceToSqr(position) > limit || !canReceive(player)) continue;
-            PacketDistributor.sendToPlayer(player, light.state);
+            if (extended != null && NetworkRegistry.hasChannel(player.connection, LightSourceState.Extended.TYPE.id()))
+                PacketDistributor.sendToPlayer(player, extended);
+            else
+                PacketDistributor.sendToPlayer(player, legacy);
             light.viewers.add(player);
         }
     }

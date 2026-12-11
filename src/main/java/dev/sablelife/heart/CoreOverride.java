@@ -33,10 +33,26 @@ public final class CoreOverride {
     private static final String SAVE_KEY = "sablelife_core_overrides";
     private static final SavedData.Factory<Storage> FACTORY = new SavedData.Factory<>(Storage::new, Storage::load);
     private static final Status AVAILABLE = new Status(State.AVAILABLE, 0);
-    private static final Status UNAVAILABLE = new Status(State.UNAVAILABLE, 0);
 
     public enum State { AVAILABLE, ACTIVE, COOLDOWN, UNAVAILABLE }
-    public record Status(State state, int remainingSeconds) {}
+    public enum BlockReason {
+        DISABLED("disabled"), CORE_INACTIVE("inactive"), OWNER("owner"), SAME_FACTION("same_faction"),
+        ALLIED_FACTION("allied_faction"), WHITELIST("whitelist"), MODULE_ACTIVE("module_active"), BUSY("busy");
+
+        private final String code;
+
+        BlockReason(String code) { this.code = code; }
+
+        public String code() { return code; }
+    }
+
+    public record Status(State state, int remainingSeconds, @Nullable BlockReason blockReason) {
+        public Status(State state, int remainingSeconds) { this(state, remainingSeconds, null); }
+
+        private static Status unavailable(@Nullable BlockReason reason) {
+            return new Status(State.UNAVAILABLE, 0, reason);
+        }
+    }
 
     /** An optional captured faction and an expiry on the server overworld's game-time clock. */
     public record Lease(UUID player, @Nullable UUID faction, long expiresAt) {}
@@ -65,8 +81,10 @@ public final class CoreOverride {
     }
 
     public static Status status(HeartBlockEntity core, ServerPlayer player) {
-        var level = attemptLevel(core, player);
-        if (level == null) return UNAVAILABLE;
+        var level = serverLevel(core);
+        if (!validAttempt(level, core, player)) return Status.unavailable(null);
+        var reason = blockReason(level, core, player);
+        if (reason != null) return Status.unavailable(reason);
         long now = gameTime(level);
         var data = storage(level.getServer());
         var current = advance(level, core, data, new Key(level, core), now);
@@ -75,7 +93,8 @@ public final class CoreOverride {
             return lease == null ? new Status(State.COOLDOWN, secondsUntil(now, current.readyAt()))
                     : new Status(State.ACTIVE, secondsUntil(now, lease.expiresAt()));
         }
-        return hasCapacity(data, now) ? AVAILABLE : UNAVAILABLE;
+        if (core.overrideProtectionActive()) return Status.unavailable(BlockReason.MODULE_ACTIVE);
+        return hasCapacity(data, now) ? AVAILABLE : Status.unavailable(BlockReason.BUSY);
     }
 
     /**
@@ -89,12 +108,12 @@ public final class CoreOverride {
 
     /** The held tool supplies the server-validated strike point for the mechanical lock sound. */
     public static boolean tryActivate(HeartBlockEntity core, ServerPlayer player, @Nullable Vec3 hit) {
-        var level = attemptLevel(core, player);
-        if (level == null) return false;
+        var level = serverLevel(core);
+        if (!validAttempt(level, core, player) || blockReason(level, core, player) != null) return false;
         long now = gameTime(level);
         var data = storage(level.getServer());
         var key = new Key(level, core);
-        if (advance(level, core, data, key, now) != null || !hasCapacity(data, now)) return false;
+        if (advance(level, core, data, key, now) != null || core.overrideProtectionActive() || !hasCapacity(data, now)) return false;
         var settings = core.overrideSettings();
         long expires = now + (long) settings.durationSeconds() * TICKS_PER_SECOND;
         long ready = expires + (long) settings.cooldownSeconds() * TICKS_PER_SECOND;
@@ -161,16 +180,22 @@ public final class CoreOverride {
                 && !core.isRemoved() && core.health().state() == HeartState.ALIVE;
     }
 
-    private static @Nullable ServerLevel attemptLevel(@Nullable HeartBlockEntity core, @Nullable ServerPlayer player) {
-        var level = serverLevel(core);
-        if (level == null || !eligibleCoreState(core) || player == null || player.server != level.getServer()
-                || player.level() != level || player.isRemoved() || !player.isAlive() || player.isSpectator()
-                || !LoadedCoreIndex.isLoadedCore(level, core)) return null;
+    private static boolean validAttempt(@Nullable ServerLevel level, @Nullable HeartBlockEntity core, @Nullable ServerPlayer player) {
+        return level != null && core != null && core.supportsOverride() && !core.isRemoved()
+                && player != null && player.server == level.getServer() && player.level() == level
+                && !player.isRemoved() && player.isAlive() && !player.isSpectator() && LoadedCoreIndex.isLoadedCore(level, core);
+    }
+
+    private static @Nullable BlockReason blockReason(ServerLevel level, HeartBlockEntity core, ServerPlayer player) {
+        if (!core.overrideSettings().enabled()) return BlockReason.DISABLED;
+        if (core.health().state() != HeartState.ALIVE || !core.operational()) return BlockReason.CORE_INACTIVE;
         var relations = core.relations();
-        if (relations.isOwner(player) || relations.excludes(player.getGameProfile().getName())
-                || FactionRegistry.get(level.getServer()).alliedPlayer(relations.faction(), player.getUUID())
-                || !core.operational()) return null;
-        return level;
+        if (relations.isOwner(player)) return BlockReason.OWNER;
+        var factions = FactionRegistry.get(level.getServer());
+        if (factions.member(relations.faction(), player.getUUID())) return BlockReason.SAME_FACTION;
+        if (factions.alliedPlayer(relations.faction(), player.getUUID())) return BlockReason.ALLIED_FACTION;
+        if (relations.excludes(player.getGameProfile().getName())) return BlockReason.WHITELIST;
+        return null;
     }
 
     private static boolean validFaction(ServerLevel level, Lease lease) {

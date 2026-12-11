@@ -73,10 +73,11 @@ public final class ModuleRedstone {
         owner = null;
     }
     public void tick(HeartBlockEntity heart, Map<ModuleSignals.Face, Integer> faces,Set<UUID> poweredSensors) {
-        tickOutputs(heart, faces, module -> poweredSensors.contains(module.id()) ? (int) module.value("sensorPower") : 0);
+        tickOutputs(heart, faces, faces, module -> poweredSensors.contains(module.id()) ? (int) module.value("sensorPower") : 0);
     }
 
-    void tickOutputs(HeartBlockEntity heart, Map<ModuleSignals.Face, Integer> faces, ToIntFunction<VirtualModule> sensorSignal) {
+    void tickOutputs(HeartBlockEntity heart, Map<ModuleSignals.Face, Integer> broadcastFaces,
+                     Map<ModuleSignals.Face, Integer> markedFaces, ToIntFunction<VirtualModule> sensorSignal) {
         owner=heart;var retained = new HashSet<UUID>();
         var internal=new HashMap<Integer,Integer>();var trace=new HashMap<UUID,Map<Integer,Integer>>();var sensorTrace=new HashMap<UUID,Map<Integer,Integer>>();
         var sensorInternal=new HashMap<Integer,Integer>();
@@ -119,9 +120,9 @@ public final class ModuleRedstone {
                     var anchor = module.redstoneFace(i);
                     var pos = anchor.position(anchor.body(heart));
                     if (selectedFace) {
-                        faces.merge(new ModuleSignals.Face(pos.relative(anchor.face()), anchor.face().getOpposite()), power, Math::max);
+                        markedFaces.merge(new ModuleSignals.Face(pos.relative(anchor.face()), anchor.face().getOpposite()), power, Math::max);
                     } else for (var face : Direction.values())
-                        faces.merge(new ModuleSignals.Face(pos, face), power, Math::max);
+                        broadcastFaces.merge(new ModuleSignals.Face(pos, face), power, Math::max);
                 }
             }
         }

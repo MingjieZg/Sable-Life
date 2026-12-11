@@ -58,6 +58,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @GameTestHolder("sablelife_override_tests")
@@ -653,6 +654,117 @@ public final class CoreOverrideGameTests {
                 fixture.channel().finishAndReleaseAll();
             }
         });
+    }
+
+    @GameTest(template = "combat", batch = "core_override_denial")
+    public static void HeldHudExplainsOwnerAndFactionDenials(GameTestHelper test) {
+        var level = test.getLevel();
+        var author = TestActors.creative(level);
+        var dormant = place(test, SableLife.HEART.get(), test.absolutePos(new BlockPos(3, 42, 3)));
+        placeNear(author, dormant);
+        test.assertTrue(dormant.editCore(author, CoreOverrideSettings.ENABLED, 1, ""), "Could not enable override");
+        var core = assemble(test, dormant);
+        activate(test, core);
+
+        var fixture = itemActor(test);
+        var actor = fixture.player();
+        actor.setItemInHand(InteractionHand.MAIN_HAND, SableLife.OVERRIDE_TOOL.get().getDefaultInstance());
+        test.runAfterDelay(5, () -> {
+            try {
+                aimAtBody(test, actor, core);
+                core.relations().ownerName(actor.getGameProfile().getName());
+                assertDenied(test, fixture, CoreOverride.BlockReason.OWNER);
+                test.assertTrue(!CoreOverride.tryActivate(core, actor), "The owner could override through the API");
+
+                core.relations().ownerName("");
+                var factions = FactionRegistry.get(level.getServer());
+                var faction = factions.create(actor, "HUD " + core.creatureId().toString().substring(0, 8));
+                test.assertTrue(faction != null, "Could not create the shared faction");
+                core.relations().faction(faction);
+                assertDenied(test, fixture, CoreOverride.BlockReason.SAME_FACTION);
+                sendStart(test, actor);
+                test.assertTrue(!actor.isUsingItem() && CoreOverride.active(core) == null,
+                        "Holding Use bypassed the shared faction restriction");
+
+                core.relations().faction(null);
+                core.relations().exclude(actor.getGameProfile().getName());
+                assertDenied(test, fixture, CoreOverride.BlockReason.WHITELIST);
+                test.succeed();
+            } finally {
+                fixture.channel().finishAndReleaseAll();
+            }
+        });
+    }
+
+    @GameTest(template = "combat", batch = "core_override_protected_charge")
+    public static void ProtectedTriggerCancelsChargeAndShowsReason(GameTestHelper test) {
+        var level = test.getLevel();
+        var author = TestActors.creative(level);
+        var dormant = place(test, SableLife.HEART.get(), test.absolutePos(new BlockPos(3, 42, 3)));
+        placeNear(author, dormant);
+        dormant.wireless().channel(dormant.wireless().add()).set(6, 3);
+        test.assertTrue(dormant.editCore(author, CoreOverrideSettings.ENABLED, 1, ""), "Could not enable override");
+        var core = assemble(test, dormant);
+        var guard = core.modules().add("hover_anchor");
+        guard.anchors(List.of(dev.sablelife.module.ModuleAnchor.create(core, core.getBlockPos(), Direction.UP)));
+        guard.edit("trigger", 2, "");
+        guard.edit("channel", 1, "");
+        placeNear(author, core);
+        test.assertTrue(core.editCore(author, CoreOverrideSettings.PROTECT_MODULE, 1, guard.id().toString()),
+                "Could not configure the protected module");
+        activate(test, core);
+
+        var fixture = itemActor(test);
+        var actor = fixture.player();
+        actor.setItemInHand(InteractionHand.MAIN_HAND, SableLife.OVERRIDE_TOOL.get().getDefaultInstance());
+        test.runAfterDelay(5, () -> {
+            try {
+                aimAtBody(test, actor, core);
+                startHeldTool(test, actor);
+                core.wireless().programOutputs("override_guard_test", Map.of(0, 15));
+                test.assertTrue(core.overrideProtectionActive() && !CoreOverride.tryActivate(core, actor),
+                        "A powered protected module did not deny the server-side override");
+                var tool = (OverrideToolItem) actor.getMainHandItem().getItem();
+                tool.onUseTick(level, actor, actor.getMainHandItem(), actor.getUseItemRemainingTicks());
+                test.assertTrue(!actor.isUsingItem() && CoreOverride.active(core) == null,
+                        "Triggering the protected module did not cancel the held charge");
+                test.assertTrue(fixture.huds().getLast().phase() == OverrideToolItem.Phase.UNAVAILABLE
+                                && fixture.huds().getLast().name().equals(CoreOverride.BlockReason.MODULE_ACTIVE.code()),
+                        "The cancelled charge did not send the protection reason");
+
+                core.wireless().programOutputs("override_guard_test", Map.of());
+                pollHud(test, fixture, OverrideToolItem.Phase.AVAILABLE);
+                test.assertTrue(CoreOverride.tryActivate(core, actor), "Protection remained active after the channel switched off");
+                core.wireless().programOutputs("override_guard_test", Map.of(0, 15));
+                test.assertTrue(core.overrideProtectionActive() && CoreOverride.status(core, actor).state() == CoreOverride.State.ACTIVE,
+                        "Protection masked an already active override");
+                test.succeed();
+            } finally {
+                fixture.channel().finishAndReleaseAll();
+            }
+        });
+    }
+
+    private static void aimAtBody(GameTestHelper test, ServerPlayer actor, HeartBlockEntity core) {
+        var block = core.getBlockPos().east();
+        aim(actor, core, block);
+        test.getLevel().getChunkAt(actor.blockPosition());
+        var hit = CommandWandItem.pickBlock(actor, actor.blockInteractionRange());
+        test.assertTrue(hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(block),
+                "Fixture ray expected " + block + " but got " + hit.getType() + " at " + hit.getBlockPos());
+    }
+
+    private static void assertDenied(GameTestHelper test, ItemActor fixture, CoreOverride.BlockReason reason) {
+        var hud = pollHud(test, fixture, OverrideToolItem.Phase.UNAVAILABLE);
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), test.getLevel().registryAccess());
+        try {
+            OverrideToolItem.Hud.CODEC.encode(buffer, hud);
+            var decoded = OverrideToolItem.Hud.CODEC.decode(buffer);
+            test.assertTrue(decoded.equals(hud) && buffer.readableBytes() == 0 && decoded.name().equals(reason.code()),
+                    "The HUD did not receive the denial reason " + reason);
+        } finally {
+            buffer.release();
+        }
     }
 
     private static void assertSameVisibleHud(GameTestHelper test, ItemActor fixture) {

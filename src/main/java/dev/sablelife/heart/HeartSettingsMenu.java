@@ -24,6 +24,8 @@ import org.jetbrains.annotations.Nullable;
 /** Invisible snapshot slot, with all core mutations validated by the server. */
 public final class HeartSettingsMenu extends AbstractContainerMenu {
     public static final int HIT_EFFECT_PAGE = 7;
+    public static final String OVERRIDE_PROTECTION_ROWS = "OverrideProtectionRows";
+    public static final String OVERRIDE_PROTECTION_COUNT = "OverrideProtectionCount";
     private static final Set<String> CONTROL_RELATIONS = Set.of("excludeName", "removeName", "excludeMob", "removeMob",
             "prioritizeMob", "removePriorityMob", "join", "leave");
     private final HeartBlockEntity heart;
@@ -38,6 +40,10 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
     private UUID blueprintLocal;
     private int blueprintRevision;
     private final SimpleContainer snapshot = new SimpleContainer(1);
+    private boolean overrideProtectionView;
+    private int overrideModulesRevision = Integer.MIN_VALUE;
+    private Set<UUID> selectedOverrideModules = Set.of();
+    private ListTag overrideModuleRows = new ListTag();
     public HeartSettingsMenu(int id, Inventory inventory) { this(id, inventory, null); }
     public HeartSettingsMenu(int id, Inventory inventory, HeartBlockEntity heart) {
         this(id, inventory, heart, 0);
@@ -91,6 +97,7 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         tag.putInt("FactionCreationLimit", dev.sablelife.SableLifeServerConfig.maximumFactionsPerPlayer());
         if (viewer instanceof ServerPlayer sp) {
             var registry = FactionRegistry.get(sp.server);
+            tag.putBoolean("CreatesServerFaction", FactionRegistry.serverAdmin(sp));
             tag.put("Relations", heart.relations().save());
             tag.put("Factions", registry.snapshot(sp));
             var players = new ListTag();
@@ -118,6 +125,10 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
             tag.putInt(CoreOverrideSettings.DURATION, settings.durationSeconds());
             tag.putInt(CoreOverrideSettings.COOLDOWN, settings.cooldownSeconds());
             tag.putInt(CoreOverrideSettings.OUTPUT_CHANNEL, settings.outputChannel());
+            tag.putInt(OVERRIDE_PROTECTION_COUNT, settings.protectedModules().size());
+            if (overrideProtectionView && settings.enabled() && heart.canEditOverride(viewer)) {
+                tag.put(OVERRIDE_PROTECTION_ROWS, overrideModuleRows(settings.protectedModules()));
+            }
         }
         if(heart.isSurvivalCore()){
             tag.putInt("ActivationTokenRate",dev.sablelife.SableLifeServerConfig.activationTokenRate());
@@ -154,6 +165,27 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         }
         writeSnapshot(tag);
     }
+    private ListTag overrideModuleRows(Set<UUID> selected) {
+        int revision = heart.modules().revision();
+        if (overrideModulesRevision == revision && selectedOverrideModules.equals(selected)) return overrideModuleRows;
+        var rows = new ListTag();
+        var modules = heart.modules().all();
+        for (int index = 0; index < modules.size(); index++) {
+            var module = modules.get(index);
+            var row = new CompoundTag();
+            row.putUUID("Id", module.id());
+            row.putInt("Number", index + 1);
+            row.putString("Name", module.name());
+            row.putString("Type", module.type());
+            row.putBoolean("Selected", selected.contains(module.id()));
+            rows.add(row);
+        }
+        overrideModulesRevision = revision;
+        selectedOverrideModules = selected;
+        overrideModuleRows = rows;
+        return rows;
+    }
+
     private void writeSnapshot(CompoundTag tag) {
         var stack = new ItemStack(Items.PAPER);
         stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
@@ -169,6 +201,18 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
     }
     public boolean action(Player player, String key, double value, String text) {
         if (heart == null || !stillValid(player)) return false;
+        if (key.equals(CoreOverrideSettings.PROTECTION_VIEW) || key.equals(CoreOverrideSettings.PROTECT_MODULE)) {
+            if (player != viewer || !heart.canEditOverride(player)) return false;
+            if (key.equals(CoreOverrideSettings.PROTECTION_VIEW)) {
+                if (!text.isEmpty() || value != 0 && (value != 1 || !heart.overrideSettings().enabled())) return false;
+                overrideProtectionView = value == 1;
+            } else if (!overrideProtectionView || !heart.editCore(player, key, value, text)) {
+                return false;
+            }
+            refresh();
+            sendAllDataToRemote();
+            return true;
+        }
         if (key.equals("addonPage") || key.equals("addonSetting") || key.equals("addonChoice")) {
             if (player != viewer) return false;
             boolean accepted = switch (key) {
@@ -360,13 +404,23 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
             case "removeMob"->result=heart.relations().removeMob(text);
             case "prioritizeMob"->{result=heart.relations().prioritizeMob(text);relationStatus=result?"priority_added":"invalid_mob";}
             case "removePriorityMob"->result=heart.relations().removePriorityMob(text);
-            case "create"->{relationStatus=registry.creationError(sp,text);if(relationStatus.isEmpty()){var id=registry.create(sp,text);if(id!=null){heart.relations().faction(id);result=true;}relationStatus=result?"updated":"denied";}}
+            case "create" -> {
+                relationStatus = registry.creationError(sp, text);
+                if (relationStatus.isEmpty()) {
+                    var id = FactionRegistry.serverAdmin(sp) ? registry.createServerManaged(sp, text) : registry.create(sp, text);
+                    if (id != null) {
+                        heart.relations().faction(id);
+                        result = true;
+                    }
+                    relationStatus = result ? "updated" : "denied";
+                }
+            }
             case "join" -> {
                 var id = UUID.fromString(text);
                 if (controlCore) {
                     result = registry.canAssign(sp, id);
                     if (result) heart.relations().bindBlueprintFaction(id);
-                } else if (registry.joinPlayer(sp, id)) {
+                } else if (registry.serverManaged(id) ? registry.canAssign(sp, id) : registry.joinPlayer(sp, id)) {
                     heart.relations().faction(id);
                     result = true;
                 }

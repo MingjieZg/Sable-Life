@@ -13,5 +13,5 @@ void main() {
     gl_Position = vec4(UV0, 0.0, 1.0);
     lightCenter = Position;
     lightColor = Color;
-    lightRadius = float(UV2.x) / 1024.0;
+    lightRadius = float(UV2.x) / 512.0;
 }

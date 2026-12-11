@@ -5,6 +5,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 public final class HeartModules {
@@ -230,6 +231,7 @@ public final class HeartModules {
         changed();
         if (owner != null) {
             owner.interactionStock().refundRemoved(id, refundTo);
+            owner.overrideModuleRemoved(id);
             reconcileTemplates(owner);
         }
         return true;
@@ -403,6 +405,14 @@ public final class HeartModules {
         return order != null && order.destination() != null;
     }
     /** Existing wireless channels remain the source of truth for virtual abilities. */
+    public boolean anyTriggered(Set<UUID> candidates, HeartBlockEntity heart) {
+        if (candidates.isEmpty()) return false;
+        for (var module : modules) {
+            if (candidates.contains(module.id()) && triggered(module, heart)) return true;
+        }
+        return false;
+    }
+
     public static boolean triggered(VirtualModule module, HeartBlockEntity heart) {
         if (!(heart.getLevel() instanceof net.minecraft.server.level.ServerLevel server)
                 || !heart.operational() || heart.isControlCore()&&!heart.wireless().master() || !status(module, heart).equals("valid")) return false;

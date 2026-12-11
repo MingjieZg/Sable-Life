@@ -2,6 +2,22 @@
 
 ## 0.1.470 branch test build
 
+### Rendering compatibility
+
+- Fixed Light Source failing to illuminate blocks with shaders disabled in modpacks that enable stencil on the main render target. The depth copy now uses the same format as the main target.
+- Fixed structure health bars disappearing while their names remained visible with shaders enabled. Bars and names now render in the same pass and still respect block occlusion.
+- Fixed multiple structure health bars sometimes showing the same fill with Iris installed and shader packs disabled. Each bar now uses its own health fraction.
+
+### Override protection and server factions
+
+- The Override Tool shows why a core cannot be overridden, including ownership, faction membership and the target whitelist. After enabling Allow Override, select one or more Protected modules on Core Settings page 7. An active trigger on any selected module prevents or interrupts charging. Entry 168.
+- Factions administrators create from the core's faction page display Created by Server. The creature joins the new faction, and the administrator can join separately in Details. Existing player factions retain their owners. Entry 169.
+
+### Long-range attacks and module previews
+
+- Lasers, sword slashes, flamethrowers, earthquake waves, ground strikes, sphere blasts and directional pulls support up to 256 blocks of reach. Mortars, homing shots, mines deployed at a target, and target-centered earthquake waves can acquire targets up to 256 blocks away. Explosion and mine detection radii are separate settings. Entry 167.
+- Module previews are visible within 256 blocks of a valid marker or relevant limb. Remote previews still require access to the core.
+
 ### Core Settings addon API
 
 - Java addons can register pages with toggles, integers and decimal fields for Heart, Survival Heart or Redstone Cores. Pages sort by ID after the built-in pages, starting at page 8 for a Heart Core. Each core saves values by page and field ID and keeps them when an addon is removed. Entry 158. [Addon API guide](MODULE_ADDON_API.md#core-settings-pages)
@@ -24,6 +40,7 @@
 
 ### Light Source
 
+- The light radius can reach 48 blocks, matching the distance at which players receive the light. The default radius is 8 blocks. Older clients connected to an updated server render up to 16 blocks. Entry 170.
 - The Light Source function module casts colored light from a marked face as the structure moves. Each light has independent brightness and radius. Choose Steady, Flashing, or Color gradient and control activation with wireless channels or Move set. The flash period ranges from 0.10 to 60 seconds and defaults to 1 second.
 - A gradient supports up to 12 colors with separate hold and transition times. Loop gradient returns to the first color. Turn it off to hold the last color until the trigger ends. Mob spawning uses world lighting. Manual revision 303.
 - The gradient color list centers the slim reorder arrows and the grip to the left of each color.
@@ -42,6 +59,7 @@
 
 ### Wireless channels and Signal Logic fixes
 
+- Marked faces on Wireless Redstone modules and Wireless Channels notify only the receiver on that face. This prevents an unrelated zero-strength update from cutting thrust on a Synaxis jet. Multiple marked faces still work together, shared faces use the highest signal strength, and All faces mode still updates all six neighbors.
 - Rapid forward and backward mode clicks on the Wireless Channel and Sequence screens apply in order, even before the previous change appears.
 - Editing a wireless channel keeps active signals on other channels running. Reapplying a setting with the same value leaves the signal state intact.
 - Renaming a Signal Logic module or changing its group preserves its input edge history and any pulse already in progress.
