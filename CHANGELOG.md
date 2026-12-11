@@ -1,11 +1,16 @@
 ## 0.1.500
 
-- Move Sets gain condition-based selection and interruption, including checks for terrain obstacles, damage taken, channel signals, previous move results, motion and uses per health phase.
-- Wireless outputs notify the receiver on each marked face. Channel edits preserve signals on other channels. Programmable Pulse Sequence can use a channel number for reset.
-- Ranged attacks and module previews support distances up to 256 blocks where applicable. Attack updates include Earthquake Wave reversal, Sensor Mine deployment options and new Summoned Weapon templates.
-- Core controls add named foot protection areas, channel-based collision breaking control and Override protection. Function modules gain colored Light Sources and stock-fed Block Interaction.
-- Java addons can register Core Settings pages, query targets, use internal wireless signals and listen for core lifecycle events. API Demo 1.0.1 supports the 470 test build and 500.
-- [English update list by feature](docs/UPDATE_0.1.320_TO_CURRENT_EN.md#01500) / [中文分类更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md#01500).
+Changes since the 0.1.440 stable release.
+
+- Move Sets gain condition-based selection and interruption. Signal Contact Sensor detects physical contacts, Target Sensor adds distance-based output, and wireless channels preserve other channels' signals during edits.
+- Ranged attacks support up to 256 blocks where applicable. Attack updates include Sensor Mine, Earthquake Wave reversal, Summoned Weapon templates, and optional shield blocking for lasers.
+- Light Source and Entity Pass-Through join the Function category. Visual effects add Honeycomb Shield, Distortion Trail gains Wingtip Trail, and Block Interaction can draw blocks and dyes from inventory.
+- Core settings add Override protection, configurable floor protection areas, and channel-based collision breaking control. Survival Heart Cores can refuel with liquids, and Redstone Cores support targeting lists and factions.
+- Tool updates include the blueprint spawn command, Data Copier archive and restore, and 256-block module previews where applicable. The interface adds Russian localization.
+- Java addons can register Core Settings pages, query targets, use internal wireless signals, listen for core lifecycle events, and integrate with the Override Tool. API Demo 1.0.1 supports 0.1.470 and 0.1.500.
+- Rendering and compatibility updates address Light Source lighting, structure health bars, and interaction with supported combat and blueprint mods.
+
+[English update list by feature](docs/UPDATE_0.1.320_TO_CURRENT_EN.md#01500) · [中文分类更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md#01500)
 
 ## 0.1.452 — Survival terrain policy and target sight memory
 

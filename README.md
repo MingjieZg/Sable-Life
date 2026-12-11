@@ -8,7 +8,7 @@ Downloads, screenshots and the full gameplay description are available on [Curse
 
 **0.1.500**
 
-[中文更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md) · [English changelog](docs/UPDATE_0.1.320_TO_CURRENT_EN.md) · [Stress-test results](docs/TEST_REPORTS.md)
+[0.1.440 至 0.1.500 中文更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md#01500) · [English changelog from 0.1.440 to 0.1.500](docs/UPDATE_0.1.320_TO_CURRENT_EN.md#01500) · [Stress-test results](docs/TEST_REPORTS.md)
 
 The latest GitHub stable release is [0.1.440](https://github.com/MingjieZg/Sable-Life/releases/tag/v0.1.440). The previous candidate source is available at [v0.1.452-review.3](https://github.com/MingjieZg/Sable-Life/tree/v0.1.452-review.3).
 
