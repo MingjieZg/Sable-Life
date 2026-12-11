@@ -31,6 +31,7 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
     private final HeartBlockEntity heart;
     private final Player viewer;
     private final int initialPage;
+    private final @Nullable UUID footAreaEditor;
     private final List<CoreSettingsPage> addonPages;
     private final ListTag addonPageIds = new ListTag();
     private @Nullable CoreSettingsPage addonPage;
@@ -49,7 +50,11 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         this(id, inventory, heart, 0);
     }
     public HeartSettingsMenu(int id, Inventory inventory, HeartBlockEntity heart, int page) {
+        this(id, inventory, heart, page, null);
+    }
+    HeartSettingsMenu(int id, Inventory inventory, HeartBlockEntity heart, int page, @Nullable UUID footAreaEditor) {
         super(SableLife.SETTINGS_MENU.get(), id); this.heart = heart; viewer = inventory.player;
+        this.footAreaEditor = footAreaEditor;
         if (heart != null && heart.isControlCore()) initialPage = 0;
         else initialPage = page == HIT_EFFECT_PAGE ? page : Math.clamp(page, 0, heart != null && heart.isSurvivalCore() ? 2 : 6);
         addonPages = heart == null ? List.of() : CoreSettingsRegistry.pages(heart.addonSettingsCore());
@@ -66,6 +71,7 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         var tag = new CompoundTag();
         tag.putBoolean("Ready", true);
         tag.putInt("InitialPage", initialPage);
+        if (footAreaEditor != null) tag.putUUID("FootAreaEditor", footAreaEditor);
         tag.putString("ownerName", heart.relations().ownerName());
         tag.putString("RelationStatus", relationStatus);
         tag.putBoolean("Editable", heart.canEdit(viewer));
@@ -147,6 +153,7 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         tag.putDouble("regenPercent",heart.regenPercentPerSecond());tag.putDouble("regen",heart.regenPerSecond()); tag.putDouble("regenDelay",heart.regenDelay()/20.);
         tag.putDouble("knockbackResistance",heart.knockbackResistance());
         var crush=heart.terrainSettings();tag.put("Crush",crush.save());tag.putBoolean("crushEnabled",crush.enabled());tag.putBoolean("crushFloor",crush.floor());tag.putBoolean("crushDebris",crush.debris());tag.putBoolean("crushDrops",crush.drops());tag.putDouble("crushDelay",crush.delay()/20.);
+        tag.putInt("crushDisableChannel", crush.disableChannel());
         var defense=heart.adaptiveDefense();tag.putBoolean("defenseEnabled",defense.enabled());tag.putDouble("defenseThreshold",defense.threshold());tag.putDouble("defenseMaximum",defense.maximum());tag.putDouble("defenseWindow",defense.window()/20.);tag.putDouble("DefenseDps",defense.dps());tag.putDouble("DefenseReduction",defense.reduction()*100);
         tag.putString("State", heart.health().state().name());
         var hit = heart.hitPresentation();
@@ -201,6 +208,14 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
     }
     public boolean action(Player player, String key, double value, String text) {
         if (heart == null || !stillValid(player)) return false;
+        if (key.equals(ManualFootProtection.MARK) || key.equals(ManualFootProtection.PREVIEW)
+                || key.equals(ManualFootProtection.REMOVE) || key.equals(ManualFootProtection.SAVE)
+                || key.equals(ManualFootProtection.SAVE_MODE)) {
+            if (player != viewer || !ManualFootProtection.action(heart, player, key, value, text)) return false;
+            if (key.equals(ManualFootProtection.REMOVE) || key.equals(ManualFootProtection.SAVE)
+                    || key.equals(ManualFootProtection.SAVE_MODE)) { refresh(); super.broadcastChanges(); }
+            return true;
+        }
         if (key.equals(CoreOverrideSettings.PROTECTION_VIEW) || key.equals(CoreOverrideSettings.PROTECT_MODULE)) {
             if (player != viewer || !heart.canEditOverride(player)) return false;
             if (key.equals(CoreOverrideSettings.PROTECTION_VIEW)) {

@@ -58,6 +58,7 @@ public final class ModuleBlast {
             arrow.playLandingSound(hit);
         }
         explode(world, entity, SableBodyProbe.toWorld(world, hit.getLocation()).add(Vec3.atLowerCornerOf(hit.getDirection().getNormal()).scale(.03)), tag);
+        AttackHitCredit.resolveShot(entity);
         entity.discard(); event.setCanceled(true);
     }
     public static void explode(ServerLevel world, Entity source, Vec3 point, CompoundTag tag) {

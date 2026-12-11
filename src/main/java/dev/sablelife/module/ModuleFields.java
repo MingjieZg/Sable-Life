@@ -108,7 +108,27 @@ public final class ModuleFields {
         return List.copyOf(result);
     }
     /** Conditions and rhythm belong to Move set, not to a module or wireless channel. */
-    public static List<Field> moveRules(){return CACHE.computeIfAbsent("move_rules",ignored -> List.of(n("dispatchWeight",1,1000,10),t("dispatchCooldown",0,12000,100),t("dispatchBusy",1,12000,20),t("dispatchRest",1,12000,20),n("phaseUpper",0,100,100),n("phaseLower",0,100,0),target(2),n("dispatchNear",0,128,0),n("dispatchFar",.5,128,32),n("dispatchCone",0,360,360),c("dispatchFront","north","south","west","east"),c("lineOfSight","off","on"),t(SightMemory.FIELD,0,1200,0),new Field("inheritMoveTarget",0,1,1,1,List.of("off","on")),c("dispatchRepeat","avoid_repeat","allow_repeat")));}
+    public static List<Field> moveRules() {
+        return CACHE.computeIfAbsent("move_rules", ignored -> List.of(
+                n("dispatchWeight", 1, 1000, 10), t("dispatchCooldown", 0, 12000, 100),
+                t("dispatchBusy", 1, 12000, 20), t("dispatchRest", 1, 12000, 20),
+                n("phaseUpper", 0, 100, 100), n("phaseLower", 0, 100, 0),
+                target(2), n("dispatchNear", 0, 128, 0), n("dispatchFar", .5, 128, 32),
+                n("dispatchCone", 0, 360, 360), c("dispatchFront", "north", "south", "west", "east"),
+                c("lineOfSight", "off", "on"), t(SightMemory.FIELD, 0, 1200, 0),
+                new Field("inheritMoveTarget", 0, 1, 1, 1, List.of("off", "on")), c("dispatchRepeat", "avoid_repeat", "allow_repeat"),
+                c(MoveRules.OBSTACLE, "off", "on"), n("dispatchObstacleDistance", .25, 32, 4),
+                n("dispatchObstacleWidth", .25, 16, 2), n("dispatchObstacleHeight", .25, 16, 2),
+                c(MoveRules.INTERRUPT, "off", "on"), c(MoveRules.DAMAGE, "off", "on"),
+                n(MoveRules.DAMAGE_THRESHOLD, .01, 1_000_000, 80), t(MoveRules.DAMAGE_WINDOW, 0, MoveSet.MAX_TICKS, 80),
+                c(MoveRules.DAMAGE_SCOPE, "all", "marked"),
+                n(MoveRules.CHANNEL, 0, dev.sablelife.heart.HeartWireless.CHANNELS, 0),
+                c(MoveRules.CHANNEL_MODE, "powered", "unpowered", "rising"),
+                c(MoveRules.RESULT, "off", "hit", "miss", "interrupted", "completed"),
+                c(MoveRules.MOTION, "off", "horizontal_fast", "horizontal_slow", "rising", "falling", "turning", "grounded", "landed"),
+                n(MoveRules.MOTION_THRESHOLD, 0, 3600, 3), n(MoveRules.STAGE_LIMIT, 0, 64, 0),
+                c(MoveRules.TARGET_GATE, "off", "on")));
+    }
     /** Presentation order only: settings remain stored and addressed by their stable keys. */
     public static List<Field> forType(String type) {
         if (DatapackModules.isDatapackType(type)) {

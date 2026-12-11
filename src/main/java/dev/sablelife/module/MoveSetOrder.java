@@ -6,13 +6,41 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.UUID;
 
 /** Evaluates a sensor's producers before the tables that use it. */
 final class MoveSetOrder {
-    record Table(VirtualModule module, int authoredOrder) {}
+    record Table(VirtualModule module, int authoredOrder, List<MoveSet.Move> moves,
+                 List<MoveSet.Move> interrupts, Map<MoveSet.Move, MoveObstacle.Region> obstacles, int damageHistoryTicks,
+                 Set<UUID> damageParts, Set<Integer> channels, List<MoveRules> motionRules, boolean tracksOutcome) {
+        static Table of(VirtualModule module, int order) {
+            var moves = module.moveSet().moves();
+            var interrupts = new ArrayList<MoveSet.Move>();
+            var obstacles = new HashMap<MoveSet.Move, MoveObstacle.Region>();
+            var damageParts = new HashSet<UUID>();
+            var channels = new HashSet<Integer>();
+            var motion = new ArrayList<MoveRules>();
+            int damageHistoryTicks = -1;
+            boolean tracksOutcome = false;
+            for (var move : moves) {
+                var rules = move.config();
+                if (!rules.enabled()) continue;
+                var region = rules.obstacleRegion();
+                if (region != null) obstacles.put(move, region);
+                if (rules.damageEnabled()) damageHistoryTicks = Math.max(damageHistoryTicks, rules.damageWindow());
+                if (rules.watchesDamagePart() && rules.damageMark() != null) damageParts.add(rules.damageMark().bodyId());
+                if (rules.signalChannel() >= 0) channels.add(rules.signalChannel());
+                if (rules.motion() != 0) motion.add(rules);
+                tracksOutcome |= rules.outcome() != 0;
+                if (move.interrupts() && rules.reactionEnabled() && (!rules.obstacleEnabled() || region != null)) interrupts.add(move);
+            }
+            return new Table(module, order, moves, List.copyOf(interrupts), Map.copyOf(obstacles), damageHistoryTicks,
+                    Set.copyOf(damageParts), Set.copyOf(channels), List.copyOf(motion), tracksOutcome);
+        }
+    }
 
     private static final class Sensor {
         final List<Integer> consumers = new ArrayList<>();
@@ -24,7 +52,7 @@ final class MoveSetOrder {
         var controlledSensors = new HashSet<UUID>();
         for (var module : heart.modules().all()) {
             if (!module.enabled()) continue;
-            if (module.type().equals("move_set")) tables.add(new Table(module, tables.size()));
+            if (module.type().equals("move_set")) tables.add(Table.of(module, tables.size()));
             if (module.type().equals("sensor") && module.value("trigger") == 4) controlledSensors.add(module.id());
         }
         if (controlledSensors.isEmpty() || heart.isControlCore()) return List.copyOf(tables);
@@ -44,7 +72,7 @@ final class MoveSetOrder {
         var outputs = new ArrayList<Set<Sensor>>(tables.size());
         for (var entry : tables) {
             var produced = new HashSet<Sensor>();
-            for (var move : entry.module().moveSet().moves()) {
+            for (var move : entry.moves()) {
                 if (!move.config().enabled()) continue;
                 for (var action : move.actions()) {
                     var dependency = dependencies.get(action.module());

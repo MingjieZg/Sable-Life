@@ -537,6 +537,7 @@ public final class VirtualModule {
         if (channel >= index) { channel = channel == index ? -1 : channel - 1; changed = true; }
         if(type.equals("hit_counter")){int output=(int)value("hitChannel");if(output>index){settings.putDouble("hitChannel",output==index+1?0:output-1);changed=true;}}
         if(type.equals("health_phase"))changed|=healthPhaseRules.channelDeleted(index);
+        if(type.equals("move_set"))changed|=moveSet.channelDeleted(index);
         if(SignalRules.supported(type)){changed|=signalRules().channelDeleted(index);int c=(int)value("logicChannel");if(type.equals("signal_logic")&&c>index){settings.putDouble("logicChannel",c==index+1?0:c-1);changed=true;}}
         if(type.equals("navigation"))for(String direction:TargetNavigation.DIRECTIONS){String key="navigation"+direction+"Channel";int output=(int)value(key);if(output>index){settings.putDouble(key,output==index+1?0:output-1);changed=true;}}
         if(type.equals("signal_turn"))for(String direction:ModuleSignalTurn.DIRECTIONS){int output=(int)value(direction+"Channel");if(output>index){settings.putDouble(direction+"Channel",output==index+1?0:output-1);changed=true;}}

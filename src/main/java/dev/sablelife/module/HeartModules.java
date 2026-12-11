@@ -60,6 +60,12 @@ public final class HeartModules {
     private final ModuleHealthAdjustment healthAdjustment=new ModuleHealthAdjustment();
     public void movementTurned(HeartBlockEntity heart,net.minecraft.world.phys.Vec3 pivot,org.joml.Quaterniond turn){linearMovement.turned(heart,pivot,turn);}
     public long moveActivation(UUID id){return moveSets.activation(id);}
+    public MoveOutcome.Run moveOutcome(UUID id) { return moveSets.outcome(id); }
+    public void recordMoveDamage(HeartBlockEntity heart, long now, double loss) { moveSets.recordDamage(heart, null, now, loss); }
+    public void recordMoveDamage(HeartBlockEntity heart, net.minecraft.core.BlockPos hit, long now, double loss) {
+        moveSets.recordDamage(heart, hit, now, loss);
+    }
+    void clearMoveReactions(UUID id) { moveSets.clearReactions(id); }
     public boolean moveAimLimited(UUID id){return moveSets.aimLimited(id);}
     public ModuleMoveSet.ActionIdentity moveAction(UUID id){return moveSets.action(id);}
     public UUID moveTarget(UUID moduleId) { return moveSets.target(moduleId); }

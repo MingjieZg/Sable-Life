@@ -649,6 +649,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         for (String key : java.util.List.of("Relations", "MaxHealth", "DeathDelay", "RegenPerSecond", "RegenPercentPerSecond", "RegenDelay", "AdaptiveDefense", "KnockbackResistance", "VoidDeathHeight", "ForceChunkLoading", "AllowBreaking", "MiningMode", "MiningDrops", "AllowExplosion", "AllowLifeAttacks", "AllowSurvivalInteraction", "KillHeal", "TerrainBreaking", "DeathChances", "DeathWeights", "DeathWeighted", "DeathRolls", "ShowBossBar", "BossBarColor", "CreatureName", "DeathLoot", "DeathExperience", "DeathExperienceLevels", "DeathTemplateMode", "DeathTemplates", "Wireless"))
             if (saved.contains(key)) result.put(key, saved.get(key).copy());
         result.getCompound("Relations").remove(BlueprintFaction.TAG);
+        result.getCompound("TerrainBreaking").remove(ManualFootProtection.AREAS_TAG);
         if (saved.contains(CoreOverrideSettings.TAG))
             result.put(CoreOverrideSettings.TAG, saved.getCompound(CoreOverrideSettings.TAG));
         result.put("DetachedLimbCleanup", limbCleanup.saveSettings());
@@ -899,10 +900,16 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         switch(position.section()){case SETTINGS->openSettings(player,position.page());case WIRELESS->openWireless(player);case LOOT->openDeathLootMenu(player);default->openDashboard(player);}
     }
     public void openSettings(Player player, int page) {
+        openSettings(player, page, null);
+    }
+    void openFootAreaSettings(Player player, UUID area) {
+        openSettings(player, 5, area);
+    }
+    private void openSettings(Player player, int page, UUID footAreaEditor) {
         if (!(level instanceof ServerLevel) || !canAccessEditor(player)) return;
         int initialPage = isControlCore() ? 0 : page;
         dev.sablelife.module.CoreEditorPosition.remember(this,player.getUUID(),dev.sablelife.module.CoreEditorPosition.Section.SETTINGS,initialPage);
-        player.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inventory, ignored) -> new HeartSettingsMenu(id, inventory, this, initialPage),
+        player.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inventory, ignored) -> new HeartSettingsMenu(id, inventory, this, initialPage, footAreaEditor),
                 Component.translatable(isControlCore() ? "core.sablelife.redstone_settings" : canEdit(player) ? "menu.sablelife.heart"
                         : canToggleBreaking(player) ? "menu.sablelife.heart_live" : "menu.sablelife.heart_locked")));
     }
@@ -1178,6 +1185,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         if (recordBodyDamage && (!isSurvivalCore() || health.state() == HeartState.ALIVE)) {
             double loss = Math.max(0, (double) previousHealth - health.current());
             modules.damageAccumulation.record(this, hit, loss);
+            if (health.state() == HeartState.ALIVE) modules.recordMoveDamage(this, hit, server.getGameTime(), loss);
             if (hit != null) modules.partBreak.record(this, hit, loss);
         }
         postCoreDeath(death);

@@ -21,7 +21,7 @@ From the project root, use Java 21 to build the matching Sable Life candidate an
 
 ## Try the 0.1.470 API demo
 
-Run `.\gradlew.bat apiDemoAddonJar` with Java 21 to build the matching Sable Life JAR and `sablelife-api-demo-addon-1.0.0.jar` in `build/libs/`. Install these two JARs together with Sable Life's dependencies in a test profile.
+Run `.\gradlew.bat apiDemoAddonJar` with Java 21 to build the matching Sable Life JAR and `sablelife-api-demo-addon-1.0.1.jar` in `build/libs/`. API Demo 1.0.1 supports Sable Life 0.1.470 and 0.1.500. Use the 1.0.1 demo if you are upgrading from the 0.1.470 test build. Install the two JARs with Sable Life's dependencies in a test profile.
 
 1. Assemble a regular Heart Core. Add **API Demo** from the **Signal** category. Leave the module on **Always**. It does not need a mark.
 2. In **Wireless Channel**, add and enable channel 1 in **Sequence / internal** mode and keep the master switch on. The demo's **Output channel** defaults to 1. The **API Demo** page follows the built-in pages in **Core settings**.
@@ -190,7 +190,7 @@ Subscribe on the NeoForge game bus. These events report completed server operati
 
 ### Custom items with the built-in interaction
 
-Compile against a 0.1.470 development build containing this API, and use that build on the server and clients. Register an item derived from `dev.sablelife.item.OverrideToolItem` in your addon's own namespace. The item shares the built-in tool's aiming, hold-to-charge interaction, interruption rules, feedback, temporary control and cooldown. The same core settings apply, including the success output channel.
+Compile against a Sable Life build containing this API, such as 0.1.500, and use that build on the server and clients. Register an item derived from `dev.sablelife.item.OverrideToolItem` in your addon's own namespace. The item shares the built-in tool's aiming, hold-to-charge interaction, interruption rules, feedback, temporary control and cooldown. The same core settings apply, including the success output channel.
 
 Set your own item properties, model, texture and attributes. You can also override `getUseAnimation` and unrelated item methods. Sable Life owns `use`, `getUseDuration`, `onUseTick` and `releaseUsing` so the interaction follows the same server checks for every subclass.
 

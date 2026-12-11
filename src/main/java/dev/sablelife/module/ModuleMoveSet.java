@@ -2,11 +2,14 @@ package dev.sablelife.module;
 
 import dev.sablelife.diagnostics.CoreProfiler;
 import dev.sablelife.heart.*;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
 import java.util.*;
 
 /** Move set owns conditions, weighted/priority selection and direct action timing. */
 public final class ModuleMoveSet {
+    private record Signal(WirelessChannel channel, boolean high, long tick, boolean rising) {}
+    private record Finished(MoveOutcome.Run outcome, boolean interrupted) {}
     private static final class State {
         UUID current, previous, target;
         final SightMemory memory = new SightMemory();
@@ -15,22 +18,78 @@ public final class ModuleMoveSet {
         int memoryRevision;
         long started, restUntil;
         int revision;
+        int obstacleRevision;
         final Map<UUID, Long> cooldown = new HashMap<>();
+        final Set<MoveObstacle.Region> consumedObstacles = new HashSet<>();
+        MoveDamage damage;
+        final Map<UUID, MoveDamage> partDamage = new HashMap<>();
+        final Map<Integer, Signal> signals = new HashMap<>();
+        final Map<UUID, Integer> stageUses = new HashMap<>();
+        final Set<UUID> motionReady = new HashSet<>();
+        MoveOutcome.Run currentOutcome;
+        Finished finished;
+        UUID damageReaction;
+        long evaluatedAt = Long.MIN_VALUE;
+        long damageCooldownUntil, damageBusyUntil;
+
+        void adjustDamageHistory(MoveSetOrder.Table entry) {
+            if (damage != null && damage.historyTicks() != entry.damageHistoryTicks()) {
+                damage = null;
+                partDamage.clear();
+            }
+            partDamage.keySet().retainAll(entry.damageParts());
+        }
+
+        void clearReactions() {
+            consumedObstacles.clear();
+            damage = null;
+            partDamage.clear();
+            signals.clear();
+            stageUses.clear();
+            motionReady.clear();
+            currentOutcome = null;
+            finished = null;
+            damageReaction = null;
+            damageCooldownUntil = damageBusyUntil = 0;
+        }
+
+        boolean collectingDamage(long now) {
+            return now >= damageCooldownUntil
+                    && (damageReaction == null || !damageReaction.equals(current) || now >= damageBusyUntil);
+        }
+
+        void consumeDamage(MoveSet.Move move, long now) {
+            damage = null;
+            partDamage.clear();
+            damageReaction = move.config().id();
+            damageCooldownUntil = now + (int) move.config().value("dispatchCooldown");
+            damageBusyUntil = now + Math.max(move.length(), (int) move.config().value("dispatchBusy"));
+        }
     }
     public record ActionIdentity(UUID table, UUID move, int actionIndex, long started) {}
-    private record Activation(long started, int authoredOrder, UUID target, SightMemory.Target aim, ActionIdentity identity) {}
+    private record Activation(long started, int authoredOrder, UUID target, SightMemory.Target aim, ActionIdentity identity,
+                              MoveOutcome.Run outcome) {}
 
     private final Map<UUID, State> states = new HashMap<>();
     private final Map<UUID, Activation> activations = new HashMap<>();
+    private final Map<MoveObstacle.Region, Integer> obstacleResults = new HashMap<>();
+    private final Map<UUID, Boolean> attachedParts = new HashMap<>();
+    private final MoveMotion motion = new MoveMotion();
     private List<MoveSetOrder.Table> order;
     private int orderRevision;
     public long activation(UUID id) { var action = activations.get(id); return action == null ? Long.MIN_VALUE : action.started(); }
     public UUID target(UUID id) { var action = activations.get(id); return action == null ? null : action.target(); }
     public SightMemory.Target aim(UUID id) { var action = activations.get(id); return action == null ? null : action.aim(); }
     public ActionIdentity action(UUID id) { var action = activations.get(id); return action == null ? null : action.identity(); }
+    MoveOutcome.Run outcome(UUID id) { var action = activations.get(id); return action == null ? null : action.outcome(); }
     public boolean aimLimited(UUID id) { return action(id) != null; }
     public boolean powered(UUID id) { return activations.containsKey(id); }
-    public void clear() { states.clear(); activations.clear(); order = null; }
+    public void clear() { states.clear(); activations.clear(); obstacleResults.clear(); attachedParts.clear(); motion.clear(); order = null; }
+
+    void clearReactions(UUID table) {
+        var state = states.get(table);
+        if (state != null) state.clearReactions();
+    }
 
     void forgetTargets() {
         for (var state : states.values()) {
@@ -53,22 +112,69 @@ public final class ModuleMoveSet {
         }
         return "ready";
     }
-    public void tick(HeartBlockEntity heart) {
-        activations.clear();
-        if (!heart.operational() || !heart.wireless().master()) { clear(); return; }
-        var level = heart.getLevel();
-        long now = level.getGameTime(); var keep = new HashSet<UUID>();
+    private List<MoveSetOrder.Table> activeOrder(HeartBlockEntity heart) {
         int revision = heart.modules().revision();
         if (order == null || orderRevision != revision) {
             order = MoveSetOrder.compile(heart);
             orderRevision = revision;
         }
-        for (var entry : order) {
+        return order;
+    }
+
+    public void recordDamage(HeartBlockEntity heart, long now, double loss) { recordDamage(heart, null, now, loss); }
+
+    public void recordDamage(HeartBlockEntity heart, BlockPos hit, long now, double loss) {
+        if (!Double.isFinite(loss) || loss <= 0 || !heart.operational() || !heart.wireless().master() || heart.isControlCore()) return;
+        UUID part = null;
+        boolean foundPart = false;
+        for (var entry : activeOrder(heart)) {
+            int ticks = entry.damageHistoryTicks();
+            if (ticks < 0 || ignoresConditions(entry.module()) || !HeartModules.triggered(entry.module(), heart)) continue;
+            var state = states.computeIfAbsent(entry.module().id(), ignored -> new State());
+            if (!state.collectingDamage(now)) continue;
+            state.adjustDamageHistory(entry);
+            if (state.damage == null) state.damage = new MoveDamage(ticks);
+            // A late hit must get at least one scheduler pass, even with a one-tick window.
+            long at = state.evaluatedAt == now ? now + 1 : now;
+            state.damage.record(at, loss);
+            if (entry.damageParts().isEmpty()) continue;
+            if (!foundPart) {
+                part = ModulePartBreak.hitBody(heart, hit);
+                foundPart = true;
+            }
+            if (part != null && entry.damageParts().contains(part))
+                state.partDamage.computeIfAbsent(part, ignored -> new MoveDamage(ticks)).record(at, loss);
+        }
+    }
+
+    public void tick(HeartBlockEntity heart) {
+        activations.clear();
+        obstacleResults.clear();
+        attachedParts.clear();
+        if (!heart.operational() || !heart.wireless().master()) { clear(); return; }
+        var level = heart.getLevel();
+        long now = level.getGameTime(); var keep = new HashSet<UUID>();
+        int revision = heart.modules().revision();
+        for (var entry : activeOrder(heart)) {
             var table = entry.module();
             if (!HeartModules.triggered(table, heart)) continue;
             keep.add(table.id()); var state = states.computeIfAbsent(table.id(), ignored -> new State());
-            var moves = table.moveSet().moves();
+            state.evaluatedAt = now;
+            var moves = entry.moves();
+            boolean ignoreReactions = ignoresConditions(table);
             boolean ignore = ignoresConditions(table, heart.isControlCore());
+            if (ignoreReactions) {
+                state.clearReactions();
+            } else {
+                state.adjustDamageHistory(entry);
+                observeConditions(heart, entry, state, now);
+                if (state.obstacleRevision != revision) {
+                    state.consumedObstacles.removeIf(region -> !entry.obstacles().containsValue(region));
+                    state.obstacleRevision = revision;
+                }
+                if (!state.consumedObstacles.isEmpty())
+                    state.consumedObstacles.removeIf(region -> obstacleResult(heart, region) == 0);
+            }
             boolean sensorSource = table.value("facingSource") == 1;
             if (ignore || sensorSource || state.memoryRevision != revision) forget(state);
             state.memoryRevision = revision;
@@ -76,35 +182,57 @@ public final class ModuleMoveSet {
             var sensorAim = !ignore && sensorSource ? heart.modules().events().sensorAim(heart, table.facingSensorId()) : null;
             state.cooldown.keySet().removeIf(id -> moves.stream().noneMatch(m -> m.config().id().equals(id)));
             var running = moves.stream().filter(m -> m.config().id().equals(state.current)).findFirst().orElse(null);
-            if (state.current != null && (running == null || !status(running, heart).equals("ready") || state.revision != revision
+            boolean validRun = running != null && state.revision == revision && status(running, heart).equals("ready");
+            if (state.current != null && (!validRun
                     || now - state.started >= Math.max(running.length(), (int)running.config().value("dispatchBusy")))) {
+                state.finished = validRun && entry.tracksOutcome() && !ignoreReactions
+                        ? new Finished(state.currentOutcome, false) : null;
+                state.currentOutcome = null;
                 state.target = null;
                 if(ModuleHurt.once(table)) { heart.modules().hurtTriggers.finish(table.id()); state.current=null; continue; }
                 state.current = null; state.restUntil = now + (running == null ? 1 : (int)running.config().value("dispatchRest")); running = null;
             }
-            if (state.current == null && now >= state.restUntil) {
+            boolean canSelect = state.current == null && now >= state.restUntil;
+            boolean canInterrupt = !ignoreReactions && !canSelect && !entry.interrupts().isEmpty();
+            var selectedTargets = canSelect || canInterrupt ? new HashMap<UUID, SightMemory.Target>() : null;
+            var interrupt = canInterrupt ? findInterrupt(heart, entry, state, running, ignore, now, sensorAim, selectedTargets) : null;
+            if (canSelect || interrupt != null) {
                 long selecting = moves.isEmpty() ? 0 : CoreProfiler.begin(level.getServer());
-                var eligible = new ArrayList<MoveSet.Move>();
-                var selectedTargets = new HashMap<UUID, SightMemory.Target>();
-                for (var move : moves) {
-                    var rules = move.config();
-                    if (now < state.cooldown.getOrDefault(rules.id(), 0L) || !status(move, heart).equals("ready")) continue;
-                    if (!ignore) {
-                        if (sensorSource || rules.memoryTicks() > 0 || rules.value("inheritMoveTarget") == 1) {
-                            var target = select(heart, table, rules, state, sensorAim, now, true);
-                            if (target == null) continue;
-                            selectedTargets.put(rules.id(), target);
-                        } else if (!rules.targetPresent(heart)) continue;
+                var next = interrupt;
+                if (canSelect) {
+                    var eligible = new ArrayList<MoveSet.Move>();
+                    for (var move : moves) {
+                        var rules = move.config();
+                        if (now < state.cooldown.getOrDefault(rules.id(), 0L) || !status(move, heart).equals("ready")) continue;
+                        if (!ignoreReactions && !conditionsReady(heart, entry, state, move, ignore, now)) continue;
+                        if (!ignore && rules.requiresTarget() && !findTarget(heart, table, rules, state, sensorAim, now, selectedTargets)) continue;
+                        eligible.add(move);
                     }
-                    eligible.add(move);
+                    var selected = choose(eligible, state.previous, level.random.nextDouble());
+                    next = eligible.stream().filter(m -> m.config().id().equals(selected)).findFirst().orElse(null);
                 }
-                var selected = choose(eligible, state.previous, level.random.nextDouble());
                 if (selecting != 0) CoreProfiler.endWork(heart, CoreProfiler.Work.MOVE_SELECT, selecting, 1);
-                if (selected != null) {
+                if (next != null) {
                     long starting = CoreProfiler.begin(level.getServer());
-                    running = eligible.stream().filter(m -> m.config().id().equals(selected)).findFirst().orElseThrow();
+                    if (next.config().outcome() != 0) state.finished = null;
+                    if (running != null && entry.tracksOutcome()) state.finished = new Finished(state.currentOutcome, true);
+                    running = next;
+                    var selected = running.config().id();
                     state.current = state.previous = selected; state.started = now; state.revision = revision;
+                    state.restUntil = now;
                     var rules = running.config();
+                    state.currentOutcome = entry.tracksOutcome() && !ignoreReactions ? new MoveOutcome.Run() : null;
+                    if (state.currentOutcome != null && running.actions().stream().anyMatch(action -> {
+                        var module = heart.modules().find(action.module());
+                        return module != null && (MoveOutcome.uncertainAttack(module.type())
+                                || ModuleSurfaceField.impactAttack(module) && module.impactFieldId() != null);
+                    })) state.currentOutcome.markUnconfirmed();
+                    if (!ignoreReactions) {
+                        var region = entry.obstacles().get(running);
+                        if (region != null) state.consumedObstacles.add(region);
+                        if (rules.damageEnabled()) state.consumeDamage(running, now);
+                        if (rules.stageLimit() > 0 && !heart.isControlCore()) state.stageUses.merge(selected, 1, Integer::sum);
+                    }
                     var selectedTarget = selectedTargets.get(selected);
                     if (sensorSource || rules.memoryTicks() == 0 || selectedTarget == null) {
                         forget(state);
@@ -148,7 +276,7 @@ public final class ModuleMoveSet {
                 if (previous != null && (started < previous.started()
                         || started == previous.started() && entry.authoredOrder() >= previous.authoredOrder())) continue;
                 var identity = limited ? new ActionIdentity(table.id(), state.current, i, started) : null;
-                activations.put(action.module(), new Activation(started, entry.authoredOrder(), state.target, aim, identity));
+                activations.put(action.module(), new Activation(started, entry.authoredOrder(), state.target, aim, identity, state.currentOutcome));
             }
         }
         states.keySet().retainAll(keep);
@@ -201,7 +329,132 @@ public final class ModuleMoveSet {
     /** Selection override only; action validity and timing remain independent. */
     public static boolean ignoresConditions(VirtualModule table){return table!=null&&table.type().equals("move_set")&&table.value("ignoreConditions")==1;}
     public static boolean ignoresConditions(VirtualModule table, boolean controlCore){return table!=null&&table.type().equals("move_set")&&(controlCore||ignoresConditions(table));}
-    public static boolean ruleLocked(VirtualModule table,String key,boolean controlCore){return ignoresConditions(table, controlCore)&&!List.of("dispatchWeight","dispatchCooldown","dispatchBusy","dispatchRest","dispatchRepeat").contains(key)&&ModuleFields.moveRules().stream().anyMatch(f->f.key().equals(key));}
+    public static boolean ruleLocked(VirtualModule table,String key,boolean controlCore) {
+        if (MoveRules.damageField(key)) return controlCore || ignoresConditions(table);
+        if (MoveRules.targetCondition(key) || key.equals("phaseLower") || key.equals("phaseUpper"))
+            return ignoresConditions(table, controlCore);
+        if (controlCore && key.equals(MoveRules.STAGE_LIMIT)) return true;
+        return ignoresConditions(table) && (MoveRules.obstacleField(key) || MoveRules.extraField(key)
+                || key.equals("obstacle_mark") || key.equals("obstacle_preview") || key.equals("obstacle_clear"));
+    }
+
+    public static boolean ruleLocked(VirtualModule table, MoveSet.Move move, String key, boolean controlCore) {
+        if (ruleLocked(table, key, controlCore) || move == null) return true;
+        boolean obstacle = move.config().obstacleEnabled();
+        boolean damage = move.config().damageEnabled();
+        var rules = move.config();
+        if (key.equals(MoveRules.INTERRUPT)) return !rules.reactionEnabled() || !move.priority();
+        if (MoveRules.obstacleField(key)) return !key.equals(MoveRules.OBSTACLE) && !obstacle;
+        if (MoveRules.damageField(key)) return !key.equals(MoveRules.DAMAGE) && !damage;
+        if (key.equals(MoveRules.CHANNEL_MODE)) return rules.signalChannel() < 0;
+        if (key.equals(MoveRules.MOTION_THRESHOLD)) return rules.motion() == 0 || rules.motion() >= 6;
+        if (MoveRules.groundAction(key)) return rules.motion() < 6;
+        if (key.equals(MoveRules.TARGET_GATE)) return !rules.reactionEnabled();
+        return !rules.requiresTarget() && MoveRules.targetCondition(key);
+    }
+
+    private void observeConditions(HeartBlockEntity heart, MoveSetOrder.Table entry, State state, long now) {
+        if (!state.signals.isEmpty()) state.signals.keySet().retainAll(entry.channels());
+        for (int index : entry.channels()) {
+            var wireless = heart.wireless();
+            if (index >= wireless.size() || !wireless.channel(index).configured()) {
+                state.signals.remove(index);
+                continue;
+            }
+            var channel = wireless.channel(index);
+            var previous = state.signals.get(index);
+            if (previous != null && previous.channel() == channel && previous.tick() == now) continue;
+            boolean high = wireless.resetStrength(index) > 0;
+            boolean rising = previous != null && previous.channel() == channel && previous.tick() == now - 1
+                    && !previous.high() && high;
+            state.signals.put(index, new Signal(channel, high, now, rising));
+        }
+        state.motionReady.clear();
+        for (var rules : entry.motionRules()) if (motion.ready(heart, rules, now)) state.motionReady.add(rules.id());
+        if (!state.stageUses.isEmpty()) state.stageUses.keySet().removeIf(id -> entry.moves().stream().noneMatch(move -> {
+            var rules = move.config();
+            return rules.id().equals(id) && rules.stageLimit() > 0 && rules.withinHealthPhase(heart);
+        }));
+    }
+
+    private static boolean findTarget(HeartBlockEntity heart, VirtualModule table, MoveRules rules, State state,
+                                      SightMemory.Target sensorAim, long now, Map<UUID, SightMemory.Target> targets) {
+        if (table.value("facingSource") != 1 && rules.memoryTicks() == 0 && rules.value("inheritMoveTarget") != 1)
+            return rules.targetPresent(heart);
+        var target = select(heart, table, rules, state, sensorAim, now, true);
+        if (target == null) return false;
+        targets.put(rules.id(), target);
+        return true;
+    }
+
+    private int obstacleResult(HeartBlockEntity heart, MoveObstacle.Region region) {
+        return obstacleResults.computeIfAbsent(region, key -> key.terrain(heart));
+    }
+
+    private static double damageProgress(State state, MoveRules rules, long now) {
+        if (state == null) return 0;
+        var mark = rules.damageMark();
+        var history = rules.watchesDamagePart() ? mark == null ? null : state.partDamage.get(mark.bodyId()) : state.damage;
+        return history == null ? 0 : history.progress(now, rules.damageWindow());
+    }
+
+    private static boolean extraConditionsReady(HeartBlockEntity heart, State state, MoveRules rules, long now) {
+        if (!heart.isControlCore() && rules.stageLimit() > 0
+                && (!rules.withinHealthPhase(heart) || state != null && state.stageUses.getOrDefault(rules.id(), 0) >= rules.stageLimit()))
+            return false;
+        if (rules.signalChannel() >= 0) {
+            var signal = state == null ? null : state.signals.get(rules.signalChannel());
+            if (signal == null || signal.tick() != now || switch (rules.signalMode()) {
+                case 1 -> signal.high();
+                case 2 -> !signal.rising();
+                default -> !signal.high();
+            }) return false;
+        }
+        if (rules.motion() != 0 && (state == null || !state.motionReady.contains(rules.id()))) return false;
+        if (rules.outcome() == 0) return true;
+        var finished = state == null ? null : state.finished;
+        if (finished == null) return false;
+        return switch (rules.outcome()) {
+            case 1 -> finished.outcome() != null && finished.outcome().hit();
+            case 2 -> !finished.interrupted() && finished.outcome() != null && finished.outcome().miss();
+            case 3 -> finished.interrupted();
+            case 4 -> !finished.interrupted();
+            default -> false;
+        };
+    }
+
+    private boolean partAvailable(HeartBlockEntity heart, MoveRules rules) {
+        if (!rules.watchesDamagePart()) return true;
+        var mark = rules.damageMark();
+        return mark != null && attachedParts.computeIfAbsent(mark.bodyId(), id ->
+                dev.sablelife.compat.sable.SableBodyProbe.connected(heart.getLevel(), heart.getBlockPos(), id));
+    }
+
+    private boolean conditionsReady(HeartBlockEntity heart, MoveSetOrder.Table table, State state,
+                                    MoveSet.Move move, boolean ignore, long now) {
+        var rules = move.config();
+        if (!extraConditionsReady(heart, state, rules, now)) return false;
+        if (rules.reactionEnabled() && !ignore && !rules.withinHealthPhase(heart)) return false;
+        if (rules.damageEnabled() && (damageProgress(state, rules, now) < rules.damageThreshold() || !partAvailable(heart, rules))) return false;
+        if (!rules.obstacleEnabled()) return true;
+        var region = table.obstacles().get(move);
+        return region != null && !state.consumedObstacles.contains(region) && obstacleResult(heart, region) == 1;
+    }
+
+    private MoveSet.Move findInterrupt(HeartBlockEntity heart, MoveSetOrder.Table table, State state,
+                                       MoveSet.Move running, boolean ignore, long now, SightMemory.Target sensorAim,
+                                       Map<UUID, SightMemory.Target> targets) {
+        int before = running != null && running.priority() ? table.moves().indexOf(running) : table.moves().size();
+        for (var candidate : table.interrupts()) {
+            if (table.moves().indexOf(candidate) >= before) break;
+            var rules = candidate.config();
+            if (now >= state.cooldown.getOrDefault(rules.id(), 0L) && status(candidate, heart).equals("ready")
+                    && conditionsReady(heart, table, state, candidate, ignore, now)
+                    && (ignore || !rules.requiresTarget() || findTarget(heart, table.module(), rules, state, sensorAim, now, targets)))
+                return candidate;
+        }
+        return null;
+    }
     /** Eligible priority moves follow list order; weighted draws only run when none are ready. */
     public static UUID choose(List<MoveSet.Move> eligible, UUID previous, double random) {
         var priority = eligible.stream().filter(MoveSet.Move::priority).findFirst();
@@ -213,14 +466,30 @@ public final class ModuleMoveSet {
         var tag = new CompoundTag(); var state = states.get(table.id()); long now = heart.getLevel().getGameTime();
         if (state != null && state.current != null) { tag.putUUID("Current", state.current); tag.putInt("Elapsed", (int)(now - state.started)); }
         boolean checkConditions = !ignoresConditions(table, heart.isControlCore());
+        boolean checkReactions = !ignoresConditions(table);
         boolean sensorSource = table.value("facingSource") == 1;
         var sensorAim = checkConditions && sensorSource ? heart.modules().events().previewSensorAim(heart, table.facingSensorId()) : null;
         var rows = new ListTag();
         for (var move : table.moveSet().moves()) {
-            var row = new CompoundTag(); var id = move.config().id(); row.putUUID("Id", id);
+            var row = new CompoundTag(); var rules = move.config(); var id = rules.id(); row.putUUID("Id", id);
+            boolean detectDamage = checkReactions && rules.damageEnabled();
+            double damage = detectDamage ? damageProgress(state, rules, now) : 0;
+            boolean damageReady = damage >= rules.damageThreshold();
+            if (detectDamage) {
+                row.putDouble("DamageProgress", damage);
+                row.putBoolean("DamageReady", damageReady);
+            }
             String status = status(move, heart);
-            if (status.equals("ready") && checkConditions) {
-                var rules = move.config();
+            if (status.equals("ready") && checkReactions) {
+                if (!extraConditionsReady(heart, state, rules, now) || detectDamage && (!damageReady || !partAvailable(heart, rules))
+                        || checkConditions && rules.reactionEnabled() && !rules.withinHealthPhase(heart)) status = "conditions";
+                if (rules.obstacleEnabled()) {
+                    var region = rules.obstacleRegion();
+                    if (region == null || obstacleResults.getOrDefault(region, -1) != 1
+                            || state != null && state.consumedObstacles.contains(region)) status = "conditions";
+                }
+            }
+            if (status.equals("ready") && checkConditions && rules.requiresTarget()) {
                 boolean present = sensorSource || rules.memoryTicks() > 0
                         ? select(heart, table, rules, state, sensorAim, now, false) != null : rules.targetPresent(heart);
                 if (!present) status = "conditions";

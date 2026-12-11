@@ -76,6 +76,8 @@ public final class ModuleNetworking {
                     default -> ModuleFields.arenaText(key) ? ModuleFields.ARENA_ANNOUNCEMENT_LENGTH : 80;
                 };
                 case "core" -> switch (key) {
+                    case dev.sablelife.heart.ManualFootProtection.SAVE, dev.sablelife.heart.ManualFootProtection.SAVE_MODE ->
+                            dev.sablelife.heart.ManualFootProtection.SAVE_TEXT_LIMIT;
                     case dev.sablelife.heart.CoreOverrideSettings.PROTECT_MODULE -> dev.sablelife.heart.CoreOverrideSettings.MODULE_ID_LENGTH;
                     case "addonPage" -> CoreSettingsPage.MAX_ID_LENGTH;
                     case "addonSetting" -> CoreSettingsPage.MAX_ID_LENGTH + 1 + CoreSetting.MAX_KEY_LENGTH;

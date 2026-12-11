@@ -1,3 +1,12 @@
+## 0.1.500
+
+- Move Sets gain condition-based selection and interruption, including checks for terrain obstacles, damage taken, channel signals, previous move results, motion and uses per health phase.
+- Wireless outputs notify the receiver on each marked face. Channel edits preserve signals on other channels. Programmable Pulse Sequence can use a channel number for reset.
+- Ranged attacks and module previews support distances up to 256 blocks where applicable. Attack updates include Earthquake Wave reversal, Sensor Mine deployment options and new Summoned Weapon templates.
+- Core controls add named foot protection areas, channel-based collision breaking control and Override protection. Function modules gain colored Light Sources and stock-fed Block Interaction.
+- Java addons can register Core Settings pages, query targets, use internal wireless signals and listen for core lifecycle events. API Demo 1.0.1 supports the 470 test build and 500.
+- [English update list by feature](docs/UPDATE_0.1.320_TO_CURRENT_EN.md#01500) / [中文分类更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md#01500).
+
 ## 0.1.452 — Survival terrain policy and target sight memory
 
 - Add a server-wide terrain damage switch for Survival Heart Core modules and configurable target memory with same-core Target Sensor bindings.

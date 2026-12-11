@@ -6,7 +6,7 @@ Downloads, screenshots and the full gameplay description are available on [Curse
 
 ## Current Source Version
 
-**0.1.470 branch test build**
+**0.1.500**
 
 [中文更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md) · [English changelog](docs/UPDATE_0.1.320_TO_CURRENT_EN.md) · [Stress-test results](docs/TEST_REPORTS.md)
 
@@ -130,7 +130,7 @@ The 0.1.470 test build adds four ways for Java addons to integrate with cores.
 - **Internal wireless channels.** Read effective signal strength, hold an output from an addon module, or send a timed pulse to an enabled Sequence / internal channel. [Internal wireless channel guide](docs/MODULE_ADDON_API.md#internal-wireless-channels)
 - **Core lifecycle events.** Listen on the server for core activation, release, death and successful override. [Activation, release and override events](docs/MODULE_ADDON_API.md#other-core-lifecycle-notifications) · [Death events](docs/MODULE_ADDON_API.md#core-death-notification)
 
-Try these interfaces together with the [0.1.470 API Demo addon](docs/MODULE_ADDON_API.md#try-the-01470-api-demo).
+Try these interfaces together with the [API Demo addon](docs/MODULE_ADDON_API.md#try-the-01470-api-demo).
 
 ## Server Module Configuration
 

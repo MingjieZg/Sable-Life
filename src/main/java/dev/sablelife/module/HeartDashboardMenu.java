@@ -293,6 +293,12 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             }
             case "move_set" -> {
                 if(ModuleMoveSet.ruleLocked(module,key,heart.isControlCore()))return false;
+                if (key.equals("obstacle_mark") || key.equals("obstacle_preview"))
+                    return moveObstacleAction(player, module, key, value, text);
+                if (key.equals("damage_mark") || key.equals("damage_preview") || key.equals("ground_mark") || key.equals("ground_preview"))
+                    return moveAnchorAction(player, module, key, value, text);
+                if (key.equals(MoveRules.CHANNEL) && value != 0 && (value < 1 || value > heart.wireless().size()))
+                    return false;
                 if(key.equals("action_add")){
                     try{var target=heart.modules().find(UUID.fromString(text.split("\\|",3)[1]));if(!ModuleAvailability.enabled(heart,target)
                             || target.type().equals("message_display")&&!canConfigureMessages(player))return false;}
@@ -329,6 +335,8 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             default -> { return false; }
         }
         if (result) {
+            if (operation.equals("edit") && key.equals("ignoreConditions") && ModuleMoveSet.ignoresConditions(module))
+                heart.modules().clearMoveReactions(id);
             if (module != null && module.type().equals("message_display") && operation.equals("edit")) {
                 if (key.equals("enabled") || key.equals("trigger") || key.equals("channel") || key.startsWith("hurt"))
                     heart.modules().resetMessages(id);
@@ -337,6 +345,91 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         }
         return result;
     }
+
+    private boolean moveObstacleAction(Player player, VirtualModule table, String key, double value, String text) {
+        if (value != 0 || table == null || !table.type().equals("move_set") || !text.matches("[0-9]{1,2}")) return false;
+        var move = table.moveSet().get(Integer.parseInt(text));
+        if (move == null || !move.config().obstacleEnabled()) return false;
+        if (key.equals("obstacle_preview")) {
+            return player instanceof net.minecraft.server.level.ServerPlayer server
+                    && move.config().obstacleMark() != null
+                    && MarkingSessions.showGeometryPreview(server, heart, viewer -> {
+                        var region = move.config().obstacleRegion();
+                        return heart.modules().find(table.id()) == table && table.moveSet().moves().contains(move)
+                                && !ModuleMoveSet.ignoresConditions(table) && region != null && region.preview(viewer, heart);
+                    });
+        }
+        int expectedRevision = heart.modules().revision();
+        return MarkingSessions.startGeometry(player, heart, 1, "dashboard.sablelife.mark_obstacle_face",
+                editor -> heart.canEdit(editor) && heart.modules().revision() == expectedRevision,
+                (editor, anchors) -> {
+                    var mark = MoveObstacle.Mark.from(heart, anchors.getFirst());
+                    if (mark == null) return false;
+                    move.config().obstacleMark(mark);
+                    heart.modules().changed();
+                    heart.setChanged();
+                    return true;
+                }, editor -> {
+                    DashboardSelection.set(heart, editor.getUUID(), table.id());
+                    heart.openDashboard(editor);
+                });
+    }
+
+    private boolean moveAnchorAction(Player player, VirtualModule table, String key, double value, String text) {
+        if (value != 0 || table == null || !table.type().equals("move_set") || !text.matches("[0-9]{1,2}")) return false;
+        var move = table.moveSet().get(Integer.parseInt(text));
+        if (move == null) return false;
+        boolean damage = key.startsWith("damage_");
+        var rules = move.config();
+        if (damage ? !rules.watchesDamagePart() : rules.motion() < 6) return false;
+        if (key.endsWith("_preview")) {
+            if (!(player instanceof net.minecraft.server.level.ServerPlayer viewer)) return false;
+            var mark = damage ? rules.damageMark() : rules.groundMark();
+            return mark != null && MarkingSessions.showGeometryPreview(viewer, heart, editor -> {
+                if (heart.modules().find(table.id()) != table || !table.moveSet().moves().contains(move)
+                        || ModuleMoveSet.ignoresConditions(table) || !(damage ? rules.watchesDamagePart() : rules.motion() >= 6)
+                        || !mark.equals(damage ? rules.damageMark() : rules.groundMark())) return false;
+                return previewMoveAnchor(editor, mark, damage);
+            });
+        }
+        int expectedRevision = heart.modules().revision();
+        return MarkingSessions.startGeometry(player, heart, 1,
+                damage ? "dashboard.sablelife.mark_move_damage" : "dashboard.sablelife.mark_move_ground",
+                editor -> heart.canEdit(editor) && heart.modules().revision() == expectedRevision,
+                (editor, anchors) -> {
+                    if (damage) rules.damageMark(anchors.getFirst());
+                    else rules.groundMark(anchors.getFirst());
+                    heart.modules().changed();
+                    heart.setChanged();
+                    return true;
+                }, editor -> {
+                    DashboardSelection.set(heart, editor.getUUID(), table.id());
+                    heart.openDashboard(editor);
+                });
+    }
+
+    private boolean previewMoveAnchor(net.minecraft.server.level.ServerPlayer player, ModuleAnchor mark, boolean wholeBody) {
+        var body = mark.body(heart);
+        if (body == null || body.isRemoved() || !dev.sablelife.compat.sable.SableBodyProbe.connected(heart.getLevel(), heart.getBlockPos(), mark.bodyId()))
+            return false;
+        var position = mark.position(body);
+        var pose = body.logicalPose();
+        var eye = dev.sablelife.compat.sable.SableBodyProbe.toWorld(player.level(), player.getEyePosition());
+        var bounds = body.getPlot().getBoundingBox();
+        if (wholeBody && bounds == null) return false;
+        var min = wholeBody ? new net.minecraft.world.phys.Vec3(bounds.minX(), bounds.minY(), bounds.minZ())
+                : net.minecraft.world.phys.Vec3.atLowerCornerOf(position);
+        var max = wholeBody ? new net.minecraft.world.phys.Vec3(bounds.maxX() + 1., bounds.maxY() + 1., bounds.maxZ() + 1.)
+                : min.add(1, 1, 1);
+        var localEye = pose.transformPositionInverse(eye);
+        var closest = new net.minecraft.world.phys.Vec3(Math.clamp(localEye.x, min.x, max.x),
+                Math.clamp(localEye.y, min.y, max.y), Math.clamp(localEye.z, min.z, max.z));
+        if (eye.distanceToSqr(pose.transformPosition(closest)) > MarkingSessions.PREVIEW_RANGE * MarkingSessions.PREVIEW_RANGE)
+            return false;
+        MarkOutline.send(player, MarkOutline.Kind.VOLUME, MarkOutline.MARK_COLOR, MarkOutline.box(min, max, pose::transformPosition));
+        return true;
+    }
+
     private boolean canConfigureMessages(Player player) {
         return !heart.isControlCore() && (heart.isSurvivalCore() || player.isCreative() && player.canUseGameMasterBlocks());
     }

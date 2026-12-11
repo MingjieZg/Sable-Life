@@ -21,6 +21,8 @@ public final class NumericWheelSteps {
         if(dev.sablelife.module.ModuleColors.parent(type,key)!=null)return 1;
         if(type.equals("damage_accumulation")&&(key.equals("accumRequired")||key.equals("accumThreshold")))return 5;
         if(type.equals("part_break")&&key.equals("partBreakThreshold"))return 5;
+        if(type.equals("move_set")&&key.equals("dispatchDamageThreshold"))return 1;
+        if(type.equals("move_set")&&key.equals("dispatchDamageWindow"))return .05;
         if(type.equals("damage_accumulation")&&key.equals("accumWindow"))return 4;
         // Explicit user choices: angles ±5, hit limit ±1; sound mixes keep their own policy.
         if((type.equals("signal_turn")||type.equals("navigation"))&&key.endsWith("Channel"))return 1;
@@ -78,7 +80,7 @@ public final class NumericWheelSteps {
     public static double core(String key){if(key.equals("crushDelay"))return .05;
         if(DeathPresentation.OFFSET_Y.equals(key))return .5;
         if(key.equals(CoreOverrideSettings.CHARGE)||key.equals(CoreOverrideSettings.DURATION)||key.equals(CoreOverrideSettings.COOLDOWN)
-                ||key.equals(CoreOverrideSettings.OUTPUT_CHANNEL))return 1;
+                ||key.equals(CoreOverrideSettings.OUTPUT_CHANNEL)||key.equals("crushDisableChannel"))return 1;
         if(key.equals("knockbackResistance")||key.equals("health")||key.equals("defenseThreshold")||key.equals("regen")||key.equals("regenPercent"))return 5;
         if(key.equals("limbCleanupDelay")||key.equals("voidDeathHeight")||key.equals("regenDelay")||key.equals("deathEffectRadius"))return 1;
         if(key.equals("xp")||key.equals("defenseMaximum")||key.endsWith("Count"))return 1;

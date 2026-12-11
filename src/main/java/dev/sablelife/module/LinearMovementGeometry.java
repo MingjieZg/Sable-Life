@@ -32,9 +32,14 @@ public final class LinearMovementGeometry {
         var result=new ArrayList<Body>();
         for(var limb:SubLevelHelper.getConnectedChain(root)){
             if(!(limb instanceof ServerSubLevel server)||limb.isRemoved()||result.size()>=64)return List.of();
-            limb.updateBoundingBox();var b=limb.boundingBox();
-            result.add(new Body(server,new Vector3d(limb.logicalPose().position()),new Quaterniond(limb.logicalPose().orientation()),contactBounds(new AABB(b.minX(),b.minY(),b.minZ(),b.maxX(),b.maxY(),b.maxZ()))));
+            result.add(captureBody(server));
         }return List.copyOf(result);
+    }
+    public static Body captureBody(ServerSubLevel body) {
+        body.updateBoundingBox();
+        var bounds = body.boundingBox();
+        return new Body(body, new Vector3d(body.logicalPose().position()), new Quaterniond(body.logicalPose().orientation()),
+                contactBounds(new AABB(bounds.minX(), bounds.minY(), bounds.minZ(), bounds.maxX(), bounds.maxY(), bounds.maxZ())));
     }
     public static boolean connected(HeartBlockEntity heart,List<Body> bodies){var current=capture(heart);var own=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<ServerSubLevel,Boolean>());bodies.forEach(b->own.add(b.body()));return current.size()==bodies.size()&&current.stream().allMatch(b->own.contains(b.body()));}
     public static boolean clear(ServerLevel level,List<Body> bodies,Vec3 from,Vec3 to,boolean swept){

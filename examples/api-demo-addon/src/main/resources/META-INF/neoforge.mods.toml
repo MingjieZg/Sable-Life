@@ -4,13 +4,13 @@ license="MIT"
 
 [[mods]]
 modId="sablelife_api_demo"
-version="1.0.0"
+version="1.0.1"
 displayName="Sable Life API Demo"
 description="Demonstrates Heart Core settings, target search, internal signals and lifecycle events."
 
 [[dependencies.sablelife_api_demo]]
 modId="sablelife"
 type="required"
-versionRange="[0.1.470]"
+versionRange="[0.1.470],[0.1.500]"
 ordering="AFTER"
 side="BOTH"

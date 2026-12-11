@@ -7,8 +7,11 @@ import dev.sablelife.attack.ModuleArrow;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.*;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.GameType;
@@ -185,18 +188,79 @@ public final class MoveSetGameTests {
     }
 
     @GameTest(template="combat",batch="moveset_ignore_runtime",timeoutTicks=35)
-    public static void IgnoringConditionsRunsWithoutTargetButKeepsCooldownAndMasterGate(GameTestHelper h){var heart=fixture(h);var out=heart.modules().add("wireless_redstone");var table=heart.modules().add("move_set");var set=table.moveSet();set.edit("add",0,"",heart.modules());set.edit("action_add",0,"0|"+out.id(),heart.modules());set.edit("action_duration",.05,"0|0",heart.modules());var rule=set.get(0).config();rule.edit("target",0,"");rule.edit("phaseUpper",1,"");rule.edit("dispatchNear",10,"");rule.edit("dispatchFar",1,"");rule.edit("dispatchCooldown",20,"");rule.edit("dispatchBusy",1,"");rule.edit("dispatchRest",1,"");heart.tryActivate(TestActors.creative(h.getLevel()));var runtime=new ModuleMoveSet();runtime.tick(heart);h.assertTrue(!runtime.powered(out.id()),"Default selection ignored conditions");table.edit("ignoreConditions",1,"");runtime.tick(heart);h.assertTrue(runtime.powered(out.id()),"Target-free move failed to start");h.assertTrue(runtime.snapshot(table,heart).getList("Rows",10).getCompound(0).getString("Status").equals("ready"),"Diagnostics did not follow ignored conditions");
+    public static void IgnoringConditionsRunsWithoutTargetButKeepsCooldownAndMasterGate(GameTestHelper h){var heart=fixture(h);var out=heart.modules().add("wireless_redstone");var table=heart.modules().add("move_set");var set=table.moveSet();set.edit("add",0,"",heart.modules());set.edit("action_add",0,"0|"+out.id(),heart.modules());set.edit("action_duration",.05,"0|0",heart.modules());var rule=set.get(0).config();rule.edit("target",0,"");rule.edit("phaseUpper",1,"");rule.edit("dispatchNear",10,"");rule.edit("dispatchFar",1,"");rule.edit("dispatchDamage",1,"");rule.edit("dispatchObstacle",1,"");rule.edit("dispatchCooldown",20,"");rule.edit("dispatchBusy",1,"");rule.edit("dispatchRest",1,"");heart.tryActivate(TestActors.creative(h.getLevel()));var runtime=new ModuleMoveSet();runtime.tick(heart);h.assertTrue(!runtime.powered(out.id()),"Default selection ignored conditions");table.edit("ignoreConditions",1,"");runtime.tick(heart);h.assertTrue(runtime.powered(out.id()),"Ignored condition still blocked a move with no target, obstacle mark, or damage");h.assertTrue(runtime.snapshot(table,heart).getList("Rows",10).getCompound(0).getString("Status").equals("ready"),"Diagnostics did not follow ignored conditions");
         h.runAfterDelay(3,()->{runtime.tick(heart);h.assertTrue(!runtime.powered(out.id()),"Action outlived its timeline");});
         h.runAfterDelay(6,()->{runtime.tick(heart);h.assertTrue(!runtime.powered(out.id()),"Ignore conditions bypassed cooldown");});
         h.runAfterDelay(21,()->{runtime.tick(heart);h.assertTrue(runtime.powered(out.id()),"Move did not rearm after cooldown");heart.wireless().master(false);runtime.tick(heart);h.assertTrue(!runtime.powered(out.id()),"Ignore conditions bypassed master gate");h.succeed();});}
     @GameTest(template="combat",batch="moveset_ignore_locks")
-    public static void OuterSwitchLocksServerConditionEditsAndPreservesConfiguration(GameTestHelper h){var heart=fixture(h);var table=heart.modules().add("move_set");table.moveSet().edit("add",0,"",heart.modules());var p=TestActors.creative(h.getLevel());p.setPos(SableBodyProbe.toWorld(h.getLevel(),heart.getBlockPos().getCenter()));var menu=new HeartDashboardMenu(1,p.getInventory(),heart);h.assertTrue(!ModuleMoveSet.ignoresConditions(table),"New controller did not default Off");
-        h.assertTrue(menu.action(p,heart.modules().revision(),table.id(),"edit","ignoreConditions",1,""),"Outer property rejected switch");var rule=table.moveSet().get(0).config();
-        for(var field:ModuleFields.moveRules())if(!List.of("dispatchWeight","dispatchCooldown","dispatchBusy","dispatchRest","dispatchRepeat").contains(field.key())){double original=rule.value(field.key());h.assertTrue(!menu.action(p,heart.modules().revision(),table.id(),"move_set",field.key(),field.min(),"0")&&rule.value(field.key())==original,"Server accepted locked condition edit: "+field.key());}
-        for(String timing:List.of("dispatchCooldown","dispatchBusy","dispatchRest","dispatchRepeat"))h.assertTrue(menu.action(p,heart.modules().revision(),table.id(),"move_set",timing,timing.equals("dispatchRepeat")?1:40,"0"),"Timing locked with ignored conditions: "+timing);
-        h.assertTrue(menu.action(p,heart.modules().revision(),table.id(),"move_set","dispatchWeight",37,"0"),"Weight locked with ignored conditions");h.assertTrue(menu.action(p,heart.modules().revision(),table.id(),"move_set","selection_mode",1,"0"),"Priority locked with ignored conditions");
-        var loaded=VirtualModule.load(table.save());h.assertTrue(ModuleMoveSet.ignoresConditions(loaded)&&loaded.moveSet().get(0).priority()&&loaded.moveSet().get(0).config().value("dispatchWeight")==37,"Controller switch/selection lost on reload");var legacy=table.save();legacy.getCompound("Settings").remove("ignoreConditions");h.assertTrue(!ModuleMoveSet.ignoresConditions(VirtualModule.load(legacy)),"Legacy controller forced unconditional selection");
-        h.assertTrue(menu.action(p,heart.modules().revision(),table.id(),"edit","ignoreConditions",0,""),"Could not restore conditions");h.assertTrue(menu.action(p,heart.modules().revision(),table.id(),"move_set","dispatchCooldown",60,"0"),"Clearing switch did not unlock conditions");h.succeed();}
+    public static void OuterSwitchLocksServerConditionEditsAndPreservesConfiguration(GameTestHelper h) {
+        var heart=fixture(h);
+        var table=heart.modules().add("move_set");
+        table.moveSet().edit("add",0,"",heart.modules());
+        var rule=table.moveSet().get(0).config();
+        var player=TestActors.creative(h.getLevel());
+        player.setPos(SableBodyProbe.toWorld(h.getLevel(),heart.getBlockPos().getCenter()));
+        var menu=new HeartDashboardMenu(1,player.getInventory(),heart);
+        h.assertTrue(!ModuleMoveSet.ignoresConditions(table),"New controller did not default Off");
+        var authoring=Map.of("selection_mode",1.0,"dispatchDamage",1.0,"dispatchDamageThreshold",62.5,
+                "dispatchDamageWindow",46.0,"dispatchObstacle",1.0,"dispatchObstacleDistance",5.75,"dispatchInterrupt",1.0);
+        h.assertTrue(encodedMoveEdit(h,heart,table,player,menu,"selection_mode",authoring.get("selection_mode")),
+                "Could not set Priority before configuring interruption");
+        for(String key:List.of("dispatchDamage","dispatchDamageThreshold","dispatchDamageWindow","dispatchObstacle",
+                "dispatchObstacleDistance","dispatchInterrupt")) {
+            h.assertTrue(encodedMoveEdit(h,heart,table,player,menu,key,authoring.get(key)),"Could not configure "+key);
+        }
+        h.assertTrue(encodedMoveEdit(h,heart,table,player,menu,"obstacle_mark",0)
+                && MarkingSessions.select(player,heart.getBlockPos().east(),Direction.EAST),"Could not create saved obstacle geometry");
+        var authoredMark=rule.obstacleMark();
+        h.assertTrue(menu.action(player,heart.modules().revision(),table.id(),"edit","ignoreConditions",1,""),
+                "Outer property rejected switch");
+        var timing=Set.of("dispatchWeight","dispatchCooldown","dispatchBusy","dispatchRest","dispatchRepeat");
+        for(var field:ModuleFields.moveRules()) {
+            if(timing.contains(field.key()))continue;
+            double original=rule.value(field.key());
+            h.assertTrue(!encodedMoveEdit(h,heart,table,player,menu,field.key(),field.min())
+                    && rule.value(field.key())==original,"Server accepted locked condition edit: "+field.key());
+        }
+        for(String key:List.of("obstacle_mark","obstacle_preview","obstacle_clear")) {
+            h.assertTrue(!encodedMoveEdit(h,heart,table,player,menu,key,0),"Server accepted locked obstacle action: "+key);
+        }
+        for(String key:timing) {
+            h.assertTrue(encodedMoveEdit(h,heart,table,player,menu,key,key.equals("dispatchRepeat")?1:37),
+                    "Timing or weight locked with ignored conditions: "+key);
+        }
+        h.assertTrue(encodedMoveEdit(h,heart,table,player,menu,"selection_mode",0)
+                && encodedMoveEdit(h,heart,table,player,menu,"selection_mode",1),"Selection mode locked with ignored conditions");
+        var loaded=VirtualModule.load(table.save());
+        var loadedMove=loaded.moveSet().get(0);
+        h.assertTrue(ModuleMoveSet.ignoresConditions(loaded)&&loadedMove.priority()&&loadedMove.config().value("dispatchWeight")==37,
+                "Controller switch, priority or weight was lost on reload");
+        var legacy=table.save();
+        legacy.getCompound("Settings").remove("ignoreConditions");
+        h.assertTrue(!ModuleMoveSet.ignoresConditions(VirtualModule.load(legacy)),"Legacy controller forced unconditional selection");
+        h.assertTrue(loadedMove.config().save().equals(rule.save())&&authoredMark.equals(loadedMove.config().obstacleMark()),
+                "Ignoring conditions changed authored settings or marks during save/reload");
+        h.assertTrue(menu.action(player,heart.modules().revision(),table.id(),"edit","ignoreConditions",0,"")
+                && encodedMoveEdit(h,heart,table,player,menu,"dispatchDamageThreshold",67.5)
+                && encodedMoveEdit(h,heart,table,player,menu,"dispatchObstacleDistance",6.25)
+                && encodedMoveEdit(h,heart,table,player,menu,"dispatchInterrupt",0)
+                && encodedMoveEdit(h,heart,table,player,menu,"obstacle_clear",0),"Clearing Ignore did not unlock reaction settings");
+        h.succeed();
+    }
+
+    private static boolean encodedMoveEdit(GameTestHelper h,HeartBlockEntity heart,VirtualModule table,
+                                            ServerPlayer player,HeartDashboardMenu menu,String key,double value) {
+        var action=new ModuleNetworking.Action(1,heart.modules().revision(),table.id(),"move_set",key,value,"0");
+        var buffer=new RegistryFriendlyByteBuf(Unpooled.buffer(),h.getLevel().registryAccess());
+        try {
+            ModuleNetworking.Action.CODEC.encode(buffer,action);
+            var decoded=ModuleNetworking.Action.CODEC.decode(buffer);
+            h.assertTrue(decoded.equals(action),"Codec changed Move Set request: "+key);
+            return menu.action(player,decoded.revision(),decoded.module(),decoded.operation(),decoded.key(),decoded.value(),decoded.text());
+        } finally {
+            buffer.release();
+        }
+    }
     @GameTest(template="combat",batch="moveset_ignore_validity")
     public static void IgnoringConditionsStillRejectsInvalidActionsAndDisabledControllers(GameTestHelper h){var heart=fixture(h);var arrow=heart.modules().add("arrow");var table=heart.modules().add("move_set");table.moveSet().edit("add",0,"",heart.modules());table.moveSet().edit("action_add",0,"0|"+arrow.id(),heart.modules());table.edit("ignoreConditions",1,"");heart.tryActivate(TestActors.creative(h.getLevel()));var runtime=new ModuleMoveSet();runtime.tick(heart);h.assertTrue(!runtime.powered(arrow.id())&&ModuleMoveSet.status(table.moveSet().get(0),heart).equals("unavailable"),"Ignored conditions bypassed missing Mark");heart.modules().remove(arrow.id());h.assertTrue(ModuleMoveSet.status(table.moveSet().get(0),heart).equals("missing"),"Missing action accepted");var output=heart.modules().add("wireless_redstone");table.moveSet().edit("action_delete",0,"0|0",heart.modules());table.moveSet().edit("action_add",0,"0|"+output.id(),heart.modules());table.edit("enabled",0,"");runtime.tick(heart);h.assertTrue(!runtime.powered(output.id()),"Disabled controller forced activation");h.succeed();}
 }

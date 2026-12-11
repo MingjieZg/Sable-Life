@@ -10,6 +10,7 @@ import net.minecraft.world.entity.*;
 import net.minecraft.network.syncher.*;
 import net.minecraft.nbt.CompoundTag;
 import dev.sablelife.SableLife;
+import dev.sablelife.module.MoveOutcome;
 import dev.sablelife.module.ProjectileTracer;
 import dev.sablelife.module.VirtualModule;
 import dev.sablelife.compat.sable.SableBodyProbe;
@@ -17,7 +18,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 
 /** Non-pickup module projectile; only its own impacts bypass hurt frames. */
-public final class ModuleArrow extends Arrow {
+public final class ModuleArrow extends Arrow implements AttackHitCredit.MoveProjectile {
     private static final EntityDataAccessor<ItemStack> APPEARANCE = SynchedEntityData.defineId(ModuleArrow.class, EntityDataSerializers.ITEM_STACK);
     private static final EntityDataAccessor<Float> HITBOX = SynchedEntityData.defineId(ModuleArrow.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> SIZE = SynchedEntityData.defineId(ModuleArrow.class, EntityDataSerializers.FLOAT);
@@ -35,6 +36,19 @@ public final class ModuleArrow extends Arrow {
     private dev.sablelife.sound.SoundTimeline landingSound = new dev.sablelife.sound.SoundTimeline();
     private boolean customLandingSound, suppressNativeLanding;
     private net.minecraft.core.BlockPos edgeBlock;
+    private MoveOutcome.Attempt moveAttempt;
+    private boolean resolvingEntityImpact;
+
+    @Override public MoveOutcome.Attempt moveAttempt() { return moveAttempt; }
+    @Override public void moveAttempt(MoveOutcome.Attempt attempt) { moveAttempt = attempt; }
+    @Override public void onAddedToLevel() {
+        super.onAddedToLevel();
+        if (moveAttempt != null) moveAttempt.start();
+    }
+    @Override public void onRemovedFromLevel() {
+        if (moveAttempt != null && !resolvingEntityImpact) moveAttempt.abandon();
+        super.onRemovedFromLevel();
+    }
     public ModuleArrow(EntityType<? extends ModuleArrow> type, Level level) { super(type, level); refreshDimensions(); }
     public ModuleArrow(Level level, double x, double y, double z, ItemStack arrow, ItemStack weapon) {
         this(SableLife.MODULE_ARROW.get(), level); setPos(x, y, z);
@@ -184,6 +198,7 @@ public final class ModuleArrow extends Arrow {
         try { super.onHitBlock(hit); }
         finally { suppressNativeLanding = false; }
         playLandingSound(hit);
+        AttackHitCredit.resolveShot(this);
     }
     @Override public void playSound(net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
         if (suppressNativeLanding && sound == getHitGroundSoundEvent()) return;
@@ -192,13 +207,19 @@ public final class ModuleArrow extends Arrow {
     @Override protected void onHitEntity(EntityHitResult hit) {
         recordTracerImpact(hit);
         emitSurfaceField(hit);
-        if (hit.getEntity() instanceof LivingEntity target) {
-            float before=target.getHealth();
-            int previous = target.invulnerableTime;
-            target.invulnerableTime = 0;
-            try { super.onHitEntity(hit); }
-            finally { if (target.isAlive()) target.invulnerableTime = Math.max(previous, target.invulnerableTime); }
-            AttackHitCredit.record(this,Math.max(0,before-target.getHealth()));
-        } else super.onHitEntity(hit);
+        resolvingEntityImpact = true;
+        try {
+            if (hit.getEntity() instanceof LivingEntity target) {
+                float before=target.getHealth();
+                int previous = target.invulnerableTime;
+                target.invulnerableTime = 0;
+                try { super.onHitEntity(hit); }
+                finally { if (target.isAlive()) target.invulnerableTime = Math.max(previous, target.invulnerableTime); }
+                AttackHitCredit.record(this,Math.max(0,before-target.getHealth()));
+            } else super.onHitEntity(hit);
+        } finally {
+            resolvingEntityImpact = false;
+            if (isRemoved()) AttackHitCredit.resolveShot(this);
+        }
     }
 }

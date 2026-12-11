@@ -5,6 +5,7 @@ import dev.sablelife.module.ModuleAvailability;
 import dev.sablelife.module.ProjectileTracer;
 import dev.sablelife.module.ModuleHoming;
 import dev.sablelife.module.ModuleMoveSet;
+import dev.sablelife.module.MoveOutcome;
 import dev.sablelife.module.ModuleTargets;
 import dev.sablelife.module.SightMemory;
 import dev.sablelife.module.VirtualModule;
@@ -24,7 +25,7 @@ import net.minecraft.world.phys.*;
 import java.util.UUID;
 
 /** Server swept collision; bullets have no gravity, shells share preview physics. */
-public final class ModuleShot extends Entity implements ItemSupplier {
+public final class ModuleShot extends Entity implements ItemSupplier, AttackHitCredit.MoveProjectile {
     private static final EntityDataAccessor<ItemStack> ITEM = SynchedEntityData.defineId(ModuleShot.class, EntityDataSerializers.ITEM_STACK);
     private static final EntityDataAccessor<Integer> KIND = SynchedEntityData.defineId(ModuleShot.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<org.joml.Vector3f> ITEM_ROTATION = SynchedEntityData.defineId(ModuleShot.class, EntityDataSerializers.VECTOR3);
@@ -66,6 +67,18 @@ public final class ModuleShot extends Entity implements ItemSupplier {
     private boolean homingRangeAtHover;
     private ModuleHoming.Salvo homingSalvo;
     private HeartBlockEntity homingHeart;
+    private MoveOutcome.Attempt moveAttempt;
+
+    @Override public MoveOutcome.Attempt moveAttempt() { return moveAttempt; }
+    @Override public void moveAttempt(MoveOutcome.Attempt attempt) { moveAttempt = attempt; }
+    @Override public void onAddedToLevel() {
+        super.onAddedToLevel();
+        if (moveAttempt != null) moveAttempt.start();
+    }
+    @Override public void onRemovedFromLevel() {
+        if (moveAttempt != null) moveAttempt.abandon();
+        super.onRemovedFromLevel();
+    }
     public boolean homingProjectile() { return entityData.get(KIND)==3; }
     public boolean summonedHomingProjectile() { return homingConfig != null && homingConfig.emitter() != null; }
     boolean transientSummonedProjectile() { return summonedMortar || summonedHomingProjectile(); }
@@ -177,7 +190,7 @@ public final class ModuleShot extends Entity implements ItemSupplier {
                 homingSound(world,"fireSound");
             }
         }
-        if(++homingFlightAge > (int)homingConfig.value("homingLife")) { discard(); return false; }
+        if(++homingFlightAge > (int)homingConfig.value("homingLife")) { finishFlight(); return false; }
         if(homingTarget==null) { discard(); return false; }
         var target = ModuleTargets.resolve(world, homingTarget, owner);
         if (target == null || target.isRemoved() || !ModuleHoming.eligible(target, homingConfig)) {
@@ -328,7 +341,7 @@ public final class ModuleShot extends Entity implements ItemSupplier {
             setPos(end); return;
         }
         if (level() instanceof ServerLevel world) {
-            if ((!homingProjectile() && ++age > 600) || traveled >= range || end.y < world.getMinBuildHeight() - 32) { discard(); return; }
+            if ((!homingProjectile() && ++age > 600) || traveled >= range || end.y < world.getMinBuildHeight() - 32) { finishFlight(); return; }
             double remaining = range - traveled;
             if (velocity.length() > remaining) end = start.add(velocity.normalize().scale(remaining));
             boolean summoned = transientSummonedProjectile();
@@ -368,7 +381,7 @@ public final class ModuleShot extends Entity implements ItemSupplier {
                         || loadedProjectilePath(world, stop, stop, blast.getFloat("Radius") + 2)) {
                     ModuleBlast.explode(world, this, stop, blast);
                 }
-                discard(); return;
+                finishFlight(); return;
             }
             traveled += start.distanceTo(end);
             if (tracer == null) {
@@ -378,6 +391,10 @@ public final class ModuleShot extends Entity implements ItemSupplier {
                     ShotTrajectory.trace(world, end, velocity.add(0, -ShotTrajectory.GRAVITY, 0)).landing(), blast.getFloat("Radius"), mortarWarningColor);
         }
         setPos(end); if (mortar()) setDeltaMovement(velocity.add(0, -ShotTrajectory.GRAVITY, 0));
+    }
+    private void finishFlight() {
+        AttackHitCredit.resolveShot(this);
+        discard();
     }
     @Override protected void addAdditionalSaveData(CompoundTag tag) {
         if (!entityData.get(ITEM).isEmpty()) tag.put("Item", entityData.get(ITEM).save(level().registryAccess()));

@@ -1,148 +1,157 @@
 # Updates from 0.1.320 to the current build
 
-## 0.1.470 branch test build
+## 0.1.500
 
-### Rendering compatibility
+This list covers the 0.1.470 test cycle and the changes added for 0.1.500.
 
-- Fixed Light Source failing to illuminate blocks with shaders disabled in modpacks that enable stencil on the main render target. The depth copy now uses the same format as the main target.
-- Fixed structure health bars disappearing while their names remained visible with shaders enabled. Bars and names now render in the same pass and still respect block occlusion.
-- Fixed multiple structure health bars sometimes showing the same fill with Iris installed and shader packs disabled. Each bar now uses its own health fraction.
+### Signal Modules and Wireless Channels
 
-### Override protection and server factions
+#### Move Sets
 
-- The Override Tool shows why a core cannot be overridden, including ownership, faction membership and the target whitelist. After enabling Allow Override, select one or more Protected modules on Core Settings page 7. An active trigger on any selected module prevents or interrupts charging. Entry 168.
-- Factions administrators create from the core's faction page display Created by Server. The creature joins the new faction, and the administrator can join separately in Details. Existing player factions retain their owners. Entry 169.
+- Open Conditions from a move to see its name above a paged, two-column editor. Priority mode, weight, cooldown and rest after the move are on the Timing tab. Conditions can check a wireless channel's power or rising edge, the previous move's hit, miss, interruption or completion, actual damage to a marked substructure, the core's motion or ground contact, and the number of uses in the current health phase. Existing moves keep their behavior. Enabled conditions must all pass, and a reaction move can also require a target. Entry 179.
+- Choose a wireless channel on this core, the required signal and an optional previous move result. Set the result to No requirement to use the channel alongside any other enabled conditions. Condition labels use consistent alignment and spacing.
+- Hit and Miss read confirmed outcomes from direct Flame, Melee, Pulse, Arrow, Gun, Mortar and Homing actions. In-flight attacks stay pending, and unresolved attacks stay unconfirmed. Completed and Interrupted follow the move timeline.
+- Interrupt current move now sits beside Consecutive repeats in Timing. Any eligible Priority reaction move can use the existing interruption rules.
+- In a move's Conditions editor, set up terrain obstacle detection by marking a face and setting the detection distance, width and height. The box follows the core and survives the loss of the marked block. A priority move with Interrupt current move enabled can take over from a weighted move or a later priority move when it detects terrain. Detection must clear before the same box can trigger another move. Entry 171.
+- Damage detection in a move's Conditions editor defaults to Off. When enabled, it counts actual HP lost, including during other moves, and qualifies the move at 80 HP lost in the most recent 4 seconds with the default settings. A zero window keeps accumulating while the Move Set is active. A move can qualify without a living target, subject to applicable health phase and obstacle conditions. Priority moves with Interrupt current move enabled use the existing interruption order. Minimum move time sets the reaction's minimum duration. The Move Set shares one damage history, clears it when a damage-triggered move starts, and resumes tracking after that move and its cooldown end. Entry 177.
+- Turn on Ignore conditions when selecting moves to bypass move conditions, including target, health phase, obstacle and damage checks. The condition controls, obstacle marking actions and conditional interruption are dimmed. Saved settings are kept, and accumulated damage and obstacle state clear. Priority, weight, cooldown, timing and action validity still apply. Entry 178.
 
-### Long-range attacks and module previews
-
-- Lasers, sword slashes, flamethrowers, earthquake waves, ground strikes, sphere blasts and directional pulls support up to 256 blocks of reach. Mortars, homing shots, mines deployed at a target, and target-centered earthquake waves can acquire targets up to 256 blocks away. Explosion and mine detection radii are separate settings. Entry 167.
-- Module previews are visible within 256 blocks of a valid marker or relevant limb. Remote previews still require access to the core.
-
-### Core Settings addon API
-
-- Java addons can register pages with toggles, integers and decimal fields for Heart, Survival Heart or Redstone Cores. Pages sort by ID after the built-in pages, starting at page 8 for a Heart Core. Each core saves values by page and field ID and keeps them when an addon is removed. Entry 158. [Addon API guide](MODULE_ADDON_API.md#core-settings-pages)
-- Addon modules can read their core's registered settings. Addons can listen for server-side core deaths, read internal channels, contribute held module outputs, and pulse a loaded core in the same dimension. Entry 159. [Addon integration guide](MODULE_ADDON_API.md#internal-wireless-channels)
-- Addon pages support localized descriptions and option pickers with stable saved IDs. Addons can read loaded core status, effective factions and existing Target Sensor selections, and check whether a known target passes shared targeting rules. Entry 160. [Core query API](MODULE_ADDON_API.md#core-status-and-target-queries)
-- Addons can search for targets by radius, type and line of sight using existing core rules. Equal searches within a tick share a result. Server events report completed core activation, release and override success. Entry 161. [Target search](MODULE_ADDON_API.md#search-for-targets) · [Core events](MODULE_ADDON_API.md#other-core-lifecycle-notifications)
-- The optional API Demo addon adds a Heart Core settings page and one signal module to try target search, internal pulses, held signals and nearby lifecycle messages. Entry 162. [Try the demo](MODULE_ADDON_API.md#try-the-01470-api-demo)
-
-### Interface
-
-- The dashboard's module search field matches the width and edges of Core settings. The Module Manager button's left edge aligns with Wireless Channel.
-
-- Removed the lighter strip behind the red and blue frequency slots and made the space above and below that row equal. In the Manual, Language, UI density and Back now share column widths and edges with Guides, Attacks and Functions respectively.
-- The Add Module screen has a UI density control aligned with Functions, and Back aligns with Presets.
-- Target Sensor groups Radius, Inner detection radius and Front end radius. The first three dashboard buttons are the same width on Heart and Survival Heart Cores, and Release aligns on the left with module help. On Redstone Cores, Language and UI density sit next to Close.
-
-### Signals
-
-- Programmable Pulse Sequence reset settings now use a channel number. Set 0 to disable reset. New bindings use the selected channel's mode. Existing bindings retain their input until the channel number is confirmed again. Manual revision 304.
-
-### Light Source
-
-- The light radius can reach 48 blocks, matching the distance at which players receive the light. The default radius is 8 blocks. Older clients connected to an updated server render up to 16 blocks. Entry 170.
-- The Light Source function module casts colored light from a marked face as the structure moves. Each light has independent brightness and radius. Choose Steady, Flashing, or Color gradient and control activation with wireless channels or Move set. The flash period ranges from 0.10 to 60 seconds and defaults to 1 second.
-- A gradient supports up to 12 colors with separate hold and transition times. Loop gradient returns to the first color. Turn it off to hold the last color until the trigger ends. Mob spawning uses world lighting. Manual revision 303.
-- The gradient color list centers the slim reorder arrows and the grip to the left of each color.
-- New Light Source modules default to brightness 15. The gradient editor button reads **+Add Color**.
-- With Iris 1.8.14-beta.1, Light Source works with shader packs enabled or disabled. The client adds color to visible surfaces after the shader pack composites the scene. Manual revision 304.
-- Gradient colors, order, and timings save automatically. Back saves the last valid change before returning.
-- Panel buttons center visible glyphs horizontally and vertically, including the Heart Core experience unit, the Blueprint Faction confirmation, and manual illustrations. Protected-block icons and the tank dump confirmation icon are centered in their controls.
-
-### Command help
-
-- `/sablelife help` uses separate colors for commands and parameters in chat, with descriptions in white.
-
-### Redstone signal strength display
-
-- Wireless Redstone ramp endpoints and other redstone signal strength inputs display whole numbers. Scrolling adjusts strength one level at a time. Ramp, pulse, and buffer durations still show two decimal places.
-
-### Wireless channels and Signal Logic fixes
+#### Wireless Redstone and Programmable Pulses
 
 - Marked faces on Wireless Redstone modules and Wireless Channels notify only the receiver on that face. This prevents an unrelated zero-strength update from cutting thrust on a Synaxis jet. Multiple marked faces still work together, shared faces use the highest signal strength, and All faces mode still updates all six neighbors.
 - Rapid forward and backward mode clicks on the Wireless Channel and Sequence screens apply in order, even before the previous change appears.
 - Editing a wireless channel keeps active signals on other channels running. Reapplying a setting with the same value leaves the signal state intact.
 - Renaming a Signal Logic module or changing its group preserves its input edge history and any pulse already in progress.
-
-### Personal module presets
-
-- Saving, deleting, or reordering other personal presets preserves presets whose datapack or Java addon is missing. They appear again when their module definitions are available.
-
-### Core settings and Refuel layout (local maintenance)
-
-- Allow Override and the charge, duration and cooldown inputs are available below Detached limb cleanup on page 7 of Creative Heart Core settings. Turning Allow Override off disables those inputs and keeps the saved times. Manual revision 297.
-- Creative Heart Core settings add Override output channel on page 7. A successful takeover sends one strength-15, one-second pulse to the chosen enabled wireless channel (1–65535) in either Sequence mode. The default, 0, disables the output. A mechanical lock and amethyst chime confirm the takeover. The operator hears a private warning once with 3 seconds left, and a low sound marks the end. Entry 148, manual revision 301.
-- The Override Tool plays a low metallic click and a harp note together once per second while charging. The harp climbs the scale in distinct steps and grows louder as the charge progresses.
-- The Override HUD stays visible as your aim grazes the creature’s edge or crosses a narrow gap within a margin of up to 0.8 blocks. Preview still requires a clear line of sight. Charging requires aiming directly at a valid body block within interaction reach.
-- The Override Tool sits lower and appears smaller in first person, leaving more of the view clear.
-- Java addons can extend `OverrideToolItem` to share the built-in charge, takeover and feedback. They can keep the built-in HUD or use `CoreOverrideClientApi` to draw their own. Entry 148. [Override API guide](MODULE_ADDON_API.md#heart-core-override)
-- Refuel uses tighter spacing between the bucket input, tank, dump button and bucket output. The output aligns with the item fuel input row, and the tank has evenly spaced graduations with equal top and bottom margins.
-- Death instant adds Y offset (blocks) for playing its particles and sound above or below the center of the connected body. It ranges from −64 to 64 blocks and defaults to 0. Preview uses the offset, and Restore resets it. Vanish effects after the delay have their own settings. Entry 155, manual revision 297.
-- Restore and Preview share a row on both death effects pages and align with the outer edges of Release and Back.
-
-### Wild Encounter Tool
-
-- The Wild Encounter Tool uses a thin 3D model in third person, matching the Command Wand's held length. Its first-person pose and inventory icon stay the same.
-- Preview ahead and Test spawn ask you to retry while crafting-table protection is indexing. If surrounding unloaded chunks lack protection records, the message asks you to load those chunks first.
-
-### Inspection Tool
-
-- Use Search modules at the top of Module previews to filter by name as you type. Selected modules stay checked when hidden by the filter. Manual revision 298.
-
-### Terminology and instructions (local maintenance, unreleased)
-
+- Programmable Pulse Sequence reset settings now use a channel number. Set 0 to disable reset. New bindings use the selected channel's mode. Existing bindings retain their input until the channel number is confirmed again. Manual revision 304.
 - All five Wireless Channel modes use the “Channel:” prefix. The two module-output modes use their original labels, “Channel: sequence / internal” and “Channel: sequence / external TX”. Both take output from signal-producing modules, including Pulse Sequence. Manual revision 302.
-- Current instructions consistently use Target Alignment and Heart Core. The channel rename help identifies the Enter key correctly. Target Sensor summaries, forward/backward alignment outputs and Linear Movement collision descriptions match their current behavior. Manual revision 280.
-- Item and fluid refueling settings are described separately: an empty item material list only disables item refueling. The README source version is now 0.1.470. Configuration keys, module IDs, channel modes and save fields are unchanged; no feature entry is added.
+- Wireless Redstone ramp endpoints and other redstone signal strength inputs display whole numbers. Scrolling adjusts strength one level at a time. Ramp, pulse, and buffer durations still show two decimal places.
+- Removed the lighter strip behind the red and blue frequency slots and made the space above and below that row equal.
 
-### Summoned Weapon
+#### Target Sensor
 
-- Deployed summoned mines and weapons waiting to deploy follow wireless channel renumbering. Deleting their output channel clears the output.
-- A summoned mortar shell can create its linked Surface Field after the weapon expires. The field keeps its own duration.
-- Summoned homing projectiles share the server limits for other projectiles. `maximumProjectilesPerCreature` defaults to 2048 per core, and `maximumProjectilesPerWorld` defaults to 8192 per dimension. A salvo waits until all its projectiles fit under both limits. Manual revision 289.
-- Mortar, Sphere Blast, Sensor Mine and Hovering Homing Salvo can be used as attack templates. Target-position mortars and homing shots can use the weapon's selected target. Sphere charges hold their cast position, and weapon expiry clears its pending charge and homing shots. Each weapon can deploy one mine batch. The mines outlive their weapon and share the core's 64-mine cap. Manual revision 288.
+- Target Sensor groups Radius, Inner detection radius and Front end radius together.
 
-### Projectiles and Survival Energy
+### Attack Modules
 
-- Gun shots, mortar shells and standalone homing salvos settle Energy for projectiles that spawn. The core receives an Energy refund for projectiles rejected by the shared limits.
-- Summoned mortar shells and homing shots are removed when their chunk stops tracking them, returning their shared capacity.
+#### Attack Range, Targeting and Earthquake Wave
 
-### Attack targeting and Earthquake wave
-
+- Lasers, sword slashes, flamethrowers, earthquake waves, ground strikes, sphere blasts and directional pulls support up to 256 blocks of reach. Mortars, homing shots, mines deployed at a target, and target-centered earthquake waves can acquire targets up to 256 blocks away. Explosion and mine detection radii are separate settings. Entry 167.
 - Newly added built-in attack modules with the shared Target type setting default to All. Grab and Movement Freeze default to Players and mobs. Target whitelists and faction filters still apply. Existing modules keep their saved target or their original default.
 - Earthquake wave can reverse its travel. Rings close inward from the outer edge, and lines travel from the far end to the release point. Damage and visuals follow the reversed front, and horizontal push follows its direction. Area takes effect all at once. Launch height goes up to 32 blocks, defaults to 3, and scrolls in 0.25-block steps. Entry 156, manual revision 300.
 
-### Sensor Mine
+#### Sensor Mine
 
-- New mines default to Arc toss with a 0.75-block detection radius. With the new defaults and the default Energy multiplier, a Survival Heart Core pays 21 Energy to deploy one mine. Existing mines retain their deployment method and radius.
-- Added Release sound. Arc toss plays it at launch. Effect then deploy plays it at the first landing site before the effects start. It plays once per batch and defaults to a dispenser's empty click on new mines. Manual revision 291.
-- Preview displays the configured item at up to three landing points marked with blast rings. On new mines, the default Heavy Weighted Pressure Plate is about 0.3 blocks across. Existing mines keep their saved size. Manual revision 287.
-- Preview shows red rings for the blast radii of up to three mines near the crosshair. Blast particles can use a separate range. All estimated landing points retain their pink markers. Yellow shows the detection radius in Single point mode and the layout in other modes. Manual revision 286.
-- Release position adds At target's feet. On trigger, the batch centers on an eligible target and lands on loaded ground below. A target assigned by Move set or a command must still qualify. The marked face sets layout direction and the arc launch point. Landing sites stay fixed once selected. Existing configurations and Survival Heart Cores use Marked point. Manual revision 285.
-- Choose trigger and arming sounds separately. New mines play a stone pressure plate click together with an explosion sound on detonation by default. Custom blast particles can use Center, Disk, Ring or Upper hemisphere. The pattern and visual radius affect the animation. Each blast applies the chosen status effects at their configured levels and durations once per eligible target in range, including at zero blast damage. The usual Survival Heart Core effect restrictions apply. Manual revision 284.
-- Vertical launch sets an approximate launch height on detonation independently of Blast knockback. It ranges from 0 to 32 blocks, defaults to 0, and scrolls in 0.25-block steps. Set Blast damage to 0 to make a single-use jump pad for eligible targets. Manual revision 300.
-- Choose Direct, Arc toss, or Effect then deploy. Triggering fixes the landing sites. The arc passes through the deploying build and leaves a customizable trail with thin smoke by default. Effect then deploy shows particles at the sites first. Both delayed modes have a deployment time, and skip sites that unload or lose support. Lifetime and arming delay start when mines land or appear. Older configurations without a saved method keep Direct.
-- Ring can fill its interior with 1–32 mines per batch using uniform or random placement. Edge placement still uses spacing. Pending and airborne mines count toward the 64-per-core cap. Blast knockback is adjustable and defaults to 0. Manual revision 282.
-- Line mode can rotate the layout around its deployment center from −180° to 180°. Preview and deployment use the same angle. Existing settings default to 0°. Manual revision 281.
 - Each activation deploys a batch of mines from a marked face onto loaded ground below. Choose Point, Line, Rectangle or Ring, with even or random spacing. Preview shows available sites. A batch can deploy up to 32 mines and a core can keep up to 64 active.
 - Lifetime starts at deployment. Set the arming delay, detection radius and blast radius independently. Mines use faction and target lists, can pulse an internal wireless channel and can display an item or block sample. Terrain damage defaults to Off.
+- New mines default to Arc toss with a 0.75-block detection radius. With the new defaults and the default Energy multiplier, a Survival Heart Core pays 21 Energy to deploy one mine. Existing mines retain their deployment method and radius.
+- Choose Direct, Arc toss, or Effect then deploy. Triggering fixes the landing sites. The arc passes through the deploying build and leaves a customizable trail with thin smoke by default. Effect then deploy shows particles at the sites first. Both delayed modes have a deployment time, and skip sites that unload or lose support. Lifetime and arming delay start when mines land or appear. Older configurations without a saved method keep Direct.
+- Release position adds At target's feet. On trigger, the batch centers on an eligible target and lands on loaded ground below. A target assigned by Move set or a command must still qualify. The marked face sets layout direction and the arc launch point. Landing sites stay fixed once selected. Existing configurations and Survival Heart Cores use Marked point. Manual revision 285.
+- Line mode can rotate the layout around its deployment center from −180° to 180°. Preview and deployment use the same angle. Existing settings default to 0°. Manual revision 281.
+- Ring can fill its interior with 1–32 mines per batch using uniform or random placement. Edge placement still uses spacing. Pending and airborne mines count toward the 64-per-core cap. Blast knockback is adjustable and defaults to 0. Manual revision 282.
+- Added Release sound. Arc toss plays it at launch. Effect then deploy plays it at the first landing site before the effects start. It plays once per batch and defaults to a dispenser's empty click on new mines. Manual revision 291.
+- Choose trigger and arming sounds separately. New mines play a stone pressure plate click together with an explosion sound on detonation by default. Custom blast particles can use Center, Disk, Ring or Upper hemisphere. The pattern and visual radius affect the animation. Each blast applies the chosen status effects at their configured levels and durations once per eligible target in range, including at zero blast damage. The usual Survival Heart Core effect restrictions apply. Manual revision 284.
+- Vertical launch sets an approximate launch height on detonation independently of Blast knockback. It ranges from 0 to 32 blocks, defaults to 0, and scrolls in 0.25-block steps. Set Blast damage to 0 to make a single-use jump pad for eligible targets. Manual revision 300.
 - A triggered mine can release a linked Persistent area damage effect. Overlapping fields from the same mine module share the sustained damage interval. Survival Heart Cores pay per accepted landing site on activation and pay separately for the linked field. Entry 152, manual revision 279.
+- Preview shows red rings for the blast radii of up to three mines near the crosshair. Blast particles can use a separate range. All estimated landing points retain their pink markers. Yellow shows the detection radius in Single point mode and the layout in other modes. Manual revision 286.
+- Preview displays the configured item at up to three landing points marked with blast rings. On new mines, the default Heavy Weighted Pressure Plate is about 0.3 blocks across. Existing mines keep their saved size. Manual revision 287.
 
-### Weak points for Part Damage Modifier
+#### Summoned Weapons and Projectiles
 
-- New weak points default to Whole block and accept hits from any side of the marked block. Switch to Single face to reuse the marked side and optionally narrow it to a circle with a radius and offsets. Rectangle uses Melee's two-mark workflow to cover up to 32×32 blocks with aligned corner marks on the same part.
-- Vanilla melee, direct projectiles and attacks with a precise block impact can activate weak point rules. Matching weak point rules take precedence over whole-body and part rules. Existing saves retain their selected weak point area. Entry 151, manual revision 278.
+- Mortar, Sphere Blast, Sensor Mine and Hovering Homing Salvo can be used as attack templates. Target-position mortars and homing shots can use the weapon's selected target. Sphere charges hold their cast position, and weapon expiry clears its pending charge and homing shots. Each weapon can deploy one mine batch. The mines outlive their weapon and share the core's 64-mine cap. Manual revision 288.
+- Deployed summoned mines and weapons waiting to deploy follow wireless channel renumbering. Deleting their output channel clears the output.
+- A summoned mortar shell can create its linked Surface Field after the weapon expires. The field keeps its own duration.
+- Summoned homing projectiles share the server limits for other projectiles. `maximumProjectilesPerCreature` defaults to 2048 per core, and `maximumProjectilesPerWorld` defaults to 8192 per dimension. A salvo waits until all its projectiles fit under both limits. Manual revision 289.
+- Gun shots, mortar shells and standalone homing salvos settle Energy for projectiles that spawn. The core receives an Energy refund for projectiles rejected by the shared limits.
+- Summoned mortar shells and homing shots are removed when their chunk stops tracking them, returning their shared capacity.
 
-### Block Interaction held item
+### Function Modules
 
-- The Use item control in the module panel now labels the supported items as “Block and Dye only.” The Russian manual covers stock, World placement and the server switch.
+#### Light Source
+
+- The Light Source function module casts colored light from a marked face as the structure moves. Each light has independent brightness and radius. Choose Steady, Flashing, or Color gradient and control activation with wireless channels or Move set. The flash period ranges from 0.10 to 60 seconds and defaults to 1 second.
+- The light radius can reach 48 blocks, matching the distance at which players receive the light. The default radius is 8 blocks. Older clients connected to an updated server render up to 16 blocks. Entry 170.
+- New Light Source modules default to brightness 15. The gradient editor button reads **+Add Color**.
+- A gradient supports up to 12 colors with separate hold and transition times. Loop gradient returns to the first color. Turn it off to hold the last color until the trigger ends. Mob spawning uses world lighting. Manual revision 303.
+- The gradient color list centers the slim reorder arrows and the grip to the left of each color.
+- Gradient colors, order, and timings save automatically. Back saves the last valid change before returning.
+- With Iris 1.8.14-beta.1, Light Source works with shader packs enabled or disabled. The client adds color to visible surfaces after the shader pack composites the scene. Manual revision 304.
+- Fixed Light Source failing to illuminate blocks with shaders disabled in modpacks that enable stencil on the main render target. The depth copy now uses the same format as the main target.
+
+#### Block Interaction
 
 - Enable Use item and open the item slots to use dyes or block items. Dyes recolor supported Create: Lightworks lamps and the Laser Pointer bundled with Create Aeronautics. Block items place once per trigger using the marked face. Use item defaults to Off for empty-hand right-clicks on vanilla wooden doors, trapdoors, fence gates, buttons, and levers.
+- The Use item control in the module panel now labels the supported items as “Block and Dye only.” The Russian manual covers stock, World placement and the server switch.
 - All three core types have a 9 × 3 stock grid. Load or withdraw items in the grid. The read-only Use item slot above it shows the item the module will use. The module uses the first occupied slot from left to right, top to bottom, and moves on when it empties. Each successful placement spends one item. Dye consumption follows the target's rules.
 - A Heart Core can keep using a sample saved in an older version until you load real stock. Adding stock switches the module to stock and saves the change. Once switched, an empty inventory skips the action. New modules use stock. Turning Use item off keeps the inventory contents. Entry 165, manual revision 306.
 - Datapacks can add blocks with native dye right-click interactions to the `sablelife:block_interaction_dye_targets` block tag. Blueprints and copied configurations carry module settings and saved samples. Real stock saves with the original core. Held item support was introduced in entry 150, manual revision 275.
 - In World mode, Block Interaction can place blocks in midair at Preview’s white cell. The placement cell is next to the reference block position on the marked side. Enlarging the interaction box does not add placement cells. Structure mode still needs a support block in the marked rigid body. Both modes follow native block placement rules and server permissions.
 - The `allowBlockInteractionPlacement` switch under `[modules]` in `sablelife-server.toml` defaults to `true`. Setting it to `false` disables placement in World and Structure modes on all three core types. Dye and empty-hand interactions stay available. Stored blocks can still be withdrawn and are skipped when the module selects dye. Entry 166, manual revision 307.
+
+#### Part Damage Modifier
+
+- New weak points default to Whole block and accept hits from any side of the marked block. Switch to Single face to reuse the marked side and optionally narrow it to a circle with a radius and offsets. Rectangle uses Melee's two-mark workflow to cover up to 32×32 blocks with aligned corner marks on the same part.
+- Vanilla melee, direct projectiles and attacks with a precise block impact can activate weak point rules. Matching weak point rules take precedence over whole-body and part rules. Existing saves retain their selected weak point area. Entry 151, manual revision 278.
+
+### Core Settings, Protection and Factions
+
+#### Terrain Collision and Floor Protection
+
+- Protect supporting floor now checks for landings during the same movement sweep used for collision breaking. For unusual feet, Core Settings lets you mark one or more protected foot zones that follow their respective parts. Entry 172.
+- Mark a foot protection area with a single click, then name it and set its X, Y and Z dimensions in the editor. Existing areas keep their bounds. Entry 173.
+- Each core supports up to 32 foot protection areas. Marked Substructure uses the actual collisions of the marked part. The X, Y and Z inputs are disabled in this mode, and the saved dimensions are available when switching back to a custom area. Terrain breaking uses the structure's actual scale, and floor protection can recognize landings from the preceding physics pose. Entry 174.
+- Enable Complete Protection under Marked Substructure to skip all core collision terrain breaking caused by that part, including plant destruction. It works with Protect supporting floor off. Other parts follow the core's collision settings, and attack modules follow their own block breaking settings. Turning off Marked Substructure also clears Complete Protection. Entry 176.
+- Collision terrain breaking can pause while a selected channel is powered and resume when it clears. Module terrain breaking follows each module's settings. Entry 175.
+
+#### Override and Factions
+
+- Allow Override and the charge, duration and cooldown inputs are available below Detached limb cleanup on page 7 of Creative Heart Core settings. Turning Allow Override off disables those inputs and keeps the saved times. Manual revision 297.
+- The Override Tool shows why a core cannot be overridden, including ownership, faction membership and the target whitelist. After enabling Allow Override, select one or more Protected modules on Core Settings page 7. An active trigger on any selected module prevents or interrupts charging. Entry 168.
+- Creative Heart Core settings add Override output channel on page 7. A successful takeover sends one strength-15, one-second pulse to the chosen enabled wireless channel (1–65535) in either Sequence mode. The default, 0, disables the output. A mechanical lock and amethyst chime confirm the takeover. The operator hears a private warning once with 3 seconds left, and a low sound marks the end. Entry 148, manual revision 301.
+- The Override Tool plays a low metallic click and a harp note together once per second while charging. The harp climbs the scale in distinct steps and grows louder as the charge progresses.
+- The Override HUD stays visible as your aim grazes the creature’s edge or crosses a narrow gap within a margin of up to 0.8 blocks. Preview still requires a clear line of sight. Charging requires aiming directly at a valid body block within interaction reach.
+- The Override Tool sits lower and appears smaller in first person, leaving more of the view clear.
+- Factions administrators create from the core's faction page display Created by Server. The creature joins the new faction, and the administrator can join separately in Details. Existing player factions retain their owners. Entry 169.
+
+#### Death Effects and Refueling
+
+- Death instant adds Y offset (blocks) for playing its particles and sound above or below the center of the connected body. It ranges from −64 to 64 blocks and defaults to 0. Preview uses the offset, and Restore resets it. Vanish effects after the delay have their own settings. Entry 155, manual revision 297.
+- Restore and Preview share a row on both death effects pages and align with the outer edges of Release and Back.
+- Refuel uses tighter spacing between the bucket input, tank, dump button and bucket output. The output aligns with the item fuel input row, and the tank has evenly spaced graduations with equal top and bottom margins.
+- The configuration guide describes item and fluid refueling separately. An empty item material list only disables item refueling. This documentation update applies to the existing configuration keys, module IDs, channel modes and save fields.
+
+### Tools, Interface and Manual
+
+#### Inspection, Wild Encounter and Commands
+
+- Module previews are visible within 256 blocks of a valid marker or relevant limb. Remote previews still require access to the core.
+- Use Search modules at the top of Module previews to filter by name as you type. Selected modules stay checked when hidden by the filter. Manual revision 298.
+- The Wild Encounter Tool uses a thin 3D model in third person, matching the Command Wand's held length. Its first-person pose and inventory icon stay the same.
+- Preview ahead and Test spawn ask you to retry while crafting-table protection is indexing. If surrounding unloaded chunks lack protection records, the message asks you to load those chunks first.
+- `/sablelife help` uses separate colors for commands and parameters in chat, with descriptions in white.
+
+#### Interface and Manual
+
+- The dashboard's module search field matches the width and edges of Core settings. The Module Manager button's left edge aligns with Wireless Channel.
+- The Add Module screen has a UI density control aligned with Functions, and Back aligns with Presets.
+- The first three dashboard buttons are the same width on Heart and Survival Heart Cores. Release aligns on the left with module help. On Redstone Cores, Language and UI density sit next to Close.
+- In the Manual, Language, UI density and Back match the columns and widths of Guides, Attacks and Functions respectively.
+- Panel buttons center visible glyphs horizontally and vertically, including the Heart Core experience unit, the Blueprint Faction confirmation, and manual illustrations. Protected-block icons and the tank dump confirmation icon are centered in their controls.
+- Current instructions consistently use Target Alignment and Heart Core. The channel rename help identifies the Enter key correctly. Target Sensor summaries, forward/backward alignment outputs and Linear Movement collision descriptions match their current behavior. Manual revision 280.
+
+### Addon APIs and Preset Compatibility
+
+- Java addons can register pages with toggles, integers and decimal fields for Heart, Survival Heart or Redstone Cores. Pages sort by ID after the built-in pages, starting at page 8 for a Heart Core. Each core saves values by page and field ID and keeps them when an addon is removed. Entry 158. [Addon API guide](MODULE_ADDON_API.md#core-settings-pages)
+- Addon modules can read their core's registered settings. Addons can listen for server-side core deaths, read internal channels, contribute held module outputs, and pulse a loaded core in the same dimension. Entry 159. [Addon integration guide](MODULE_ADDON_API.md#internal-wireless-channels)
+- Addon pages support localized descriptions and option pickers with stable saved IDs. Addons can read loaded core status, effective factions and existing Target Sensor selections, and check whether a known target passes shared targeting rules. Entry 160. [Core query API](MODULE_ADDON_API.md#core-status-and-target-queries)
+- Addons can search for targets by radius, type and line of sight using existing core rules. Equal searches within a tick share a result. Server events report completed core activation, release and override success. Entry 161. [Target search](MODULE_ADDON_API.md#search-for-targets) · [Core events](MODULE_ADDON_API.md#other-core-lifecycle-notifications)
+- The optional API Demo 1.0.1 addon adds a Heart Core settings page and one signal module to try target search, internal pulses, held signals and nearby lifecycle messages. It supports both 0.1.470 and 0.1.500. Entry 162. [Try the demo](MODULE_ADDON_API.md#try-the-01470-api-demo)
+- Java addons can extend `OverrideToolItem` to share the built-in charge, takeover and feedback. They can keep the built-in HUD or use `CoreOverrideClientApi` to draw their own. Entry 148. [Override API guide](MODULE_ADDON_API.md#heart-core-override)
+- Saving, deleting, or reordering other personal presets preserves presets whose datapack or Java addon is missing. They appear again when their module definitions are available.
+
+### Rendering Compatibility
+
+- Fixed structure health bars disappearing while their names remained visible with shaders enabled. Bars and names now render in the same pass and still respect block occlusion.
+- Fixed multiple structure health bars sometimes showing the same fill with Iris installed and shader packs disabled. Each bar now uses its own health fraction.
 
 ## 0.1.469 branch test build
 

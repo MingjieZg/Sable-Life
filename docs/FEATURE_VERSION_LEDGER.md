@@ -332,3 +332,23 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 169. 0.1.470 本地后续。管理员从核心阵营页创建的阵营由服务器管理。当前生命体加入新阵营，管理员仍可另行加入。 / Local 0.1.470 follow-up. Factions created by administrators from a core's faction page are managed by the server. The edited creature joins the new faction. Administrators can join separately.
 
 170. 0.1.470 本地后续。光源最大照明半径为 48 格，与玩家接收光源的距离一致。原设置和默认半径 8 格兼容，旧客户端仍可显示到 16 格。 / Local 0.1.470 follow-up. Light Source supports a radius of up to 48 blocks, matching the player's tracking distance. Existing settings and the 8-block default are retained. Older clients render up to 16 blocks.
+
+171. 0.1.470 本地后续。Move Set 增加可独立标记和预览的地形障碍框，设置距离、宽度和高度。优先招式可选择打断当前招式，旧招式默认沿用原逻辑。手册修订 308。 / Local 0.1.470 follow-up. Move Sets gain individually marked and previewable terrain obstacle boxes with configurable distance, width and height. Priority moves can opt in to interruption. Existing moves retain their defaults. Manual revision 308.
+
+172. 0.1.470 本地后续。脚底保护可在移动预测中识别即将接触的支撑面。核心设置允许为异形脚标记随部件移动的保护区。手册修订 308。 / Local 0.1.470 follow-up. Floor protection recognizes upcoming landings during a movement sweep. Core Settings supports marking additional part-relative protection zones for unusual feet. Manual revision 308.
+
+173. 0.1.470 本地后续。脚底保护区支持单点标记、重命名和独立设置 X、Y、Z 尺寸。双角创建的旧保护区沿用原位置和尺寸。手册修订 309。 / Local 0.1.470 follow-up. Foot protection areas support a single anchor, custom names and independent X, Y and Z dimensions. Existing two-corner areas retain their positions and dimensions. Manual revision 309.
+
+174. 0.1.470 本地后续。脚底保护区上限提高到 32，新增按标记所属子结构实际碰撞保护的模式，旧自定义范围仍可使用。碰撞破坏按实际姿态与缩放计算。手册修订 310。 / Local 0.1.470 follow-up. Each core supports up to 32 foot protection areas, with an optional mode that follows the marked substructure's collision shapes. Existing custom areas remain available. Terrain breaking uses the part's actual pose and scale. Manual revision 310.
+
+175. 0.1.470 本地后续。核心可在指定频道通电期间暂停碰撞破坏。断电后按原设置重新计时。模块独立的破坏配置继续生效。手册修订 310。 / Local 0.1.470 follow-up. A powered channel can pause core collision terrain breaking. Break delays start again after it clears. Modules continue to use their own terrain-breaking settings. Manual revision 310.
+
+176. 0.1.470 本地后续。脚底保护区的「完全保护」可跳过标记点子结构造成的核心碰撞破坏，包括植物。关闭自动脚底保护时仍然生效，关闭「标记点子结构」会同时关闭「完全保护」。手册修订 311。 / Local 0.1.470 follow-up. Complete Protection skips core collision terrain breaking caused by the marked substructure, including plant destruction. It works with automatic floor protection off. Turning off Marked Substructure also clears Complete Protection. Manual revision 311.
+
+177. 0.1.470 本地后续。Move Set 新增默认关闭的伤害侦测，按实际损失的生命值在可调时间窗口内累计，默认 80 HP／4 秒。优先招式可在满足条件时打断当前招式。同一个抽选器共用伤害记录，伤害招式开始时清空，并在招式运行与冷却期间暂停累计。手册修订 312。 / Local 0.1.470 follow-up. Move Set gains opt-in damage detection based on actual HP lost in a configurable window, with defaults of 80 HP and 4 seconds. Eligible Priority moves can interrupt the current move. Each Move Set shares one damage history, clears it when a damage-triggered move starts, and pauses tracking while that move runs or cools down. Manual revision 312.
+
+178. 0.1.470 本地后续。Move Set 的「忽略条件参与抽选」开启时跳过所有选招条件，灰化相关设置、障碍标记操作和条件打断。原配置保留，伤害累计和障碍运行状态清空，优先／权重、冷却、时序及动作有效性照常生效。手册修订 313。 / Local 0.1.470 follow-up. The explicit Ignore conditions switch bypasses all Move Set conditions and dims the condition controls, obstacle marking actions and conditional interruption. Saved settings are kept, accumulated damage and obstacle state clear, and priority, weight, cooldown, timing and action validity still apply. Manual revision 313.
+
+179. 0.1.470 本地后续。Move Set 新增双列分页条件面板，以及频道状态／上升沿、上一招结果、标记子结构伤害、自身运动／着地、生命阶段限次。原配置保留，反应条件可以和目标条件搭配。手册修订 314。 / Local 0.1.470 follow-up. Move Set gains a paged two-column Conditions screen and rules for wireless signal levels and rising edges, previous move outcomes, marked-part damage, motion and ground contact, and uses per health phase. Existing rules keep their behavior, and reaction moves can require a target. Manual revision 314.
+
+第 171 项的界面调整。Move Set 将「允许打断当前招式」移到「时序」，与「连续重复同一招」相邻。手册修订 315。 / UI adjustment to entry 171. Move Set places Interrupt current move beside Consecutive repeats in Timing. Manual revision 315.

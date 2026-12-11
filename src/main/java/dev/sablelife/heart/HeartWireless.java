@@ -238,6 +238,7 @@ public final class HeartWireless {
         heart.modules().summonedWeapons.mineOutputChannelDeleted(index);
         heart.modules().sensorMine().outputChannelDeleted(index);
         heart.overrideChannelDeleted(index);
+        if (heart.terrainSettings().channelDeleted(index)) heart.terrainBreaker().clear();
         if (changed) heart.modules().changed();
         heart.setChanged(); return true;
     }

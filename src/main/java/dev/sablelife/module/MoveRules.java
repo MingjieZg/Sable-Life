@@ -8,34 +8,92 @@ import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.*;
+import java.util.Set;
 import java.util.UUID;
 
 /** Move set owns these rules. Legacy setting keys remain stable for existing move saves. */
 public final class MoveRules {
+    static final String OBSTACLE = "dispatchObstacle", INTERRUPT = "dispatchInterrupt";
+    static final String DAMAGE = "dispatchDamage", DAMAGE_THRESHOLD = "dispatchDamageThreshold", DAMAGE_WINDOW = "dispatchDamageWindow";
+    static final String DAMAGE_SCOPE = "dispatchDamageScope", CHANNEL = "dispatchSignalChannel", CHANNEL_MODE = "dispatchSignalMode";
+    static final String RESULT = "dispatchResult", MOTION = "dispatchMotion", MOTION_THRESHOLD = "dispatchMotionThreshold";
+    static final String STAGE_LIMIT = "dispatchStageLimit", TARGET_GATE = "dispatchTargetGate";
+    public static final String DAMAGE_MARK = "DamageMark", GROUND_MARK = "GroundMark";
+    private static final Set<String> TARGET_CONDITIONS = Set.of("target", "dispatchNear", "dispatchFar",
+            "dispatchCone", "dispatchFront", "lineOfSight", SightMemory.FIELD, "inheritMoveTarget");
+    private static final Set<String> OBSTACLE_FIELDS = Set.of(OBSTACLE, "dispatchObstacleDistance",
+            "dispatchObstacleWidth", "dispatchObstacleHeight", INTERRUPT);
+    private static final Set<String> DAMAGE_FIELDS = Set.of(DAMAGE, DAMAGE_THRESHOLD, DAMAGE_WINDOW, DAMAGE_SCOPE,
+            "damage_mark", "damage_preview", "damage_clear");
+    private static final Set<String> GROUND_ACTIONS = Set.of("ground_mark", "ground_preview", "ground_clear");
+    private static final Set<String> EXTRA_FIELDS = Set.of(CHANNEL, CHANNEL_MODE, RESULT, MOTION, MOTION_THRESHOLD, STAGE_LIMIT, TARGET_GATE);
     private final UUID id;
     private String name="";
     private boolean enabled=true;
     private final CompoundTag settings=new CompoundTag();
+    private MoveObstacle.Mark obstacleMark;
+    private ModuleAnchor damageMark, groundMark;
     public MoveRules(){this(UUID.randomUUID());}
     private MoveRules(UUID id){this.id=id;for(var f:ModuleFields.moveRules())settings.putDouble(f.key(),f.initial());settings.putDouble("target",2);}
     public UUID id(){return id;}
     public String name(){return name;}
     public boolean enabled(){return enabled;}
+    public MoveObstacle.Mark obstacleMark() { return obstacleMark; }
+    void obstacleMark(MoveObstacle.Mark mark) { obstacleMark = mark; }
+    public ModuleAnchor damageMark() { return damageMark; }
+    void damageMark(ModuleAnchor mark) { damageMark = mark; }
+    public ModuleAnchor groundMark() { return groundMark; }
+    void groundMark(ModuleAnchor mark) { groundMark = mark; }
+    public boolean obstacleEnabled() { return value(OBSTACLE) == 1; }
+    public boolean damageEnabled() { return value(DAMAGE) == 1; }
+    int damageWindow() { return (int) value(DAMAGE_WINDOW); }
+    double damageThreshold() { return value(DAMAGE_THRESHOLD); }
+    boolean watchesDamagePart() { return damageEnabled() && value(DAMAGE_SCOPE) == 1; }
+    int signalChannel() { return (int) value(CHANNEL) - 1; }
+    int signalMode() { return (int) value(CHANNEL_MODE); }
+    int outcome() { return (int) value(RESULT); }
+    int motion() { return (int) value(MOTION); }
+    int stageLimit() { return (int) value(STAGE_LIMIT); }
+    boolean requiresTarget() { return !reactionEnabled() || value(TARGET_GATE) == 1; }
+    boolean reactionEnabled() {
+        return obstacleEnabled() || damageEnabled() || signalChannel() >= 0 || outcome() != 0 || motion() != 0 || stageLimit() > 0;
+    }
+    static boolean targetCondition(String key) { return TARGET_CONDITIONS.contains(key); }
+    public static boolean obstacleField(String key) { return OBSTACLE_FIELDS.contains(key); }
+    public static boolean damageField(String key) { return DAMAGE_FIELDS.contains(key); }
+    static boolean groundAction(String key) { return GROUND_ACTIONS.contains(key); }
+    static boolean extraField(String key) { return EXTRA_FIELDS.contains(key) || groundAction(key); }
+    MoveObstacle.Region obstacleRegion() {
+        return obstacleEnabled() && obstacleMark != null ? new MoveObstacle.Region(obstacleMark,
+                value("dispatchObstacleDistance"), value("dispatchObstacleWidth"), value("dispatchObstacleHeight")) : null;
+    }
     public double value(String key){return key.equals("enabled")?(enabled?1:0):settings.getDouble(key);}
     public boolean edit(String key,double value,String text){
         if(!Double.isFinite(value))return false;
         if(key.equals("name")){if(text.codePointCount(0,text.length())>40||text.codePoints().anyMatch(Character::isISOControl))return false;name=text.trim();return true;}
         if(key.equals("enabled")){enabled=value!=0;return true;}
         var field=ModuleFields.moveRules().stream().filter(f->f.key().equals(key)).findFirst().orElse(null);if(field==null)return false;
+        if ((obstacleField(key) || damageField(key) || extraField(key))
+                && (value < field.min() || value > field.max()
+                || (field.choice() || key.equals(CHANNEL) || key.equals(STAGE_LIMIT)) && value != Math.rint(value))) return false;
         double next=Math.clamp(value,field.min(),field.max());if(field.scale()==20||field.choice()||key.equals("dispatchWeight"))next=Math.round(next);settings.putDouble(key,next);return true;
     }
-    public CompoundTag save(){var tag=new CompoundTag();tag.putInt("Version",1);tag.putString("Type","move_rules");tag.putUUID("Id",id);tag.putString("Name",name);tag.putBoolean("Enabled",enabled);tag.put("Settings",settings.copy());return tag;}
+    public CompoundTag save(){
+        var tag=new CompoundTag();tag.putInt("Version",1);tag.putString("Type","move_rules");tag.putUUID("Id",id);tag.putString("Name",name);tag.putBoolean("Enabled",enabled);tag.put("Settings",settings.copy());
+        if (obstacleMark != null) tag.put("ObstacleMark", obstacleMark.save());
+        if (damageMark != null) tag.put(DAMAGE_MARK, damageMark.save());
+        if (groundMark != null) tag.put(GROUND_MARK, groundMark.save());
+        return tag;
+    }
     public static MoveRules load(CompoundTag tag){
         var rules=new MoveRules(tag.hasUUID("Id")?tag.getUUID("Id"):UUID.randomUUID());
         rules.edit("name",0,tag.getString("Name"));rules.enabled=tag.getBoolean("Enabled");
         var saved=tag.getCompound("Settings");
         rules.settings.putDouble("inheritMoveTarget", 0);
         for(var f:ModuleFields.moveRules())if(saved.contains(f.key()))rules.edit(f.key(),saved.getDouble(f.key()),"");
+        if (tag.contains("ObstacleMark")) rules.obstacleMark = MoveObstacle.Mark.load(tag.getCompound("ObstacleMark"));
+        if (tag.contains(DAMAGE_MARK)) rules.damageMark = ModuleAnchor.load(tag.getCompound(DAMAGE_MARK));
+        if (tag.contains(GROUND_MARK)) rules.groundMark = ModuleAnchor.load(tag.getCompound(GROUND_MARK));
         return rules;
     }
     public boolean targetPresent(HeartBlockEntity heart) { return select(heart, false) != null; }
@@ -45,8 +103,7 @@ public final class MoveRules {
                           double nearSquared, double farSquared, double coneCosine) {}
 
     private Search search(HeartBlockEntity heart) {
-        if (value("dispatchNear") > value("dispatchFar") || !heart.isControlCore()
-                && !HealthPhase.contains(heart.health().current(), heart.health().maximum(), value("phaseLower"), value("phaseUpper"))) return null;
+        if (value("dispatchNear") > value("dispatchFar") || !withinHealthPhase(heart)) return null;
         var level = (ServerLevel) heart.getLevel();
         var center = SableBodyProbe.toWorld(level, heart.getBlockPos().getCenter());
         var body = Sable.HELPER.getContaining(level, heart.getBlockPos());
@@ -56,6 +113,11 @@ public final class MoveRules {
         var forward = dev.sablelife.attack.ContactBox.rotate(orientation, local);
         return new Search(level, center, forward, orientation, Math.pow(value("dispatchNear"), 2),
                 Math.pow(value("dispatchFar"), 2), Math.cos(Math.toRadians(value("dispatchCone") / 2)));
+    }
+
+    boolean withinHealthPhase(HeartBlockEntity heart) {
+        return heart.isControlCore() || HealthPhase.contains(heart.health().current(), heart.health().maximum(),
+                value("phaseLower"), value("phaseUpper"));
     }
 
     private boolean withinDispatch(Search search, Vec3 point) {

@@ -19,6 +19,10 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import java.util.*;
+import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 public final class MarkingSessions {
     public static final String NAVIGATION_POINT = "facingPoint";
@@ -33,6 +37,90 @@ public final class MarkingSessions {
     private static final Map<UUID, Preview> previews = new HashMap<>();
     private record ChannelPreview(HeartBlockEntity heart, ChannelFace channel, int index, long expires, boolean remote) {}
     private static final Map<UUID,ChannelPreview> channelPreviews = new HashMap<>();
+    private record GeometrySession(HeartBlockEntity heart, int count, String promptPrefix, long expires, boolean remote,
+                                   Predicate<Player> mayEdit, BiFunction<BlockPos, Direction, ModuleAnchor> resolve,
+                                   BiPredicate<Player, List<ModuleAnchor>> save, Consumer<Player> reopen,
+                                   List<ModuleAnchor> points) {}
+    private record GeometryPreview(HeartBlockEntity heart, long expires, boolean remote, Predicate<ServerPlayer> draw) {}
+    private static final Map<UUID, GeometrySession> geometrySessions = new HashMap<>();
+    private static final Map<UUID, GeometryPreview> geometryPreviews = new HashMap<>();
+
+    public static boolean startGeometry(Player player, HeartBlockEntity heart, int points, String promptPrefix,
+                                        Predicate<Player> mayEdit, BiPredicate<Player, List<ModuleAnchor>> save,
+                                        Consumer<Player> reopen) {
+        return startGeometry(player, heart, points, promptPrefix, mayEdit, save, reopen,
+                (pos, face) -> ModuleAnchor.create(heart, pos, face));
+    }
+
+    public static boolean startGeometry(Player player, HeartBlockEntity heart, int points, String promptPrefix,
+                                        Predicate<Player> mayEdit, BiPredicate<Player, List<ModuleAnchor>> save,
+                                        Consumer<Player> reopen, BiFunction<BlockPos, Direction, ModuleAnchor> resolve) {
+        if (!(player instanceof ServerPlayer server) || points < 1 || points > 2 || !mayEdit.test(player)
+                || !heart.canAccessEditor(player) || !heart.editorInRange(player, 64)) return false;
+        UUID id = player.getUUID();
+        sessions.remove(id);
+        previews.remove(id);
+        channelPreviews.remove(id);
+        geometryPreviews.remove(id);
+        var session = new GeometrySession(heart, points, promptPrefix, player.level().getGameTime() + 2400,
+                CoreRemoteItem.isRemoteEditor(server, heart), mayEdit, resolve, save, reopen, new ArrayList<>(points));
+        geometrySessions.put(id, session);
+        player.closeContainer();
+        PacketDistributor.sendToPlayer(server, new ModuleNetworking.MarkState(true));
+        promptGeometry(player, session);
+        return true;
+    }
+
+    public static boolean showGeometryPreview(ServerPlayer player, HeartBlockEntity heart, Predicate<ServerPlayer> draw) {
+        boolean remote = CoreRemoteItem.isRemoteEditor(player, heart);
+        if (!previewAvailable(player, heart, remote) || !draw.test(player)) return false;
+        UUID id = player.getUUID();
+        previews.remove(id);
+        channelPreviews.remove(id);
+        geometryPreviews.put(id, new GeometryPreview(heart, player.level().getGameTime() + 100, remote, draw));
+        player.closeContainer();
+        return true;
+    }
+
+    private static boolean validGeometry(Player player, GeometrySession session) {
+        return player.level() == session.heart.getLevel() && !session.heart.isRemoved()
+                && player.level().getGameTime() < session.expires && session.heart.canAccessEditor(player)
+                && session.mayEdit.test(player)
+                && (!session.remote || player instanceof ServerPlayer server && CoreRemoteItem.hasAuthorizedSession(server, session.heart));
+    }
+
+    private static void reopenGeometry(Player player, GeometrySession session) {
+        if (session.heart.editorInRange(player, 64)) session.reopen.accept(player);
+    }
+
+    private static void promptGeometry(Player player, GeometrySession session) {
+        player.displayClientMessage(Component.translatable(session.promptPrefix
+                + (session.points.isEmpty() ? "_first" : "_second")), true);
+    }
+
+    private static boolean selectGeometry(Player player, GeometrySession session, BlockPos pos, Direction face) {
+        if (!validGeometry(player, session)) return false;
+        var anchor = session.resolve.apply(pos, face);
+        if (anchor == null || !session.points.isEmpty() && !session.points.getFirst().bodyId().equals(anchor.bodyId())) {
+            player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_wrong_body"), true);
+            return false;
+        }
+        session.points.add(anchor);
+        if (session.points.size() < session.count) {
+            promptGeometry(player, session);
+            return true;
+        }
+        if (!session.save.test(player, List.copyOf(session.points))) {
+            session.points.clear();
+            player.displayClientMessage(Component.translatable(session.promptPrefix + "_invalid"), true);
+            return false;
+        }
+        geometrySessions.remove(player.getUUID());
+        if (player instanceof ServerPlayer server) PacketDistributor.sendToPlayer(server, new ModuleNetworking.MarkState(false));
+        player.displayClientMessage(Component.translatable(session.promptPrefix + "_saved"), true);
+        reopenGeometry(player, session);
+        return true;
+    }
 
     private static boolean sameChannel(HeartBlockEntity heart, ChannelFace target) {
         return target.channel < heart.wireless().size() && heart.wireless().channel(target.channel) == target.identity
@@ -75,7 +163,9 @@ public final class MarkingSessions {
 
     public static boolean isPreviewing(Player player, HeartBlockEntity heart) {
         var preview = previews.get(player.getUUID());
-        return preview != null && preview.heart == heart || isPreviewingChannelFace(player, heart);
+        var geometry = geometryPreviews.get(player.getUUID());
+        return preview != null && preview.heart == heart || geometry != null && geometry.heart == heart
+                || isPreviewingChannelFace(player, heart);
     }
 
     private static boolean previewAvailable(ServerPlayer player, HeartBlockEntity heart, boolean remote) {
@@ -176,14 +266,30 @@ public final class MarkingSessions {
         player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_" + key), true);
     }
     public static void cancel(Player player) {
-        if (sessions.remove(player.getUUID()) != null && player instanceof ServerPlayer server) {
+        boolean removed = sessions.remove(player.getUUID()) != null;
+        removed |= geometrySessions.remove(player.getUUID()) != null;
+        if (removed && player instanceof ServerPlayer server) {
             PacketDistributor.sendToPlayer(server, new ModuleNetworking.MarkState(false));
             player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_cancelled"), true);
         }
     }
-    public static boolean isMarking(Player player) { return sessions.containsKey(player.getUUID()); }
+    public static boolean isMarking(Player player) {
+        UUID id = player.getUUID();
+        return sessions.containsKey(id) || geometrySessions.containsKey(id);
+    }
     /** Clearing requires an active editing session and an authoritative sneak-click into air. */
     public static boolean clearMarks(Player player) {
+        var geometry = geometrySessions.get(player.getUUID());
+        if (geometry != null) {
+            if (!validGeometry(player, geometry) || !player.isShiftKeyDown()) return false;
+            var eye = SableBodyProbe.toWorld(player.level(), player.getEyePosition());
+            var hit = player.level().clip(new ClipContext(eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange() + 1)),
+                    ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+            if (hit.getType() != HitResult.Type.MISS) return false;
+            cancel(player);
+            reopenGeometry(player, geometry);
+            return true;
+        }
         var session=sessions.get(player.getUUID());
         if(session==null||!valid(player,session)||!player.isShiftKeyDown()||player.level()!=session.heart.getLevel()||session.heart.isRemoved())return false;
         var eye=SableBodyProbe.toWorld(player.level(),player.getEyePosition());
@@ -212,7 +318,7 @@ public final class MarkingSessions {
         session.heart.openDashboard(player);return true;
     }
     public static void attack(PlayerInteractEvent.LeftClickBlock event) {
-        if (event.getLevel().isClientSide ? dev.sablelife.client.HeartDashboardScreen.marking : sessions.containsKey(event.getEntity().getUUID()))
+        if (event.getLevel().isClientSide ? dev.sablelife.client.HeartDashboardScreen.marking : isMarking(event.getEntity()))
             event.setCanceled(true);
     }
     private static boolean valid(Player player, Session s) {
@@ -231,7 +337,23 @@ public final class MarkingSessions {
             if (dev.sablelife.client.HeartDashboardScreen.marking) { event.setCanceled(true); event.setCancellationResult(InteractionResult.SUCCESS); }
             return;
         }
-        var player = event.getEntity(); var session = sessions.get(player.getUUID()); if (session == null) return;
+        var player = event.getEntity();
+        var geometry = geometrySessions.get(player.getUUID());
+        if (geometry != null) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+            if (!validGeometry(player, geometry)) { cancel(player); return; }
+            if (player.isShiftKeyDown()) { cancel(player); reopenGeometry(player, geometry); return; }
+            var pos = event.getPos();
+            if (!player.canInteractWithBlock(pos, 1) || !player.level().mayInteract(player, pos)) return;
+            Vec3 eye = SableBodyProbe.toWorld(player.level(), player.getEyePosition());
+            var hit = player.level().clip(new ClipContext(eye, eye.add(player.getLookAngle().scale(player.blockInteractionRange() + 1)),
+                    ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+            if (hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(pos))
+                selectGeometry(player, geometry, pos, hit.getDirection());
+            return;
+        }
+        var session = sessions.get(player.getUUID()); if (session == null) return;
         event.setCanceled(true); event.setCancellationResult(InteractionResult.SUCCESS);
         if (!valid(player, session)) { cancel(player); return; }
         if (player.isShiftKeyDown()) {
@@ -272,6 +394,8 @@ public final class MarkingSessions {
     }
     /** Call only after a server-authoritative reach/shape ray; package API also supports integration tests. */
     public static boolean select(Player player, BlockPos pos, Direction face) {
+        var geometry = geometrySessions.get(player.getUUID());
+        if (geometry != null) return selectGeometry(player, geometry, pos, face);
         var session = sessions.get(player.getUUID()); if (session == null || !valid(player, session)) return false;
         var module = session.heart.modules().find(session.module);
         if (session.channelFace != null) {
@@ -366,6 +490,24 @@ public final class MarkingSessions {
         return String.format(Locale.ROOT, "%.1f / %.1f / %.1f", point.x, point.y, point.z);
     }
     public static void tick(ServerTickEvent.Post event) {
+        for (var entry : List.copyOf(geometrySessions.entrySet())) {
+            var player = event.getServer().getPlayerList().getPlayer(entry.getKey());
+            var session = entry.getValue();
+            if (player == null) { geometrySessions.remove(entry.getKey()); continue; }
+            if (!validGeometry(player, session)) { cancel(player); continue; }
+            if (player.level().getGameTime() % 10 == 0) {
+                promptGeometry(player, session);
+                preview(player, session.heart, session.points, false);
+            }
+        }
+        geometryPreviews.entrySet().removeIf(entry -> {
+            var player = event.getServer().getPlayerList().getPlayer(entry.getKey());
+            var preview = entry.getValue();
+            return player == null || player.containerMenu != player.inventoryMenu || isMarking(player)
+                    || !previewAvailable(player, preview.heart, preview.remote)
+                    || player.level().getGameTime() >= preview.expires
+                    || player.level().getGameTime() % 5 == 0 && !preview.draw.test(player);
+        });
         var channelIterator = channelPreviews.entrySet().iterator();
         while (channelIterator.hasNext()) {
             var entry = channelIterator.next();
@@ -831,6 +973,7 @@ public final class MarkingSessions {
     }
     public static void stopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
         sessions.clear();previews.clear();channelPreviews.clear();
+        geometrySessions.clear();geometryPreviews.clear();
     }
     /** Cyan: original-face positioning; yellow: fixed launch point. Attack preview starts here. */
     public static void previewLaunch(ServerPlayer player,HeartBlockEntity heart,VirtualModule module){

@@ -25,6 +25,7 @@ public final class MoveSet {
         private final List<Action> actions = new ArrayList<>();
         private boolean priority;
         public boolean priority() { return priority; }
+        boolean interrupts() { return priority && config.value(MoveRules.INTERRUPT) == 1; }
         public Move() { config = new MoveRules(); }
         private Move(MoveRules config) { this.config = config; }
         public MoveRules config() { return config; }
@@ -58,6 +59,15 @@ public final class MoveSet {
             var a = move.actions.get(i); move.actions.set(i, new Action(ids.getOrDefault(a.module(), a.module()), a.start(), a.duration()));
         }
     }
+    boolean channelDeleted(int index) {
+        boolean changed = false;
+        for (var move : moves) {
+            int channel = move.config.signalChannel();
+            if (channel < index) continue;
+            changed |= move.config.edit(MoveRules.CHANNEL, channel == index ? 0 : channel, "");
+        }
+        return changed;
+    }
     /** Commands use row/action indices under the dashboard's revision lock. */
     public boolean edit(String key, double value, String text, HeartModules modules) {
         if (!Double.isFinite(value)) return false;
@@ -74,6 +84,18 @@ public final class MoveSet {
                 case "up", "down" -> { int next = index + (key.equals("up") ? -1 : 1); if (next < 0 || next >= moves.size()) return false; Collections.swap(moves, index, next); }
                 case "name" -> { return move.config.edit("name", 0, parts.length > 1 ? text.substring(text.indexOf('|') + 1) : ""); }
                 case "enabled" -> { return move.config.edit("enabled", value, ""); }
+                case "obstacle_clear" -> {
+                    if (value != 0 || parts.length != 1 || move.config.obstacleMark() == null) return false;
+                    move.config.obstacleMark(null);
+                }
+                case "damage_clear" -> {
+                    if (value != 0 || parts.length != 1 || move.config.damageMark() == null) return false;
+                    move.config.damageMark(null);
+                }
+                case "ground_clear" -> {
+                    if (value != 0 || parts.length != 1 || move.config.groundMark() == null) return false;
+                    move.config.groundMark(null);
+                }
                 case "selection_mode" -> { if (value != 0 && value != 1) return false; move.priority = value == 1; }
                 case "action_add" -> {
                     if (move.actions.size() >= ACTION_LIMIT || parts.length < 2) return false;
@@ -96,7 +118,8 @@ public final class MoveSet {
                     }
                 }
                 default -> {
-                    if (!Set.of("dispatchWeight", "dispatchCooldown", "dispatchRest", "dispatchBusy", "target", "dispatchNear", "dispatchFar", "phaseLower", "phaseUpper", "dispatchCone", "dispatchFront", "lineOfSight", SightMemory.FIELD, "inheritMoveTarget", "dispatchRepeat").contains(key)) return false;
+                    if (key.equals(MoveRules.INTERRUPT) && value == 1 && (!move.priority() || !move.config.reactionEnabled())) return false;
+                    if (!move.config.requiresTarget() && MoveRules.targetCondition(key)) return false;
                     return move.config.edit(key, value, "");
                 }
             }

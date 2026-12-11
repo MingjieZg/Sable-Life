@@ -34,9 +34,11 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
     private static final int LIMB_CLEANUP_NOTE_Y = 90;
     private static final int NOTE_GAP = 5;
     private static final int ADDON_FIRST_ROW_Y = 51;
+    private static final String COLLISION_DISABLE_CHANNEL = "crushDisableChannel";
     @SubscribeEvent public static void register(RegisterMenuScreensEvent event) { event.register(SableLife.SETTINGS_MENU.get(),HeartSettingsScreen::new); }
     private int page;
     private boolean pageInitialized;
+    private boolean footEditorOpened;
     private boolean controlCore;
     private String[] keys={};
     private final List<EditBox> inputs=new ArrayList<>();
@@ -115,7 +117,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
                 : page > 0 ? Math.min(246, height - (page == 6 ? 4 : 12)) : 246;
         super.init();inputs.clear();applies.clear();toggles.clear();sounds.clear();soundNones.clear();particle=pattern=preview=restore=experienceMode=bossColor=targetPriority=hitParticles=relations=release=override=overrideProtection=null;
         addonRows.clear();
-        keys=controlCore?new String[]{"ownerName"}:hitEffectPage()?new String[]{"hitParticleCount","hitParticleSpread"}:page==6?new String[]{"limbCleanupDelay",CoreOverrideSettings.CHARGE,CoreOverrideSettings.DURATION,CoreOverrideSettings.COOLDOWN,CoreOverrideSettings.OUTPUT_CHANNEL}:page==5?new String[]{"crushDelay"}:page==4?new String[]{"defenseThreshold","defenseMaximum","defenseWindow","knockbackResistance"}:page==0?new String[]{"name","health","delay","xp","regen","regenPercent","regenDelay"}:page==1?new String[]{"voidDeathHeight","ownerName"}:page==2?new String[]{"deathCount","deathSpread","deathEffectRadius",DeathPresentation.OFFSET_Y}:page==3?new String[]{"vanishCount","vanishSpread"}:new String[]{};
+        keys=controlCore?new String[]{"ownerName"}:hitEffectPage()?new String[]{"hitParticleCount","hitParticleSpread"}:page==6?new String[]{"limbCleanupDelay",CoreOverrideSettings.CHARGE,CoreOverrideSettings.DURATION,CoreOverrideSettings.COOLDOWN,CoreOverrideSettings.OUTPUT_CHANNEL}:page==5?new String[]{COLLISION_DISABLE_CHANNEL,"crushDelay"}:page==4?new String[]{"defenseThreshold","defenseMaximum","defenseWindow","knockbackResistance"}:page==0?new String[]{"name","health","delay","xp","regen","regenPercent","regenDelay"}:page==1?new String[]{"voidDeathHeight","ownerName"}:page==2?new String[]{"deathCount","deathSpread","deathEffectRadius",DeathPresentation.OFFSET_Y}:page==3?new String[]{"vanishCount","vanishSpread"}:new String[]{};
         if(survival()&&page==0)keys=new String[]{"name","health","regen","regenPercent","regenDelay","ownerName"};
         if(survival()&&page==1)keys=new String[]{};
         button(Component.translatable("manual.sablelife.open"),10,9,75,()->minecraft.setScreen(
@@ -143,13 +145,13 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
                     case "voidDeathHeight" -> "-?[0-9]{0,4}";
                     case "hitParticleCount" -> "[0-9]{0,2}";
                     case CoreOverrideSettings.CHARGE, CoreOverrideSettings.DURATION, CoreOverrideSettings.COOLDOWN -> "[0-9]{0,3}";
-                    case CoreOverrideSettings.OUTPUT_CHANNEL -> "[0-9]{0,5}";
+                    case CoreOverrideSettings.OUTPUT_CHANNEL, COLLISION_DISABLE_CHANNEL -> "[0-9]{0,5}";
                     case DeathPresentation.OFFSET_Y -> "[+-]?[0-9]{0,7}(\\.[0-9]{0,2})?";
                     default -> "[0-9]{0,7}(\\.[0-9]{0,2})?";
                 };
                 input.setFilter(s -> s.matches(pattern));
             }
-            if(keys[i].equals("ownerName"))input.setTooltip(Tooltip.create(tr(controlCore?"owner_control_help":"owner_help")));else if(overrideField(keys[i]))input.setTooltip(Tooltip.create(tr(keys[i]+"_help")));else if(page==6)input.setTooltip(Tooltip.create(tr("limbCleanup_help")));else if(page==5)input.setTooltip(Tooltip.create(tr("crush_help")));else if(page==1)input.setTooltip(Tooltip.create(tr("void_death_help")));else if(page==4||hitEffectPage()||DeathPresentation.OFFSET_Y.equals(keys[i]))input.setTooltip(Tooltip.create(tr(keys[i]+"_help")));else if(page>=2)input.setTooltip(Tooltip.create(tr(keys[i].equals("deathEffectRadius")?"deathEffectRadius_help":page==3?"vanish_help":"death_help")));else if(i>=4)input.setTooltip(Tooltip.create(tr("regen_help")));
+            if(keys[i].equals("ownerName"))input.setTooltip(Tooltip.create(tr(controlCore?"owner_control_help":"owner_help")));else if(overrideField(keys[i])||keys[i].equals(COLLISION_DISABLE_CHANNEL))input.setTooltip(Tooltip.create(tr(keys[i]+"_help")));else if(page==6)input.setTooltip(Tooltip.create(tr("limbCleanup_help")));else if(page==5)input.setTooltip(Tooltip.create(tr("crush_help")));else if(page==1)input.setTooltip(Tooltip.create(tr("void_death_help")));else if(page==4||hitEffectPage()||DeathPresentation.OFFSET_Y.equals(keys[i]))input.setTooltip(Tooltip.create(tr(keys[i]+"_help")));else if(page>=2)input.setTooltip(Tooltip.create(tr(keys[i].equals("deathEffectRadius")?"deathEffectRadius_help":page==3?"vanish_help":"death_help")));else if(i>=4)input.setTooltip(Tooltip.create(tr("regen_help")));
             inputs.add(addRenderableWidget(input));applies.add(button(Component.literal("✓"),292,y,28,()->apply(n)));
             if(page==1&&keys[i].equals("voidDeathHeight")){LifeUiStyle.reverse(applies.getLast(),()->{input.setFocused(false);edit("voidDeathDefault",0,"");});applies.getLast().setTooltip(Tooltip.create(tr("void_death_help")));}
         }
@@ -182,9 +184,11 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
             overrideProtection.setTooltip(Tooltip.create(tr("override_protection_help")));
         }
         if(page==5){
-            String[] options={"crushEnabled","crushFloor","crushDebris","crushDrops"};int[] ys={51,69,123,141};
-            for(int i=0;i<options.length;i++){String key=options[i];var b=button(Component.empty(),150,ys[i],170,()->edit(key,menu.snapshot().getBoolean(key)?0:1,""));LifeUiStyle.reverse(b,b::onPress);b.setTooltip(Tooltip.create(tr("crush_help")));toggles.put(key,b);}
-            var protectedBlocks=button(tr("crushProtected_open"),150,105,170,()->minecraft.setScreen(new CollisionProtectionScreen(this,menu)));protectedBlocks.setTooltip(Tooltip.create(tr("crushProtected_help")));
+            String[] options={"crushEnabled","crushFloor","crushDebris","crushDrops"};int[] ys={51,87,141,159};
+            for(int i=0;i<options.length;i++){String key=options[i];var b=button(Component.empty(),150,ys[i],key.equals("crushFloor")?45:170,()->edit(key,menu.snapshot().getBoolean(key)?0:1,""));LifeUiStyle.reverse(b,b::onPress);b.setTooltip(Tooltip.create(tr("crush_help")));toggles.put(key,b);}
+            var footZones = button(tr("footZones_title"), 200, 87, 120, () -> minecraft.setScreen(new FootProtectionScreen(this)));
+            footZones.setTooltip(Tooltip.create(tr("footZones_help")));
+            var protectedBlocks=button(tr("crushProtected_open"),150,123,170,()->minecraft.setScreen(new CollisionProtectionScreen(this,menu)));protectedBlocks.setTooltip(Tooltip.create(tr("crushProtected_help")));
         }
         if(page==4){var enabled=button(Component.empty(),150,51,170,()->edit("defenseEnabled",menu.snapshot().getBoolean("defenseEnabled")?0:1,""));toggles.put("defenseEnabled",enabled);enabled.setTooltip(Tooltip.create(tr("defense_help")));}
         if(page<=1&&!survival())button(tr("defense_open"),150,page==1?197:195,170,()->showPage(4));
@@ -408,6 +412,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
     private int overrideRowSpacing() { return imageHeight < 246 ? BUTTON_HEIGHT + 1 : FIELD_SPACING; }
     private int fieldY(int index) {
         if (page == 6) return index == 0 ? 69 : overrideY + index * overrideRowSpacing();
+        if (page == 5) return index == 0 ? 69 : 105;
         return (hitEffectPage()?69:page>=5?87:page==4?69:page==1?161:51) + index * FIELD_SPACING;
     }
     private static boolean overrideField(String key) {
@@ -418,6 +423,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
         };
     }
     private double maximum(int i) {
+        if (COLLISION_DISABLE_CHANNEL.equals(keys[i])) return HeartWireless.CHANNELS;
         if (overrideField(keys[i])) return CoreOverrideSettings.OUTPUT_CHANNEL.equals(keys[i])
                 ? HeartWireless.CHANNELS : CoreOverrideSettings.MAX_SECONDS;
         return switch(keys[i].replace("vanish","death")) { case DeathPresentation.OFFSET_Y->DeathPresentation.MAX_ABS_OFFSET_Y;case "hitParticleCount"->HitPresentation.MAX_COUNT;case "hitParticleSpread"->HitPresentation.MAX_SPREAD;case "health","regen","defenseThreshold"->1000000;case "regenPercent"->100;case "defenseMaximum","knockbackResistance"->100;case "crushDelay","defenseWindow"->10;case "xp"->menu.snapshot().getBoolean("xpLevels")?dev.sablelife.heart.ExperienceUnits.MAX_LEVELS:dev.sablelife.heart.ExperienceUnits.MAX_POINTS;case "voidDeathHeight"->2048;case "limbCleanupDelay"->dev.sablelife.ownership.DetachedLimbCleanup.MAX_SECONDS;case "delay"->60;case "regenDelay"->600;case "deathCount","deathRadius","deathEffectRadius"->256;case "deathSpread"->32;case "deathPitch"->2;case "deathVolume"->4;default->10000; };
@@ -428,7 +434,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
         return keys[i].equals("deathEffectRadius")?0:keys[i].equals("voidDeathHeight")?-2048:keys[i].equals("defenseThreshold")||keys[i].equals("defenseWindow")?.1:keys[i].equals("health")||keys[i].equals("limbCleanupDelay")||keys[i].endsWith("Radius")?1:keys[i].endsWith("Pitch")?.5:0;
     }
     private static boolean textKey(String key){return key.equals("name")||key.equals("ownerName");}
-    private static boolean integerDisplay(String key){return key.equals("voidDeathHeight")||key.equals("hitParticleCount")||overrideField(key);}
+    private static boolean integerDisplay(String key){return key.equals("voidDeathHeight")||key.equals("hitParticleCount")||key.equals(COLLISION_DISABLE_CHANNEL)||overrideField(key);}
     private boolean valid(int i) {
         if(keys[i].equals("ownerName"))return inputs.get(i).getValue().strip().matches("[A-Za-z0-9_]{0,16}");
         if(keys[i].equals("name"))return true;
@@ -507,6 +513,11 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
             }
         }
         sync();
+        var data = menu.snapshot();
+        if (!footEditorOpened && page == 5 && data.getBoolean("Ready") && data.hasUUID("FootAreaEditor")) {
+            footEditorOpened = true;
+            new FootProtectionScreen(this).openArea(data.getUUID("FootAreaEditor"));
+        }
     }
 
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
@@ -555,7 +566,13 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
             g.drawString(font,Component.literal(data.getString("State")),274,34,0xAEB8C7,false);
         }
         drawPageNumber(g);
-        if(page==5){label(g,"crushProtected",109,134);if(imageHeight>=220)g.drawWordWrap(font,tr("crush_note"),10,166,305,0xAEB8C7);}
+        if(page==5){
+            label(g,"crushProtected",127,134);
+            var note = tr("crush_note");
+            int noteY = 184;
+            if (noteY + font.split(note, 305).size() * font.lineHeight <= imageHeight - 26)
+                g.drawWordWrap(font,note,10,noteY,305,0xAEB8C7);
+        }
         if (page == 6) {
             g.pose().pushPose();
             g.pose().translate(10, LIMB_CLEANUP_NOTE_Y, 0);
@@ -594,7 +611,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
     private void renderFieldLimit(GuiGraphics g,int index,int y){
         String prefix = switch (keys[index]) {
             case DeathPresentation.OFFSET_Y -> "±";
-            case CoreOverrideSettings.OUTPUT_CHANNEL -> "0–";
+            case CoreOverrideSettings.OUTPUT_CHANNEL, COLLISION_DISABLE_CHANNEL -> "0–";
             default -> "≤";
         };
         var limit=Component.literal(prefix + (int)maximum(index));

@@ -12,36 +12,31 @@ import java.util.*;
 
 /** Compact move library and parallel action schedule, using the dashboard revision lock. */
 public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardMenu> {
+    private enum Tab { ACTIONS, TIMING }
+
+    private static final int RULES_START_Y = 78, RULES_ROW_HEIGHT = 18;
+    private static final List<String> TIMING_RULES = List.of("dispatchWeight", "dispatchRepeat", "dispatchInterrupt",
+            "dispatchCooldown", "dispatchBusy", "dispatchRest");
     private final UUID tableId;
     private UUID selected;
     private int initialMove=-1;
+    private final Map<UUID, MoveSetConditionsScreen> conditionPanels = new HashMap<>();
     private CompoundTag snapshot=new CompoundTag(), runtime=new CompoundTag();
     private VirtualModule table;
     private List<VirtualModule> modules=List.of();
     private List<MoveSet.Move> moves=List.of();
     private int movePage, actionPage, rulePage, pickerPage, ticks, deleteUntil, actionDelete=-1;
     private int leftWidth, rightX, rightWidth, moveSlots, actionSlots, ruleSlots, timelineY;
-    private boolean rules, picking;
+    private Tab tab = Tab.ACTIONS;
+    private boolean picking;
     private String searchText="", pickerText="";
     private EditBox search, name, pickerSearch;
     private Button enabled, moveEnabled, addMove, copyMove, deleteMove, movePrev, moveNext, up, down, tabActions, tabRules, actionAdd, actionPrev, actionNext, statusHelp;
+    private Button conditions;
     private final List<Button> moveButtons=new ArrayList<>(), actionButtons=new ArrayList<>(), deletes=new ArrayList<>(), actionUps=new ArrayList<>(), actionDowns=new ArrayList<>(), pickerButtons=new ArrayList<>();
     private final List<EditBox> starts=new ArrayList<>(), durations=new ArrayList<>(), ruleInputs=new ArrayList<>();
     private final List<Button> ruleChoices=new ArrayList<>(), applyButtons=new ArrayList<>();
     private List<ModuleFields.Field> ruleFields = List.of();
-    private static List<ModuleFields.Field> rulesFor(boolean controlCore, MoveSet.Move move, VirtualModule table){
-        var rules=ModuleFields.moveRules().stream()
-                .filter(field -> !field.key().equals(SightMemory.FIELD)
-                        || move != null && move.config().value("lineOfSight") == 1
-                            && (table == null || table.value("facingSource") == 0))
-                .toList();
-        if(!controlCore)return rules;
-        var fields=new ArrayList<>(rules);
-        fields.removeIf(f->Set.of("phaseLower","phaseUpper").contains(f.key()));
-        var keys=fields.stream().map(ModuleFields.Field::key).toList();
-        Collections.swap(fields,keys.indexOf("target"),keys.indexOf("dispatchRepeat"));
-        return List.copyOf(fields);
-    }
     public MoveSetScreen(HeartDashboardMenu menu,Inventory inventory,Component title,UUID tableId){super(menu,inventory,title);this.tableId=tableId;}
     public MoveSetScreen(HeartDashboardMenu menu,Inventory inventory,Component title,UUID tableId,int move){this(menu,inventory,title,tableId);initialMove=move;}
     private Component tr(String key){return Component.translatable("moveset.sablelife."+key);}
@@ -70,10 +65,29 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId,snapshot.getInt("Revision"),tableId,"move_set",key,value,text));
     }
     private void select(MoveSet.Move m){selected=m.config().id();actionPage=0;deleteUntil=0;actionDelete=-1;rebuildWidgets();}
+
+    private void selectTab(Tab next) {
+        if (tab != next) rulePage = 0;
+        tab = next;
+        picking = false;
+        rebuildWidgets();
+    }
+
+    private void openConditions() {
+        if (current() == null || minecraft.player == null) return;
+        minecraft.setScreen(conditionPanels.computeIfAbsent(selected, id ->
+                new MoveSetConditionsScreen(this, menu, minecraft.player.getInventory(), tableId, id)));
+    }
+
     @Override protected void init(){
         imageWidth=Math.min(540,width-12);imageHeight=Math.min(330,height-12);
         leftWidth=Math.max(110,imageWidth*26/100);rightX=leftWidth+18;rightWidth=imageWidth-rightX-10;
-        moveSlots=Math.max(3,(imageHeight-116)/15);actionSlots=Math.max(2,Math.min(12,(imageHeight-150)/17));ruleSlots=Math.max(3,Math.min(8,(imageHeight-150)/20));timelineY=88+actionSlots*17;
+        moveSlots=Math.max(3,(imageHeight-116)/15);actionSlots=Math.max(2,Math.min(12,(imageHeight-150)/17));timelineY=88+actionSlots*17;
+        ruleFields = ModuleFields.moveRules().stream().filter(field -> TIMING_RULES.contains(field.key()))
+                .sorted(Comparator.comparingInt(field -> TIMING_RULES.indexOf(field.key()))).toList();
+        int visibleRuleRows = (imageHeight - 24 - RULES_START_Y) / RULES_ROW_HEIGHT;
+        ruleSlots = ruleFields.size() <= visibleRuleRows ? ruleFields.size()
+                : Math.max(1, (imageHeight - 45 - RULES_START_Y) / RULES_ROW_HEIGHT);
         super.init();moveButtons.clear();actionButtons.clear();deletes.clear();actionUps.clear();actionDowns.clear();starts.clear();durations.clear();ruleInputs.clear();ruleChoices.clear();applyButtons.clear();pickerButtons.clear();
         button(tr("back"),imageWidth-65,7,55,18,this::onClose);
         enabled=button(Component.empty(),imageWidth-153,7,82,18,()->{if(table!=null)PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId,snapshot.getInt("Revision"),tableId,"edit","enabled",table.enabled()?0:1,""));});
@@ -90,10 +104,16 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         name=input(rightX,33,rightWidth-64,40,tr("name"));
         moveEnabled=button(Component.empty(),imageWidth-68,32,29,18,()->{var m=current();if(m!=null)send("enabled",m.config().enabled()?0:1,"");});
         applyButtons.add(button(Component.literal("✓"),imageWidth-35,32,25,18,this::applyName));
-        tabActions=button(tr("actions"),rightX,54,rightWidth/2-2,18,()->{rules=false;picking=false;rebuildWidgets();});
-        tabRules=button(tr("rules"),rightX+rightWidth/2+2,54,rightWidth/2-2,18,()->{rules=true;picking=false;rebuildWidgets();});
+        int tabWidth = (rightWidth - 8) / 3;
+        tabActions = button(tr("actions"), rightX, 54, tabWidth, 18, () -> selectTab(Tab.ACTIONS));
+        tabRules = button(tr("timing"), rightX + tabWidth + 4, 54, tabWidth, 18, () -> selectTab(Tab.TIMING));
+        conditions = button(tr("conditions_open"), rightX + 2 * (tabWidth + 4), 54,
+                rightWidth - 2 * (tabWidth + 4), 18, this::openConditions);
         statusHelp=button(Component.literal("?"),imageWidth-23,imageHeight-18,13,13,()->{});
-        if(picking)initPicker();else if(rules)initRules();else initActions();sync();
+        if (picking) initPicker();
+        else if (tab == Tab.ACTIONS) initActions();
+        else initRules();
+        sync();
     }
     private void initActions(){
         int mw=rightWidth-168;
@@ -118,14 +138,24 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         button(Component.literal("‹"),rightX,imageHeight-37,25,17,()->pickerPage=Math.max(0,pickerPage-1));
         button(Component.literal("›"),imageWidth-35,imageHeight-37,25,17,()->pickerPage=Math.min(Math.max(0,(candidates().size()-1)/count),pickerPage+1));
     }
+    private int ruleY(int row) {
+        return RULES_START_Y + row * RULES_ROW_HEIGHT;
+    }
+
+    private boolean showRulePaging() {
+        return ruleFields.size() > ruleSlots;
+    }
+
     private void initRules(){
-        for(int i=0;i<ruleSlots;i++){final int n=i;int y=91+i*20;var field=input(rightX+rightWidth/2,y,rightWidth/2-30,8,Component.empty());field.setFilter(s->s.matches("[0-9]{0,5}(\\.[0-9]{0,2})?"));ruleInputs.add(field);
+        for(int i=0;i<ruleSlots;i++){final int n=i;int y=ruleY(i);var field=input(rightX+rightWidth/2,y,rightWidth/2-30,10,Component.empty());field.setFilter(s->s.matches("[0-9]{0,7}(\\.[0-9]{0,2})?"));ruleInputs.add(field);
             applyButtons.add(button(Component.literal("✓"),imageWidth-35,y-1,25,18,()->applyRule(n)));
             var choice=button(Component.empty(),rightX+rightWidth/2,y-1,rightWidth/2,18,()->{var m=current();int at=rulePage*ruleSlots+n;if(m!=null&&at<ruleFields.size()){var f=ruleFields.get(at);if(f.key().equals("dispatchWeight"))send("selection_mode",m.priority()?0:1,"");else send(f.key(),((int)m.config().value(f.key())+1)%f.choices().size(),"");}});
             LifeUiStyle.reverse(choice,()->{var m=current();int at=rulePage*ruleSlots+n;if(m!=null&&at<ruleFields.size()){var f=ruleFields.get(at);if(f.key().equals("dispatchWeight"))send("selection_mode",m.priority()?0:1,"");else send(f.key(),Math.floorMod((int)m.config().value(f.key())-1,f.choices().size()),"");}});ruleChoices.add(choice);
         }
-        button(Component.literal("‹"),rightX,imageHeight-45,25,18,()->{rulePage=Math.max(0,rulePage-1);rebuildWidgets();});
-        button(Component.literal("›"),imageWidth-35,imageHeight-45,25,18,()->{rulePage=Math.min((ruleFields.size()-1)/ruleSlots,rulePage+1);rebuildWidgets();});
+        if (showRulePaging()) {
+            button(Component.literal("‹"),rightX,imageHeight-45,25,18,()->{rulePage=Math.max(0,rulePage-1);rebuildWidgets();});
+            button(Component.literal("›"),imageWidth-35,imageHeight-45,25,18,()->{rulePage=Math.min((ruleFields.size()-1)/ruleSlots,rulePage+1);rebuildWidgets();});
+        }
     }
     private void discardDraft(EditBox input) {
         if (getFocused() == input) setFocused(null);
@@ -196,6 +226,7 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
             ruleInputs.forEach(this::discardDraft);
             deleteUntil = 0;
             actionDelete = -1;
+            conditionPanels.keySet().removeIf(id -> moves.stream().noneMatch(move -> move.config().id().equals(id)));
         }
         var details=current==null?null:problemDetails(current);
         statusHelp.visible=!picking&&details!=null;statusHelp.active=statusHelp.visible;
@@ -206,9 +237,9 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         name.active=editable&&current!=null;if(!name.isFocused())name.setValue(current==null?"":current.config().name());name.setHint(current==null?tr("name"):moveName(current));for(var b:applyButtons)b.active=editable&&current!=null;
         var rows=filtered();movePage=Math.clamp(movePage,0,Math.max(0,(rows.size()-1)/moveSlots));movePrev.active=movePage>0;moveNext.active=(movePage+1)*moveSlots<rows.size();
         for(int i=0;i<moveButtons.size();i++){var b=moveButtons.get(i);int n=movePage*moveSlots+i;b.visible=n<rows.size();if(b.visible){var m=rows.get(n);b.setMessage(Component.literal(m.config().id().equals(selected)?"▶ ":"").append(moveName(m)).append(" · ").append(m.priority()?tr("priority_short"):Component.literal("W"+(int)m.config().value("dispatchWeight"))).append(" / "+seconds(m.config().value("dispatchCooldown"))+"s"));b.setTooltip(Tooltip.create(moveStatus(m)));}}
-        tabActions.active=tabRules.active=current!=null;
+        tabActions.active=tabRules.active=conditions.active=current!=null;
         if(picking){var choices=candidates();for(int i=0;i<pickerButtons.size();i++){var b=pickerButtons.get(i);int n=pickerPage*pickerButtons.size()+i;b.visible=n<choices.size();b.active=editable&&current!=null;if(b.visible){var m=choices.get(n);b.setMessage(moduleName(m).copy().append(" #"+(modules.indexOf(m)+1)));LifeUiStyle.bookmark(b,ModuleCategory.of(m.type()).color);b.setTooltip(Tooltip.create(tr("bind_help")));}}return;}
-        if (rules) {
+        if (tab != Tab.ACTIONS) {
             syncRules(current, editable);
             return;
         }
@@ -219,12 +250,6 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
     }
     private void syncRules(MoveSet.Move move, boolean editable) {
         boolean controlCore = snapshot.getBoolean("ControlCore");
-        var updatedFields = rulesFor(controlCore, move, table);
-        if (!ruleFields.equals(updatedFields)) {
-            if (ruleChoices.contains(getFocused()) || applyButtons.contains(getFocused())) setFocused(null);
-            ruleInputs.forEach(this::discardDraft);
-        }
-        ruleFields = updatedFields;
         rulePage = Math.clamp(rulePage, 0, Math.max(0, (ruleFields.size() - 1) / ruleSlots));
         for (int row = 0; row < ruleSlots; row++) {
             var field = move == null ? null : ruleAt(row);
@@ -232,7 +257,7 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
             var choice = ruleChoices.get(row);
             var apply = applyButtons.get(row + 1);
             boolean weight = field != null && field.key().equals("dispatchWeight");
-            boolean canEdit = editable && field != null && !ModuleMoveSet.ruleLocked(table, field.key(), controlCore);
+            boolean canEdit = editable && field != null && !ModuleMoveSet.ruleLocked(table, move, field.key(), controlCore);
             input.visible = field != null && !field.choice();
             input.active = input.visible && canEdit && (!weight || !move.priority());
             input.setEditable(input.active);
@@ -246,9 +271,10 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
             var help = Tooltip.create(weight ? tr("probability_help") : tr("rule_help_" + field.key()));
             choice.setTooltip(help);
             input.setTooltip(help);
-            choice.setWidth(weight ? 62 : field.key().equals("lineOfSight") ? 36 : rightWidth / 2);
-            input.setX(leftPos + rightX + rightWidth / 2 + (weight ? 65 : 0));
-            input.setWidth(rightWidth / 2 - 30 - (weight ? 65 : 0));
+            int modeWidth = Math.clamp(rightWidth / 2 - 55, 22, 62);
+            choice.setWidth(weight ? modeWidth : rightWidth / 2);
+            input.setX(leftPos + rightX + rightWidth / 2 + (weight ? modeWidth + 3 : 0));
+            input.setWidth(rightWidth / 2 - 30 - (weight ? modeWidth + 3 : 0));
             if (weight) choice.setMessage(tr(move.priority() ? "priority" : "weighted"));
             double value = move.config().value(field.key());
             if (field.choice()) choice.setMessage(Component.translatable("dashboard.sablelife.choice_" + field.choices().get((int) value)));
@@ -278,18 +304,18 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         if(table==null||!table.enabled())return tr("disabled");if(runtime.hasUUID("Current")&&runtime.getUUID("Current").equals(move.config().id()))return tr("running");
         var rows=runtime.getList("Rows",10);for(int i=0;i<rows.size();i++){var r=rows.getCompound(i);if(r.hasUUID("Id")&&r.getUUID("Id").equals(move.config().id())){if(!r.getString("Status").equals("ready"))return tr(r.getString("Status"));if(r.getInt("Cooldown")>0)return Component.translatable("moveset.sablelife.cooldown_left",seconds(r.getInt("Cooldown")));}}return tr("ready");
     }
+
     private void text(GuiGraphics g,Component t,int x,int y,int max,int color){float scale=Math.min(.8f,Math.max(.3f,max/(float)Math.max(1,font.width(t))));g.pose().pushPose();g.pose().translate(x,y,0);g.pose().scale(scale,scale,1);g.drawString(font,t,0,0,color,false);g.pose().popPose();}
     @Override protected void renderBg(GuiGraphics g,float partial,int mx,int my){
         g.fill(leftPos,topPos,leftPos+imageWidth,topPos+imageHeight,0xFF252530);g.fill(leftPos+leftWidth+8,topPos+31,leftPos+leftWidth+10,topPos+imageHeight-8,0xFF9A79B6);
         text(g,tr("title"),leftPos+9,topPos+12,imageWidth-170,0xE5D5F1);text(g,tr("list_header"),leftPos+9,topPos+56,leftWidth-65,0xC8BAD5);var current=current();
         if(current==null){text(g,tr("empty_help"),leftPos+rightX,topPos+100,rightWidth,0xC8BAD5);return;}
         if(picking){text(g,tr("bind_help"),leftPos+rightX,topPos+imageHeight-15,rightWidth,0xC8BAD5);return;}
-        if(rules){for(int i=0;i<ruleSlots;i++){int n=rulePage*ruleSlots+i;if(n<ruleFields.size()){
-            var key=ruleFields.get(n).key();int y=topPos+95+i*20;
-            text(g,key.equals("dispatchWeight")?tr("probability"):Component.translatable("moveset.sablelife.rule_label_"+key),leftPos+rightX,y,rightWidth/2-5,ModuleMoveSet.ruleLocked(table,key,snapshot.getBoolean("ControlCore"))?0x77717D:0xE1D5E8);
-            if(key.equals("lineOfSight"))text(g,Component.translatable("dashboard.sablelife.line_of_sight_note"),leftPos+rightX+rightWidth/2+40,y,rightWidth/2-40,0xBDC5D4);
-            else if(List.of("dispatchFront","phaseUpper","phaseLower").contains(key))text(g,Component.translatable("moveset.sablelife.note_"+key),leftPos+rightX,y+9,rightWidth/2-5,0xBDC5D4);
-        }}text(g,Component.literal((rulePage+1)+" / "+((ruleFields.size()+ruleSlots-1)/ruleSlots)),leftPos+rightX+38,topPos+imageHeight-40,rightWidth-80,0xC8BAD5);
+        if(tab != Tab.ACTIONS){for(int i=0;i<ruleSlots;i++){int n=rulePage*ruleSlots+i;if(n<ruleFields.size()){
+            var key=ruleFields.get(n).key();int y=topPos+ruleY(i)+4;
+            int color = key.equals("dispatchInterrupt") && !ruleChoices.get(i).active ? 0x908994 : 0xE1D5E8;
+            text(g,key.equals("dispatchWeight")?tr("probability"):Component.translatable("moveset.sablelife.rule_label_"+key),leftPos+rightX,y,rightWidth/2-5,color);
+        }}if(showRulePaging())text(g,Component.literal((rulePage+1)+" / "+((ruleFields.size()+ruleSlots-1)/ruleSlots)),leftPos+rightX+38,topPos+imageHeight-40,rightWidth-80,0xC8BAD5);
         }else{
             int mw=rightWidth-168;text(g,tr("module"),leftPos+rightX,topPos+77,mw,0xC8BAD5);text(g,tr("start"),leftPos+rightX+mw+3,topPos+77,51,0xC8BAD5);text(g,tr("duration"),leftPos+rightX+mw+57,topPos+77,51,0xC8BAD5);text(g,Component.literal((actionPage+1)+""),leftPos+imageWidth-59,topPos+timelineY+5,23,0xC8BAD5);
             int cx=leftPos+rightX,cy=topPos+timelineY+33,cw=rightWidth,ch=Math.max(18,imageHeight-timelineY-64),length=Math.max(20,current.length());g.fill(cx,cy,cx+cw,cy+ch,0xFF191923);
@@ -319,7 +345,18 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical){
         if(vertical==0)return super.mouseScrolled(x,y,horizontal,vertical);
         for(int i=0;i<starts.size();i++)for(boolean duration:new boolean[]{false,true}){var box=duration?durations.get(i):starts.get(i);if(box.visible&&box.active&&box.isMouseOver(x,y)){try{box.setValue(String.format(Locale.ROOT,"%.2f",Math.clamp(Double.parseDouble(box.getValue())+Math.signum(vertical)*.05,duration?.05:0,duration?600:599.95)));applyAction(i,duration);}catch(NumberFormatException ignored){}return true;}}
-        for(int i=0;i<ruleInputs.size();i++){var box=ruleInputs.get(i);int n=rulePage*ruleSlots+i;if(n<ruleFields.size()&&box.visible&&box.active&&box.isMouseOver(x,y)){var f=ruleFields.get(n);try{box.setValue(String.format(Locale.ROOT,"%.2f",Math.clamp(Double.parseDouble(box.getValue())+Math.signum(vertical)*NumericWheelSteps.module("move_set",f.key(),f.scale(),f.min()),f.min()/f.scale(),f.max()/f.scale())));applyRule(i);}catch(NumberFormatException ignored){}return true;}}
+        for (int row = 0; row < ruleInputs.size(); row++) {
+            var box = ruleInputs.get(row);
+            var field = ruleAt(row);
+            if (field == null || !editable(box) || !box.isMouseOver(x, y)) continue;
+            try {
+                double step = NumericWheelSteps.module("move_set", field.key(), field.scale(), field.min());
+                double value = Double.parseDouble(box.getValue()) + Math.signum(vertical) * step;
+                box.setValue(String.format(Locale.ROOT, "%.2f", Math.clamp(value, field.min() / field.scale(), field.max() / field.scale())));
+                applyRule(row);
+            } catch (NumberFormatException ignored) {}
+            return true;
+        }
         if(x<leftPos+leftWidth){movePage=Math.clamp(movePage+(vertical>0?-1:1),0,Math.max(0,(filtered().size()-1)/moveSlots));return true;}return super.mouseScrolled(x,y,horizontal,vertical);
     }
     @Override public void onClose(){minecraft.setScreen(new HeartDashboardScreen(menu,minecraft.player.getInventory(),title));}

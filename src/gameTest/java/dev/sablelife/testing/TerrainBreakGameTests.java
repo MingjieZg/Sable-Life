@@ -21,6 +21,92 @@ public final class TerrainBreakGameTests {
  @GameTest(template="combat",batch="terrain_front") public static void InstantContactBreaksFrontWallButKeepsFloor(GameTestHelper h){
   var f=fixture(h,false);var wall=f.world.east();h.getLevel().setBlockAndUpdate(wall,Blocks.STONE.defaultBlockState());f.core.terrainBreaker().advance(f.core,f.bodies(),new Vec3(.2,0,0));h.assertTrue(h.getLevel().getBlockState(wall).isAir(),"Front wall did not break instantly");h.assertTrue(h.getLevel().getBlockState(f.world.below()).is(Blocks.STONE),"Support floor was destroyed");h.succeed();
  }
+ @GameTest(template="combat",batch="terrain_landing")
+ public static void DescendingFootKeepsFloorDuringDiagonalWallImpact(GameTestHelper h){
+  var f=fixture(h,false);
+  var level=h.getLevel();
+  var floor=f.world.below();
+  var wall=f.world.east();
+  level.setBlockAndUpdate(wall,Blocks.STONE.defaultBlockState());
+  h.assertTrue(LinearMovementGeometry.move(level,f.bodies(),new Vec3(-.35,.25,0)),"Could not position airborne test body");
+  var step=new Vec3(.75,-.4,0);
+  f.core.terrainBreaker().advance(f.core,f.bodies(),step);
+  h.assertTrue(level.getBlockState(floor).is(Blocks.STONE),"Anticipated landing erased the support below the foot");
+  h.assertTrue(level.getBlockState(wall).isAir(),"A side collision was misclassified as a landing");
+  f.core.terrainSettings().edit("crushFloor",0,"");
+  f.core.terrainBreaker().advance(f.core,f.bodies(),step);
+  h.assertTrue(level.getBlockState(floor).isAir(),"Disabling floor protection still prevented landing break");
+  h.succeed();
+ }
+ @GameTest(template="combat",batch="terrain_landing")
+ public static void DescendingFootKeepsLowerSlab(GameTestHelper h){
+  var f=fixture(h,false);
+  var level=h.getLevel();
+  var floor=f.world.below();
+  level.setBlockAndUpdate(floor,Blocks.STONE_SLAB.defaultBlockState());
+  h.assertTrue(LinearMovementGeometry.move(level,f.bodies(),new Vec3(0,.2,0)),"Could not position airborne test body");
+  f.core.terrainBreaker().advance(f.core,f.bodies(),new Vec3(0,-.85,0));
+  h.assertTrue(level.getBlockState(floor).is(Blocks.STONE_SLAB),"Anticipated landing ignored the slab's collision height");
+  h.succeed();
+ }
+ @GameTest(template="combat",batch="terrain_landing")
+ public static void HorizontalSweepKeepsTheNextFloorBlock(GameTestHelper h){
+  var f=fixture(h,false);
+  var level=h.getLevel();
+  var floor=f.world.east().below();
+  f.core.terrainBreaker().advance(f.core,f.bodies(),new Vec3(.4,0,0));
+  h.assertTrue(level.getBlockState(floor).is(Blocks.STONE),"Flat floor beyond the current footprint was erased");
+  h.succeed();
+ }
+ @GameTest(template="combat",batch="terrain_landing")
+ public static void ScaledRotatedFootKeepsNarrowSupport(GameTestHelper h){
+  var f=fixture(h,false);
+  var level=h.getLevel();
+  var floor=f.world.below();
+  var chain=Blocks.CHAIN.defaultBlockState();
+  level.setBlockAndUpdate(floor,chain);
+  var shape=chain.getCollisionShape(level,floor).bounds();
+  h.assertTrue(shape.getXsize()<.25,"Test support must be narrower than an unscaled voxel");
+
+  var body=f.bodies().getFirst().body();
+  var pose=body.logicalPose();
+  pose.scale().set(.125,.25,.125);
+  pose.orientation().rotationY(Math.PI/4);
+  var center=pose.transformPosition(f.core.getBlockPos().getCenter());
+  var planted=floor.getCenter().add(0,shape.maxY-.5+.125,0);
+  pose.position().add(planted.x-center.x,planted.y-center.y,planted.z-center.z);
+  f.core.terrainBreaker().advance(f.core,f.bodies(),Vec3.ZERO);
+  h.assertTrue(level.getBlockState(floor).is(Blocks.CHAIN),"The reduced rotating foot erased its supporting chain");
+
+  f.core.terrainSettings().edit("crushFloor",0,"");
+  f.core.terrainBreaker().advance(f.core,f.bodies(),Vec3.ZERO);
+  h.assertTrue(level.getBlockState(floor).isAir(),"Fixture did not make genuine scaled contact with the chain");
+  h.succeed();
+ }
+ @GameTest(template="combat",batch="terrain_landing")
+ public static void TiltedFootKeepsTerrainReachedFromAbove(GameTestHelper h){
+  var f=fixture(h,false);
+  var level=h.getLevel();
+  var floor=f.world.below();
+  var wall=f.world.east();
+  level.setBlockAndUpdate(floor,Blocks.CHAIN.defaultBlockState());
+  level.setBlockAndUpdate(wall,Blocks.STONE.defaultBlockState());
+  var body=f.bodies().getFirst().body();
+  var pose=body.logicalPose();
+  pose.position().add(0,.15,0);
+  body.updateLastPose();
+  pose.orientation().rotationZ(.65);
+  var center=pose.transformPosition(f.core.getBlockPos().getCenter());
+  var landed=f.world.getCenter().add(0,-.23,0);
+  pose.position().add(landed.x-center.x,landed.y-center.y,landed.z-center.z);
+  f.core.terrainBreaker().advance(f.core,f.bodies(),Vec3.ZERO);
+  h.assertTrue(level.getBlockState(floor).is(Blocks.CHAIN),"A just-landed tilted foot erased its support");
+  h.assertTrue(level.getBlockState(wall).isAir(),"Past-pose support protected the separate side wall");
+  body.updateLastPose();
+  f.core.terrainBreaker().advance(f.core,f.bodies(),Vec3.ZERO);
+  h.assertTrue(level.getBlockState(floor).isAir(),"The static embedded pose did not exercise past-pose support");
+  h.succeed();
+ }
  @GameTest(template="combat",batch="terrain_hollow") public static void EmptySpaceInsideBodyBoundsIsNotAContact(GameTestHelper h){
   var f=fixture(h,true);var inside=f.world.east(2);h.getLevel().setBlockAndUpdate(inside,Blocks.STONE.defaultBlockState());f.core.terrainBreaker().advance(f.core,f.bodies(),Vec3.ZERO);h.assertTrue(h.getLevel().getBlockState(inside).is(Blocks.STONE),"Whole body bounds erased an empty interior");h.succeed();
  }
@@ -53,5 +139,23 @@ public final class TerrainBreakGameTests {
  }
  @GameTest(template="combat",batch="terrain_tall_wall") public static void UpperBodyVoxelCornersAreNotMistakenForSupportingFloors(GameTestHelper h){
   var level=h.getLevel();var p=h.absolutePos(new BlockPos(4,8,4));var blocks=List.of(p,p.above(),p.above(2));for(var b:blocks)level.setBlockAndUpdate(b,b.equals(p)?SableLife.HEART.get().defaultBlockState():Blocks.IRON_BLOCK.defaultBlockState());var body=SubLevelAssemblyHelper.assembleBlocks(level,p,blocks,new BoundingBox3i(p.getX(),p.getY(),p.getZ(),p.getX(),p.getY()+2,p.getZ()));var core=(HeartBlockEntity)level.getBlockEntity(body.getPlot().getCenterBlock());core.tryActivate(TestActors.creative(level));core.terrainSettings().edit("crushEnabled",1,"");level.setBlockAndUpdate(p.below(),Blocks.STONE.defaultBlockState());for(int i=0;i<3;i++)level.setBlockAndUpdate(p.east().above(i),Blocks.STONE.defaultBlockState());core.terrainBreaker().advance(core,LinearMovementGeometry.capture(core),new Vec3(.2,0,0));for(int i=0;i<3;i++)h.assertTrue(level.getBlockState(p.east().above(i)).isAir(),"Upper side contact protected a wall block as floor");h.assertTrue(level.getBlockState(p.below()).is(Blocks.STONE),"Tall body lost its real floor");h.succeed();
+ }
+
+ @GameTest(template="combat",batch="terrain_floor_plane")
+ public static void AShallowFootScrapePreservesContinuousFloorAndClearsTheWall(GameTestHelper h) {
+  var f=fixture(h,false);
+  var level=h.getLevel();
+  var edge=f.world.below();
+  var wall=f.world.east(2);
+  for(var floor:List.of(edge,edge.east(),edge.north(),edge.east().north()))
+   level.setBlockAndUpdate(floor,Blocks.STONE.defaultBlockState());
+  level.setBlockAndUpdate(wall,Blocks.STONE.defaultBlockState());
+  h.assertTrue(LinearMovementGeometry.move(level,f.bodies(),new Vec3(.8,-.42,0)),"Could not position scraping foot");
+  var bodies=LinearMovementGeometry.capture(f.core);
+  bodies.forEach(body->body.body().updateLastPose());
+  f.core.terrainBreaker().advance(f.core,bodies,new Vec3(.35,0,0));
+  h.assertTrue(level.getBlockState(edge).is(Blocks.STONE),"Shallow contact removed an exposed floor cell under the foot edge");
+  h.assertTrue(level.getBlockState(wall).isAir(),"Floor continuity protected a raised wall in front");
+  h.succeed();
  }
 }
