@@ -170,6 +170,11 @@ public final class BlueprintSpawnClientPreview {
             rule.putString("File",i==0?"wandering_sentinel":"forest_guard_"+i);
             rule.putBoolean("Enabled",i%2==0);
             rule.putBoolean("ActivateCore",true);rule.putInt("ActiveCount",i%3);rule.putBoolean("Active",i%3>0);rule.putBoolean("Clearing",i==2);
+            if(i==2) {
+                rule.putBoolean("WaitingForLoad",true);
+                rule.putString("WaitingDimension","minecraft:overworld");
+                rule.putLong("WaitingPosition",new net.minecraft.core.BlockPos(16,62,-32).asLong());
+            }
             rules.add(rule);
         }
         tag.put("Rules",rules);
@@ -186,6 +191,39 @@ public final class BlueprintSpawnClientPreview {
         set("file","wandering_sentinel");
         mc.setScreen(new Host());
     }
+    @SuppressWarnings("unchecked")
+    private static void checkSpawnEnvironment() throws Exception {
+        var environment=(Button)get("environmentButton");
+        var fields=(Map<String,EditBox>)get("numbers");
+        var gap=fields.get("Gap");
+        var depth=fields.get("WaterDepth");
+        if(!gap.visible||depth.visible)throw new AssertionError("Legacy ground field changed");
+        for(String mode:List.of("surface","cave","underwater")){
+            environment.onPress();
+            var expected=Component.translatable("wild.sablelife.environment",Component.translatable("wild.sablelife.environment_"+mode)).getString();
+            if(!environment.getMessage().getString().equals(expected))throw new AssertionError("Wrong environment after cycling");
+        }
+        if(!depth.visible||!depth.active||gap.visible||!depth.getValue().equals("4")
+                ||((Button)get("ignoreButton")).active||((Button)get("treesButton")).active)
+            throw new AssertionError("Underwater controls mismatch");
+        depth.setValue("128");
+        panel.mouseScrolled(depth.getX()+2,depth.getY()+2,0,1);
+        if(!depth.getValue().equals("128"))throw new AssertionError("Depth scroll exceeded its limit");
+        panel.mouseScrolled(depth.getX()+2,depth.getY()+2,0,-1);
+        if(!depth.getValue().equals("127"))throw new AssertionError("Depth scroll step changed");
+        depth.setValue("4");
+        environment.onPress();
+        if(!gap.visible||depth.visible||!gap.getValue().equals("4"))throw new AssertionError("Switching modes lost ground clearance");
+        for (String mode : List.of("underwater","cave","surface","open_sky")) {
+            if (!environment.mouseClicked(environment.getX()+2,environment.getY()+2,1))
+                throw new AssertionError("Right click ignored");
+            var expected=Component.translatable("wild.sablelife.environment",Component.translatable("wild.sablelife.environment_"+mode)).getString();
+            if (!environment.getMessage().getString().equals(expected) || depth.visible != mode.equals("underwater"))
+                throw new AssertionError("Wrong environment after reverse cycling");
+        }
+        System.out.println("WILD_ENVIRONMENT_UI_PASS "+Minecraft.getInstance().options.languageCode);
+    }
+
     private static void checkWildRuleControls(int variant)throws Exception{
         if(variant==0){
             ((Button)get("add")).onPress();
@@ -202,7 +240,7 @@ public final class BlueprintSpawnClientPreview {
             clear.onPress();if(!clear.getMessage().getString().equals(Component.translatable("wild.sablelife.confirm_clear").getString()))throw new AssertionError("Clear population did not require confirmation");
             if(((List<?>)get("ruleButtons")).size()%2!=0)throw new AssertionError("Rules did not use two columns");
             var container=(net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>)panel;
-            int footerTop=container.getGuiTop()+container.getYSize()-49;
+            int footerTop=container.getGuiTop()+container.getYSize()-54;
             for(var child:panel.children())if(child instanceof Button button&&button.visible&&button.getY()<footerTop
                     &&button.getY()+button.getHeight()>footerTop-3)throw new AssertionError("Rule buttons overlap workbench notice");
             var tag=((WildEncounterScreen)panel).getMenu().snapshot();int radius=tag.getInt("WorkbenchProtectionRadius");
@@ -210,6 +248,7 @@ public final class BlueprintSpawnClientPreview {
             if(notice.contains("wild.sablelife.")||radius>0&&!notice.contains(Integer.toString(radius)))throw new AssertionError("Workbench notice is untranslated or ignores server radius");
             System.out.println("WORKBENCH_NOTICE_UI language="+net.minecraft.client.Minecraft.getInstance().options.languageCode+" radius="+radius+" scale="+net.minecraft.client.Minecraft.getInstance().options.guiScale().get()+" footerClear=true");
         }else if(variant==2){
+            checkSpawnEnvironment();
             var field=(EditBox)get("announcement");
             if(!field.getValue().equals("Machine has arrived in the world!"))throw new AssertionError("Announcement did not load");
             var coordinates=(Button)get("announcementCoordinatesCheck");
@@ -404,5 +443,6 @@ public final class BlueprintSpawnClientPreview {
         if(!fields.get("MinDistance").getValue().equals("24")||!fields.get("SearchAttempts").getValue().equals("4"))throw new AssertionError("Switching pages lost density drafts");
     }
     private static void check()throws Exception{if(index>=32){checkDensity();return;}for(var child:panel.children())if(child instanceof AbstractWidget w&&w.visible&&(w.getX()<0||w.getY()<0||w.getX()+w.getWidth()>panel.width||w.getY()+w.getHeight()>panel.height))throw new AssertionError("Blueprint UI outside viewport at "+index);if(index>=20){checkWildRuleControls((index-20)%3);if((index-20)%3==2){var release=(Button)get("release");release.onPress();if(!(boolean)get("releaseAfterSpawn")||!release.getMessage().getString().contains("✓"))throw new AssertionError("Release checkbox did not turn on");var fields=(Map<String,EditBox>)get("numbers");if(fields.get("Lifetime").active||fields.get("AbsenceSeconds").active||fields.get("MaxActive").active)throw new AssertionError("Release retained managed cleanup controls");release.onPress();if((boolean)get("releaseAfterSpawn")||!fields.get("Lifetime").active||!fields.get("AbsenceSeconds").active||!fields.get("MaxActive").active)throw new AssertionError("Release checkbox did not restore controls");var clearing=(Button)get("treesButton");clearing.onPress();if(!(boolean)get("clearObstacles")||((Button)get("ignoreButton")).active)throw new AssertionError("Full obstacle clearing did not override empty-volume check");clearing.onPress();if((boolean)get("clearObstacles")||!((Button)get("ignoreButton")).active)throw new AssertionError("Clearing toggle did not restore controls");var search=(EditBox)get("search");search.setValue("minecraft:forest");var options=(List<Button>)get("choices");var forest=options.getFirst();if(!forest.visible||!forest.getMessage().getString().contains(Component.translatable("biome.minecraft.forest").getString())||!forest.mouseClicked(forest.getX()+2,forest.getY()+2,1)||!((Set<?>)get("allowed")).contains("minecraft:forest"))throw new AssertionError("Biome search or right-click selection failed");}return;}if(index%5==0){var fields=(List<ModuleFields.Field>)get("parameters");int at=-1;for(int i=0;i<fields.size();i++)if(fields.get(i).key().equals("spawnActivate"))at=i;if(at>=0){int slots=(int)get("parameterSlots");int page=(int)get("parameterPage");if(at/slots==page&&!((List<Button>)get("choices")).get(at%slots).active)throw new AssertionError("Single life template auto activation unavailable");}}if(index%5==4){var inputs=panel.children().stream().filter(c->c instanceof EditBox).toList();if(inputs.size()!=1)throw new AssertionError("Player name entry missing");}}
-    @SubscribeEvent public static void tick(ClientTickEvent.Post event)throws Exception{if(!Boolean.getBoolean("sablelife.blueprintSpawnPreview"))return;var mc=Minecraft.getInstance();if(!started){if(mc.screen==null||mc.getOverlay()!=null||languageReload!=null&&!languageReload.isDone())return;var language=System.getProperty("sablelife.blueprintPreviewLanguage","en_us");if(!mc.options.languageCode.equals(language)){mc.getLanguageManager().setSelected(language);mc.options.languageCode=language;languageReload=mc.reloadResourcePacks();return;}started=true;build();return;}if(++ticks==14){if(index>=56)checkArena();else check();if(panel instanceof BlueprintSpawnScreen)checkBlueprintPicker();}if(ticks==15&&(index<5||index>=20||panel instanceof BlueprintSpawnScreen)){var dir=mc.gameDirectory.toPath().resolve("screenshots");java.nio.file.Files.createDirectories(dir);try(var image=Screenshot.takeScreenshot(mc.getMainRenderTarget())){image.writeToFile(dir.resolve("blueprint-"+index+".png"));}}if(ticks==15&&index==31)((Button)get("release")).onPress();if(ticks==17&&index==31){try(var image=Screenshot.takeScreenshot(mc.getMainRenderTarget())){image.writeToFile(mc.gameDirectory.toPath().resolve("screenshots/wild-release-enabled.png"));}((Button)get("release")).onPress();}if(ticks==18){ticks=0;if(++index==Integer.getInteger("sablelife.blueprintPreviewEnd",56)){System.out.println("BLUEPRINT_UI_PASS range="+Integer.getInteger("sablelife.blueprintPreviewStart",0)+".."+index);mc.stop();}else build();}}
+    private static boolean wildConditionsFrame(){return index>=20&&index<32&&(index-20)%3==2;}
+    @SubscribeEvent public static void tick(ClientTickEvent.Post event)throws Exception{if(!Boolean.getBoolean("sablelife.blueprintSpawnPreview"))return;var mc=Minecraft.getInstance();if(!started){if(mc.screen==null||mc.getOverlay()!=null||languageReload!=null&&!languageReload.isDone())return;var language=System.getProperty("sablelife.blueprintPreviewLanguage","en_us");if(!mc.options.languageCode.equals(language)){mc.getLanguageManager().setSelected(language);mc.options.languageCode=language;languageReload=mc.reloadResourcePacks();return;}started=true;build();return;}if(++ticks==14){if(index>=56)checkArena();else check();if(panel instanceof BlueprintSpawnScreen)checkBlueprintPicker();if(wildConditionsFrame())for(int i=0;i<3;i++)((Button)get("environmentButton")).onPress();}if(ticks==15&&(index<5||index>=20||panel instanceof BlueprintSpawnScreen)){var dir=mc.gameDirectory.toPath().resolve("screenshots");java.nio.file.Files.createDirectories(dir);try(var image=Screenshot.takeScreenshot(mc.getMainRenderTarget())){image.writeToFile(dir.resolve("blueprint-"+index+".png"));}}if(ticks==15&&wildConditionsFrame())((Button)get("environmentButton")).onPress();if(ticks==15&&index==31)((Button)get("release")).onPress();if(ticks==17&&index==31){try(var image=Screenshot.takeScreenshot(mc.getMainRenderTarget())){image.writeToFile(mc.gameDirectory.toPath().resolve("screenshots/wild-release-enabled.png"));}((Button)get("release")).onPress();}if(ticks==18){ticks=0;if(++index==Integer.getInteger("sablelife.blueprintPreviewEnd",56)){System.out.println("BLUEPRINT_UI_PASS range="+Integer.getInteger("sablelife.blueprintPreviewStart",0)+".."+index);mc.stop();}else build();}}
 }

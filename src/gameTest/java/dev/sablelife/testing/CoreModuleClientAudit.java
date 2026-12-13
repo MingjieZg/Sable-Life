@@ -89,7 +89,7 @@ public final class CoreModuleClientAudit {
             if(Boolean.getBoolean("sablelife.corePatternUi")){
                 var baseline=List.copyOf(cases);
                 for(var entry:baseline)for(var field:ModuleFields.forType(entry.type))if(field.choice()&&field.choices().size()>1)
-                    for(int value=0;value<field.choices().size();value++)cases.add(new Case(entry.kind,entry.type,field.key(),value));
+                    for(int value=(int)field.min();value<=field.max();value++)cases.add(new Case(entry.kind,entry.type,field.key(),value));
             }
             language(mc,"en_us");phase=1;return;
         }

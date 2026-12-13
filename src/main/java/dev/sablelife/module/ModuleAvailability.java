@@ -6,6 +6,7 @@ import dev.sablelife.compat.sablecollision.EntityPassThroughMixinPlugin;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.heart.RedstoneCorePolicy;
 import java.util.List;
+import java.util.function.IntPredicate;
 import java.util.stream.Stream;
 
 /** Core capabilities are a hard boundary; server switches may only narrow them. */
@@ -31,10 +32,45 @@ public final class ModuleAvailability {
     public static List<String> available(HeartBlockEntity heart){
         return types(VirtualModule.AVAILABLE_TYPES).filter(type->enabled(heart,type)).toList();
     }
-    public static long mask(HeartBlockEntity heart){
-        long mask=0;
-        for(int i=0;i<VirtualModule.AVAILABLE_TYPES.size();i++)if(enabled(heart,VirtualModule.AVAILABLE_TYPES.get(i)))mask|=1L<<i;
-        return mask;
+    public static final int BUILTIN_CAPACITY = 256;
+
+    /** Legacy first word. Built-in IDs retain their published order. */
+    public static long mask(HeartBlockEntity heart) {
+        return Policy.word(0, VirtualModule.AVAILABLE_TYPES.size(), i -> enabled(heart, VirtualModule.AVAILABLE_TYPES.get(i)));
+    }
+
+    /** Reuse the four words per core. The first sample initializes the baseline, even for bit 63 alone. */
+    static final class Policy {
+        private final long[] words = new long[BUILTIN_CAPACITY / Long.SIZE];
+        private boolean initialized;
+
+        private static long word(int first, int size, IntPredicate enabled) {
+            int end = Math.min(first + Long.SIZE, size);
+            long bits = 0;
+            for (int i = first; i < end; i++) {
+                if (enabled.test(i)) bits |= 1L << (i - first);
+            }
+            return bits;
+        }
+
+        boolean changed(HeartBlockEntity heart) {
+            var types = VirtualModule.AVAILABLE_TYPES;
+            return changed(types.size(), i -> enabled(heart, types.get(i)));
+        }
+
+        boolean changed(int count, IntPredicate enabled) {
+            if (count > BUILTIN_CAPACITY) throw new IllegalStateException("Built-in module capacity exceeded");
+            boolean changed = false;
+            for (int first = 0; first < count; first += Long.SIZE) {
+                int slot = first / Long.SIZE;
+                long current = word(first, count, enabled);
+                changed |= words[slot] != current;
+                words[slot] = current;
+            }
+            boolean previous = initialized;
+            initialized = true;
+            return previous && changed;
+        }
     }
     public static List<String> available(boolean redstoneCore){
         return types(redstoneCore?RedstoneCorePolicy.TYPES:VirtualModule.AVAILABLE_TYPES).filter(t->enabled(redstoneCore,t)).toList();

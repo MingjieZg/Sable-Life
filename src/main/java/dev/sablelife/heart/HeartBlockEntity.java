@@ -908,6 +908,9 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         if (!(level instanceof ServerLevel) || !canAccessEditor(player) || !editorInRange(player, 64)) return false;
         var preview = dev.sablelife.module.CoreEditorPosition.takePreview(this, player.getUUID());
         if (preview == null) return false;
+        if (preview.step() != null) {
+            return dev.sablelife.module.StepParts.reopen(this, player, preview.step());
+        }
         if (preview.conditions() != null) {
             var destination = preview.conditions();
             var table = modules().find(destination.tableId());
@@ -1450,8 +1453,8 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     private void clearBossBar() {
         if (bossBar != null) { bossBar.removeAllPlayers(); bossBar = null; }
     }
-    @Override public void invalidate() { clearRecentDamage();dev.sablelife.module.ModuleSignals.forget(this);dev.sablelife.ownership.LoadedCoreIndex.remove(this);wireless.stop(); modules.clearRuntime();terrainBreaker.clear(); adaptiveDefense.reset(); clearBossBar(); super.invalidate();dev.sablelife.compat.sable.SableBodyProbe.invalidate(level); }
-    @Override public void onChunkUnloaded() { clearRecentDamage();dev.sablelife.module.ModuleSignals.forget(this);dev.sablelife.ownership.LoadedCoreIndex.remove(this);clearBossBar();wireless.stop(); modules.clearRuntime();terrainBreaker.clear(); adaptiveDefense.reset(); super.onChunkUnloaded();dev.sablelife.compat.sable.SableBodyProbe.invalidate(level); }
+    @Override public void invalidate() { clearRecentDamage();dev.sablelife.module.ModuleSignals.forget(this);dev.sablelife.ownership.LoadedCoreIndex.remove(this);wireless.stop(); modules.suspendRuntime();terrainBreaker.clear(); adaptiveDefense.reset(); clearBossBar(); super.invalidate();dev.sablelife.compat.sable.SableBodyProbe.invalidate(level); }
+    @Override public void onChunkUnloaded() { clearRecentDamage();dev.sablelife.module.ModuleSignals.forget(this);dev.sablelife.ownership.LoadedCoreIndex.remove(this);clearBossBar();wireless.stop(); modules.suspendRuntime();terrainBreaker.clear(); adaptiveDefense.reset(); super.onChunkUnloaded();dev.sablelife.compat.sable.SableBodyProbe.invalidate(level); }
 
     /** Restore an active creature after an Arena reset; never revive a dying core. */
     public void restoreFullHealth() {
@@ -1559,6 +1562,8 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         tag.put("DeathTemplates", savedTemplates);
         tag.put("Wireless", wireless.save(registries));
         tag.put("VirtualModules", modules.save());
+        var altitude = modules.saveAltitude();
+        if (!altitude.isEmpty()) tag.put("AltitudeHold", altitude);
         interactionStock.save(tag, registries);
     }
 
@@ -1604,6 +1609,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         loadRegen(tag); loadDefense(tag);
         wireless.load(tag.getCompound("Wireless"), registries);
         modules.load(tag.getCompound("VirtualModules"));
+        modules.loadAltitude(tag.getCompound("AltitudeHold"));
         interactionStock.load(tag, registries);
         if(isSurvivalCore())SurvivalLifeCorePolicy.sanitize(this);
         if(isControlCore()){health=new HeartHealth(DEFAULT_MAX_HEALTH,DEFAULT_DEATH_DELAY);ownershipCaptured=false;RedstoneCorePolicy.sanitize(this);}

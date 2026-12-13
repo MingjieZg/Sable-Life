@@ -6,11 +6,11 @@ Downloads, screenshots and the full gameplay description are available on [Curse
 
 ## Current Source Version
 
-**0.1.500**
+**0.1.518**
 
-[0.1.440 至 0.1.500 中文更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md#01500) · [English changelog from 0.1.440 to 0.1.500](docs/UPDATE_0.1.320_TO_CURRENT_EN.md#01500) · [Stress-test results](docs/TEST_REPORTS.md)
+[0.1.500 至 0.1.518 中文更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md#01518) · [English changelog from 0.1.500 to 0.1.518](docs/UPDATE_0.1.320_TO_CURRENT_EN.md#01518) · [Stress-test results](docs/TEST_REPORTS.md)
 
-The latest GitHub stable release is [0.1.440](https://github.com/MingjieZg/Sable-Life/releases/tag/v0.1.440). The previous candidate source is available at [v0.1.452-review.3](https://github.com/MingjieZg/Sable-Life/tree/v0.1.452-review.3).
+The previous stable release is [0.1.500](https://github.com/MingjieZg/Sable-Life/releases/tag/v0.1.500).
 
 Minecraft **1.21.1** · **NeoForge** · **Java 21**
 
@@ -119,7 +119,7 @@ Addon tools can query the settings and status of an eligible Creative Heart Core
 
 - **Java addons** can register custom modules with the public module API. See the [API guide](docs/MODULE_ADDON_API.md) and the [Marker Chime example](examples/module-addon/).
 - **Datapacks** can define modules in JSON using supported actions. The initial format supports a sound action when the module starts. See the [datapack guide](docs/DATAPACK_MODULES.md) and the [Alarm example](examples/datapack-alarm/).
-- Download the API Demo, Marker Chime and Alarm examples from the [0.1.500 GitHub release](https://github.com/MingjieZg/Sable-Life/releases/tag/v0.1.500).
+- Download the API Demo, Marker Chime and Alarm examples from the [0.1.518 GitHub release](https://github.com/MingjieZg/Sable-Life/releases/tag/v0.1.518).
 
 ### New Java addon APIs
 

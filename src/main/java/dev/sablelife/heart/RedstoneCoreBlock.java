@@ -14,6 +14,7 @@ public final class RedstoneCoreBlock extends HeartBlock {
     public RedstoneCoreBlock(Properties properties){super(properties);}
     @Override protected MapCodec<? extends com.simibubi.create.content.decoration.copycat.CopycatBlock> codec(){return CODEC;}
     @Override protected InteractionResult useWithoutItem(BlockState state,Level level,BlockPos pos,Player player,BlockHitResult hit){
+        if (usingWrench(player)) return InteractionResult.PASS;
         if(!level.isClientSide&&level.getBlockEntity(pos) instanceof HeartBlockEntity core&&core.canAccessEditor(player))core.openDashboard(player);
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

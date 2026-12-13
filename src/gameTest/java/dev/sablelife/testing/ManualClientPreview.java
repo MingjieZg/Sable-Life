@@ -3,8 +3,6 @@ package dev.sablelife.testing;
 import dev.sablelife.client.ManualScreen;
 import dev.sablelife.client.LifeUiStyle;
 import dev.sablelife.client.LanguagePickerScreen;
-import dev.sablelife.module.ModuleFields;
-import dev.sablelife.module.VirtualModule;
 import com.google.gson.JsonParser;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
@@ -69,18 +67,23 @@ public final class ManualClientPreview {
         }
     }
     private static void clickTab(int tab) {
-        var buttons=screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast).toList();String key="manual.sablelife."+java.util.List.of("usage","settings","example","troubleshooting").get(tab);buttons.stream().filter(b->b.getMessage().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t&&t.getKey().equals(key)).findFirst().orElseThrow().onPress();
+        var buttons=screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast).toList();String key="manual.sablelife."+java.util.List.of("usage","example","troubleshooting").get(tab);buttons.stream().filter(b->b.getMessage().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t&&t.getKey().equals(key)).findFirst().orElseThrow().onPress();
     }
     private static void validateLabels(Minecraft mc)throws Exception {
         ParticleTravelClientCheck.run(mc);
         try(var reader=mc.getResourceManager().openAsReader(ResourceLocation.fromNamespaceAndPath("sablelife","lang/en_us.json"))) {
             var strings=JsonParser.parseReader(reader).getAsJsonObject();
             var missing=new java.util.LinkedHashSet<String>();
-            for(String type:VirtualModule.AVAILABLE_TYPES)for(var f:ModuleFields.forType(type)) {
-                String key="dashboard.sablelife."+f.key();
-                if(f.key().endsWith("RgbSet"))continue; // Internal editor control is not a manual field.
-                if(!strings.has(key))missing.add("field: "+key);
-                if(f.choices().size()>1&&!f.choices().contains("library"))for(String option:f.choices())if(!strings.has("dashboard.sablelife.choice_"+option))missing.add("choice: "+option);
+            // The reader uses catalog entries, including grouped editors with their own labels.
+            try (var catalog = mc.getResourceManager().openAsReader(ResourceLocation.fromNamespaceAndPath("sablelife", "manual/catalog.json"))) {
+                for (var entry : JsonParser.parseReader(catalog).getAsJsonObject().getAsJsonArray("entries")) {
+                    var chapter = entry.getAsJsonObject();
+                    String title = chapter.get("title").getAsString();
+                    if (!strings.has(title)) missing.add(title);
+                    for (var section : chapter.getAsJsonObject("sections").entrySet())
+                        for (var key : section.getValue().getAsJsonArray())
+                            if (!strings.has(key.getAsString())) missing.add(key.getAsString());
+                }
             }
             if(!missing.isEmpty())throw new AssertionError("Missing manual labels: "+String.join(", ",missing));
         }

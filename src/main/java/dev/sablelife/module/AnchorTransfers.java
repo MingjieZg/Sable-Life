@@ -65,7 +65,8 @@ public final class AnchorTransfers {
                 if (invalidateArmorMarks(heart, module, pos)) { heart.modules().changed(); heart.setChanged(); }
                 continue;
             }
-            if (module.invalidated()) continue;
+            // Step sensors follow the entire attached body, even if the picked block was removed.
+            if (module.type().equals(VirtualModule.STEP_ASSIST) || module.invalidated()) continue;
             boolean wireless = module.type().equals("wireless_redstone");
             boolean changed = false;
             var anchors = module.anchors();
@@ -92,6 +93,7 @@ public final class AnchorTransfers {
     }
 
     private static boolean invalidate(VirtualModule module, VirtualModule.StoredAnchor stored) {
+        if (module.type().equals(VirtualModule.STEP_ASSIST)) return false;
         if (module.type().equals("armor") && (stored.group().equals("Anchors") || stored.group().equals(ArmorWeakPoint.RECTANGLE_ANCHORS)))
             return module.invalidateArmorAnchor(stored.group());
         if (module.type().equals("wireless_redstone") && stored.group().equals("Anchors"))

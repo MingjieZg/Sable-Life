@@ -21,6 +21,50 @@ public final class GyroscopeGameTests {
  private static VirtualModule gyro(HeartBlockEntity c){var m=c.modules().add("gyroscope");m.anchors(List.of(ModuleAnchor.create(c,c.getBlockPos(),Direction.NORTH)));return m;}
  private static CompoundTag state(HeartBlockEntity c,VirtualModule m){return c.modules().snapshot(c,true).getList("Modules",10).getCompound(c.modules().all().indexOf(m));}
  private static void orient(HeartBlockEntity c,Quaterniond rotation){var body=(dev.ryanhcode.sable.sublevel.ServerSubLevel)c.modules().all().getFirst().anchors().getFirst().body(c);var system=dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem.get(c.getLevel());system.getPipeline().resetVelocity(body);system.getPipeline().teleport(body,new Vector3d(body.logicalPose().position()),rotation);}
+ @GameTest(template="combat",batch="gyro_roll_only",timeoutTicks=30)
+ public static void BankCorrectionKeepsTheClimbAndHeading(GameTestHelper h) { singleAxis(h, true); }
+ @GameTest(template="combat",batch="gyro_pitch_only",timeoutTicks=30)
+ public static void PitchCorrectionKeepsTheBankAndHeading(GameTestHelper h) { singleAxis(h, false); }
+ private static void singleAxis(GameTestHelper h, boolean roll) {
+  var core = fixture(h,true);
+  var m = gyro(core);
+  var player = TestActors.creative(h.getLevel());
+  player.setPos(SableBodyProbe.toWorld(h.getLevel(), core.getBlockPos().getCenter()));
+  var menu = new HeartDashboardMenu(2, player.getInventory(), core);
+  String disabled = roll ? "gyroPitch" : "gyroRoll";
+  h.assertTrue(m.value(disabled)==1 && m.value("gyroRoll")==1, "Gyro defaults");
+  h.assertTrue(!menu.action(player,core.modules().revision(),m.id(),"edit",disabled,.5,"")
+          && menu.action(player,core.modules().revision(),m.id(),"edit",disabled,0,""), "Axis validation");
+  h.assertTrue(ModulePreset.create(m.save()).value(disabled)==0 && VirtualModule.load(m.save()).value(disabled)==0, "Lost axis choice");
+  m.gyroDown(ModuleGyroscope.DOWN);
+  m.edit("gyroCollision",0,"");m.edit("gyroSpeed",360,"");m.edit("enabled",0,"");
+  var expected=new Quaterniond().rotateY(.53);
+  if (roll) expected.rotateX(.66); else expected.rotateZ(.66);
+  var start=new Quaterniond(expected);
+  if (roll) start.rotateZ(-.8); else start.rotateX(.8);
+  orient(core,start);
+  h.runAfterDelay(3,()->{
+   double angle=state(core,m).getDouble("GyroTilt");
+   h.assertTrue(Math.abs(angle-Math.toDegrees(.8))<.1,"Measured total tilt instead of active axis: "+angle);
+   m.edit("enabled",1,"");
+  });
+  h.runAfterDelay(14,()->{
+   var pose=new Quaterniond(m.anchors().getFirst().body(core).logicalPose().orientation());
+   h.assertTrue(Math.abs(pose.dot(expected))>.99999 && state(core,m).getString("GyroState").equals("stable"),
+           "Single-axis correction changed free angle or heading: "+pose+" expected "+expected);
+   h.succeed();
+  });
+ }
+ @GameTest(template="combat",batch="gyro_disabled_axes")
+ public static void DisabledAxesAndInvalidNoseLeaveOtherControllersFree(GameTestHelper h) {
+  var c=fixture(h,true);var m=gyro(c);var runtime=new ModuleGyroscope();
+  m.gyroDown(new Vec3(0,0,-1));
+  m.edit("gyroPitch",0,"");
+  h.assertTrue(!runtime.tick(c,false)&&runtime.state(m.id()).equals("front_invalid"),"Parallel reference took control");
+  runtime.clear();m.gyroDown(new Vec3(.6,-.8,0));m.edit("gyroRoll",0,"");
+  h.assertTrue(!runtime.tick(c,false)&&runtime.state(m.id()).equals("axes_off"),"Disabled axes took control");
+  h.succeed();
+ }
  @GameTest(template="combat",batch="gyro_solid_preview")
  public static void SolidPreviewKeepsWorldAndCalibratedAxesWithoutParticles(GameTestHelper h)throws Exception{
   var c=fixture(h,false);var m=gyro(c);m.gyroDown(new Vec3(.5,-Math.sqrt(.75),0));
@@ -47,6 +91,11 @@ public final class GyroscopeGameTests {
    m.edit("gyroTilt",angle,"");outlines.clear();draw.invoke(null,player,c,m);
    h.assertTrue(!outlines.get(MarkOutline.Kind.VOLUME).endpoints().isEmpty()&&outlines.values().stream().flatMap(p->p.endpoints().stream()).allMatch(p->Double.isFinite(p.lengthSqr())),"Extreme tilt produced invalid or invisible geometry");
   }
+  m.edit("gyroTilt",30,"");m.edit("gyroPitch",0,"");outlines.clear();draw.invoke(null,player,c,m);
+  var arc=outlines.get(MarkOutline.Kind.VOLUME).endpoints();
+  h.assertTrue(!arc.isEmpty() && arc.stream().allMatch(v->Math.abs(v.z-center.z)<1e-6), "Roll preview left correction plane");
+  m.edit("gyroRoll",0,"");outlines.clear();draw.invoke(null,player,c,m);
+  h.assertTrue(outlines.get(MarkOutline.Kind.VOLUME).endpoints().isEmpty(),"Disabled gyro retained cone");
   m.gyroDown(null);outlines.clear();draw.invoke(null,player,c,m);
   h.assertTrue(outlines.get(MarkOutline.Kind.DETAIL).endpoints().isEmpty(),"Uncalibrated preview retained an old axis");
   m.clearMarks();outlines.clear();draw.invoke(null,player,c,m);h.assertTrue(outlines.isEmpty()&&particles[0]==0,"Missing mark still drew a preview");h.succeed();
@@ -57,7 +106,7 @@ public final class GyroscopeGameTests {
  }
  @GameTest(template="combat",batch="gyro_native_recovery",timeoutTicks=45)
  public static void ActualRecoveryClaimsRotationAndStopsOnMasterAndDeath(GameTestHelper h){var c=fixture(h,false);var m=gyro(c);h.assertTrue(ModuleGyroscope.calibrate(c,m),"Upright calibration failed");m.edit("gyroCollision",0,"");m.edit("enabled",0,"");c.tryActivate(TestActors.creative(h.getLevel()));orient(c,new Quaterniond().rotateZ(Math.toRadians(40)));
-  h.runAfterDelay(3,()->{h.assertTrue(ModuleGyroscope.tilt(ModuleGyroscope.down(c,m))>25,"Native tilt fixture did not tip");int ch=c.wireless().add();c.wireless().channel(ch).set(0,1);c.wireless().channel(ch).set(6,3);c.wireless().programOutputs("gyro_test",Map.of(ch,15));var turn=c.modules().add("signal_turn");turn.anchors(m.anchors());turn.edit("turnLeftChannel",ch+1,"");turn.edit("turnCollision",0,"");var auto=c.modules().add("auto_facing");auto.anchors(m.anchors());m.edit("enabled",1,"");});
+  h.runAfterDelay(3,()->{h.assertTrue(ModuleGyroscope.tilt(ModuleGyroscope.down(c,m))>25,"Native tilt fixture did not tip");int ch=c.wireless().add();c.wireless().channel(ch).set(0,1);c.wireless().channel(ch).set(6,3);c.wireless().programOutputs("gyro_test",Map.of(ch,15));var turn=c.modules().add("signal_turn");turn.anchors(m.anchors());turn.edit("turnLeftChannel",ch+1,"");turn.edit("turnCollision",0,"");var auto=c.modules().add("auto_facing");auto.anchors(m.anchors());auto.edit("facingHorizontal",0,"");auto.edit("facingVertical",1,"");m.edit("enabled",1,"");});
   h.runAfterDelay(5,()->{var rows=c.modules().snapshot(c,true).getList("Modules",10);h.assertTrue(rows.getCompound(0).getString("GyroState").equals("recovering")&&rows.getCompound(1).getString("TurnState").equals("busy")&&rows.getCompound(2).getString("FacingState").equals("busy"),"Rotation controllers fought the recovering gyro");});
   h.runAfterDelay(11,()->{h.assertTrue(ModuleGyroscope.tilt(ModuleGyroscope.down(c,m))<20,"Native machine did not right itself");c.wireless().master(false);});
   h.runAfterDelay(13,()->{h.assertTrue(state(c,m).getString("GyroState").equals("idle"),"Master Off kept gyro active");m.edit("gyroTilt",0,"");c.wireless().master(true);});
@@ -165,5 +214,96 @@ public final class GyroscopeGameTests {
   h.runAfterDelay(12,()->{double tilt=ModuleGyroscope.tilt(ModuleGyroscope.down(c,m));h.assertTrue(tilt>15&&tilt<18&&state(c,m).getString("GyroState").equals("stable"),"Inside-limit mode forced full level or stopped outside hysteresis: "+tilt);m.edit("enabled",0,"");});
   h.runAfterDelay(15,()->m.edit("enabled",1,""));
   h.runAfterDelay(18,()->{h.assertTrue(ModuleGyroscope.tilt(ModuleGyroscope.down(c,m))>15&&state(c,m).getString("GyroState").equals("stable"),"Re-enabling forced an acceptable posture");m.clearMarks();h.assertTrue(m.gyroDown()==null&&!HeartModules.triggered(m,c),"Clear mark retained calibration or triggered rotation");h.succeed();});
+ }
+
+ @GameTest(template="combat",batch="gyro_simultaneous_yaw",timeoutTicks=25)
+ public static void RecoveryAllowsYawWithoutCompetingPitch(GameTestHelper h) { concurrentFacing(h,false); }
+
+ @GameTest(template="combat",batch="gyro_simultaneous_pitch",timeoutTicks=25)
+ public static void RollRecoveryLeavesPitchFree(GameTestHelper h) { concurrentFacing(h,true); }
+
+ private static void concurrentFacing(GameTestHelper h,boolean rollOnly) {
+  var c=fixture(h,false);
+  var m=gyro(c);
+  h.assertTrue(ModuleGyroscope.calibrate(c,m),"Calibration failed");
+  m.edit("gyroCollision",0,"");m.edit("gyroTilt",5,"");m.edit("gyroSpeed",30,"");m.edit("enabled",0,"");
+  if(rollOnly) m.edit("gyroPitch",0,"");
+  var auto=c.modules().add("auto_facing");
+  if(rollOnly) auto.edit("facingHorizontal",0,"");
+  auto.anchors(m.anchors());auto.edit("target",1,"");auto.edit("facingVertical",1,"");
+  auto.edit("facingSpeed",90,"");auto.edit("lineOfSight",0,"");auto.edit("enabled",0,"");
+  var target=net.minecraft.world.entity.EntityType.COW.create(h.getLevel());
+  target.setNoAi(true);target.setNoGravity(true);
+  target.setPos(m.anchors().getFirst().world(c,false).add(rollOnly?0:7,5,rollOnly?-7:0));
+  h.getLevel().addFreshEntity(target);
+  c.tryActivate(TestActors.creative(h.getLevel()));
+  orient(c,rollOnly?new Quaterniond().rotateZ(Math.toRadians(30)):new Quaterniond().rotateX(Math.toRadians(30)));
+  h.runAfterDelay(3,()->{m.edit("enabled",1,"");auto.edit("enabled",1,"");});
+  h.runAfterDelay(10,()->{
+   var pose=new Quaterniond(m.anchors().getFirst().body(c).logicalPose().orientation());
+   var front=ContactBox.rotate(pose,new Vec3(0,0,-1));
+   var tilt=state(c,m).getDouble("GyroTilt");
+   String facing=state(c,auto).getString("FacingState"),gyro=state(c,m).getString("GyroState");
+   target.discard();
+   h.assertTrue(facing.equals("tracking") && gyro.equals("recovering") && (rollOnly?front.y>.08:front.x>.08) && tilt>13 && tilt<26,
+           "Expected yaw and independent recovery: "+front+" tilt="+tilt+" "+facing+" "+gyro);
+   c.resetForCreative(TestActors.creative(h.getLevel()));
+   h.succeed();
+  });
+ }
+
+ @GameTest(template="combat",batch="gyro_linear_travel",timeoutTicks=85)
+ public static void ForcedTravelKeepsGyroscopeCorrection(GameTestHelper h) {
+  var c=fixture(h,false);
+  var m=gyro(c);
+  h.assertTrue(ModuleGyroscope.calibrate(c,m),"Calibration failed");
+  m.edit("gyroCollision",0,"");m.edit("gyroTilt",5,"");m.edit("gyroSpeed",30,"");m.edit("enabled",0,"");
+  var drive=c.modules().add("linear_movement");
+  drive.anchors(m.anchors());drive.edit("trigger",0,"");drive.edit("linearMode",1,"");drive.edit("moveGravity",0,"");
+  drive.edit("chargeTime",0,"");drive.edit("moveDistance",8,"");drive.edit("travelSpeed",3,"");
+  drive.edit("interval",1000,"");drive.edit("moveForce",1,"");drive.edit("enabled",0,"");
+  var start=m.anchors().getFirst().world(c,false);
+  c.tryActivate(TestActors.creative(h.getLevel()));
+  orient(c,new Quaterniond().rotateZ(Math.toRadians(35)));
+  h.runAfterDelay(3,()->{m.edit("enabled",1,"");drive.edit("enabled",1,"");});
+  h.runAfterDelay(14,()->{
+   double tilt=ModuleGyroscope.tilt(ModuleGyroscope.down(c,m));
+   String phase=state(c,drive).getString("MovementPhase");
+   h.assertTrue(phase.equals("travelling") && tilt<26 && tilt>5,"No recovery in flight: "+tilt+" "+phase);
+  });
+  h.runAfterDelay(65,()->{
+   var delta=m.anchors().getFirst().world(c,false).subtract(start);
+   h.assertTrue(Math.abs(delta.z+8)<.15 && ModuleGyroscope.tilt(ModuleGyroscope.down(c,m))<1,
+           "Travel restored the old roll or lost distance: "+delta);
+   c.resetForCreative(TestActors.creative(h.getLevel()));
+   h.succeed();
+  });
+ }
+
+ @GameTest(template="combat",batch="gyro_teleport_exclusive",timeoutTicks=45)
+ public static void TeleportKeepsPoseAndReleasesControllersAfterArrival(GameTestHelper h) {
+  var c=fixture(h,false);
+  var m=gyro(c);
+  h.assertTrue(ModuleGyroscope.calibrate(c,m),"Calibration failed");
+  m.edit("gyroTilt",5,"");m.edit("gyroCollision",0,"");m.edit("gyroSpeed",30,"");
+  var drive=c.modules().add("linear_movement");
+  drive.anchors(m.anchors());drive.edit("trigger",0,"");drive.edit("linearMode",0,"");
+  drive.edit("chargeTime",12,"");drive.edit("interval",1000,"");drive.edit("moveDistance",3,"");
+  var flight=c.modules().add(VirtualModule.ALTITUDE);
+  flight.anchors(m.anchors());flight.edit("altMode",2,"");
+  c.tryActivate(TestActors.creative(h.getLevel()));
+  orient(c,new Quaterniond().rotateZ(Math.toRadians(35)));
+  h.runAfterDelay(7,()->{
+   h.assertTrue(state(c,drive).getString("MovementPhase").equals("charging")
+           && state(c,m).getString("GyroState").equals("busy")
+           && state(c,flight).getString("AltitudeState").equals("paused"),"Charge lost exclusive control");
+  });
+  h.runAfterDelay(21,()->{
+   h.assertTrue(state(c,drive).getString("MovementPhase").equals("arrived")
+           && state(c,m).getString("GyroState").equals("recovering")
+           && !state(c,flight).getString("AltitudeState").equals("paused"),"Teleport retained control after arrival");
+   c.resetForCreative(TestActors.creative(h.getLevel()));
+   h.succeed();
+  });
  }
 }

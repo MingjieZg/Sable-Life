@@ -14,6 +14,146 @@ import org.joml.Vector3d;
 import java.util.*;
 @GameTestHolder("sablelife_facing_tests") @PrefixGameTestTemplate(false)
 public final class HoverAnchorGameTests {
+ @GameTest(template="combat",batch="hover_lock_compat")
+ public static void OldFlagAndIndependentLocksRoundTrip(GameTestHelper h) {
+  var core=fixture(h);var m=anchor(core);
+  var player=TestActors.creative(h.getLevel());player.setPos(ModuleArena.corePosition(core));
+  var menu=new HeartDashboardMenu(2,player.getInventory(),core);
+  var keys=List.of("hoverYaw","hoverPitch","hoverRoll");
+  for(int old : new int[]{1,0}){
+   var nbt=m.save();var settings=nbt.getCompound("Settings");
+   keys.forEach(settings::remove);settings.remove("hoverAngle");settings.putDouble("hoverRotation",old);
+   for(var restored:List.of(VirtualModule.load(nbt),ModulePreset.create(nbt))){
+    h.assertTrue(restored.value("hoverAngle")==0,"Legacy lock became elastic");
+    for(var k:keys)h.assertTrue(restored.value(k)==old,"Lost legacy lock "+k);
+   }
+  }
+  int revision=core.modules().revision();
+  h.assertTrue(!menu.action(player,revision,m.id(),"edit","hoverPitch",.5,"")
+    && menu.action(player,revision,m.id(),"edit","hoverPitch",1,"")
+    && !menu.action(player,revision,m.id(),"edit","hoverPitch",0,""),"Lock edit validation");
+  h.assertTrue(m.edit("hoverAngle",95,"") && m.value("hoverAngle")==90
+    && m.edit("hoverAngle",-1,"") && m.value("hoverAngle")==0
+    && !m.edit("hoverAngle",Double.NaN,""),"Angle validation");
+  h.assertTrue(menu.action(player,core.modules().revision(),m.id(),"edit","hoverAngle",15.5,""),"Angle edit");
+  for(int mask=0;mask<8;mask++){
+   for(int i=0;i<3;i++)m.edit(keys.get(i),(mask>>i)&1,"");
+   for(var restored:List.of(VirtualModule.load(m.save()),ModulePreset.create(m.save()))){
+    h.assertTrue(restored.value("hoverAngle")==15.5,"Lost configured angle");
+    for(var k:keys)h.assertTrue(m.value(k)==restored.value(k),"Changed axis "+k+" for mask "+mask);
+    h.assertTrue(restored.value("hoverRotation")== (mask==7?1:0),"Legacy flag drift");
+   }
+  }
+  h.succeed();
+ }
+ @GameTest(template="combat",batch="hover_elastic_yaw",timeoutTicks=65)
+ public static void ElasticYawHasTravelAndRestoresHeading(GameTestHelper h){
+  angularPin(h,"hoverYaw",Direction.NORTH,new Vector3d(0,5,0),12);
+ }
+ @GameTest(template="combat",batch="hover_elastic_pitch",timeoutTicks=65)
+ public static void ElasticPitchUsesMarkedHeading(GameTestHelper h){
+  angularPin(h,"hoverPitch",Direction.EAST,new Vector3d(0,0,5),8);
+ }
+ @GameTest(template="combat",batch="hover_elastic_roll",timeoutTicks=65)
+ public static void ElasticRollReturnsWithoutPositionPin(GameTestHelper h){
+  angularPin(h,"hoverRoll",Direction.NORTH,new Vector3d(0,0,5),18);
+ }
+ @GameTest(template="combat",batch="hover_zero_angle",timeoutTicks=65)
+ public static void OldElasticPinKeepsRigidRotation(GameTestHelper h){
+  angularPin(h,"hoverYaw",Direction.NORTH,new Vector3d(0,5,0),0);
+ }
+ private static void angularPin(GameTestHelper h,String key,Direction face,Vector3d spin,int angle){
+  var level=h.getLevel();
+  var p=h.absolutePos(new BlockPos(3,40,3));
+  level.setBlockAndUpdate(p,SableLife.HEART.get().defaultBlockState());
+  var body=SubLevelAssemblyHelper.assembleBlocks(level,p,List.of(p),
+    new BoundingBox3i(p.getX(),p.getY(),p.getZ(),p.getX(),p.getY(),p.getZ()));
+  var core=(HeartBlockEntity)level.getBlockEntity(body.getPlot().getCenterBlock());
+  var m=anchor(core);
+  m.anchors(List.of(ModuleAnchor.create(core,core.getBlockPos(),face)));
+  m.edit(key,1,"");
+  m.edit("hoverMode",1,"");
+  m.edit("hoverStrength",80,"");
+  m.edit("hoverDamping",8,"");
+  m.edit("hoverOffset",0,"");
+  if(key.equals("hoverRoll")) for(var axis:List.of("hoverX","hoverY","hoverZ"))m.edit(axis,0,"");
+  if(angle>0) h.assertTrue(m.edit("hoverAngle",angle,""),"Angle edit");
+  core.tryActivate(TestActors.creative(level));
+  core.modules().tick(core);
+  h.assertTrue(active(core,m),"Missing anchor");
+  var reference=new org.joml.Quaterniond(body.logicalPose().orientation()).invert();
+  SubLevelPhysicsSystem.get(level).getPipeline().addLinearAndAngularVelocity(body,new Vector3d(),spin);
+  double[] peak={0};
+  for(int i=1;i<=32;i++){
+   final int tick=i;
+   h.runAfterDelay(i,()->{
+    var q=new org.joml.Quaterniond(reference).mul(body.logicalPose().orientation()).normalize();
+    double degrees=Math.toDegrees(2*Math.acos(Math.min(1,Math.abs(q.w))));
+    peak[0]=Math.max(peak[0],degrees);
+    if(tick==32){
+     System.out.println("ANCHOR "+key+" limit="+angle+" peak="+peak[0]+" final="+degrees);
+     h.assertTrue(peak[0]<=angle+1,"Exceeded rotation limit "+angle+" with "+peak[0]);
+     h.assertTrue(angle==0 || peak[0]>angle*.4,"No elastic travel "+peak[0]);
+     h.assertTrue(degrees<1,"No angular return "+degrees);
+     core.forceDeath();
+     core.modules().tick(core);
+     h.assertTrue(!active(core,m),"Stale angular joint");
+     h.succeed();
+    }
+   });
+  }
+ }
+
+ @GameTest(template="combat",batch="hover_auto_yaw",timeoutTicks=50)
+ public static void AutoFacingTurnsAroundOffsetPinWithoutTilting(GameTestHelper h) { auto(h,true); }
+ @GameTest(template="combat",batch="hover_auto_pitch",timeoutTicks=50)
+ public static void AutoFacingPitchesWithoutChangingHeading(GameTestHelper h) { auto(h,false); }
+ private static void auto(GameTestHelper h,boolean yaw){
+  var core=fixture(h);var trim=anchor(core);
+  trim.anchors(List.of(ModuleAnchor.create(core,core.getBlockPos().north(),Direction.NORTH)));
+  trim.edit("hoverYaw",yaw?0:1,"");trim.edit("hoverPitch",yaw?1:0,"");trim.edit("hoverRoll",1,"");
+  var m=core.modules().add("auto_facing");m.anchors(trim.anchors());
+  m.edit("target",1,"");m.edit("facingVertical",1,"");m.edit("facingSpeed",90,"");
+  var pin=trim.anchors().getFirst().world(core,false);
+  var cow=net.minecraft.world.entity.EntityType.COW.create(h.getLevel());cow.setNoAi(true);cow.setNoGravity(true);
+  cow.setPos(pin.add(6,6,-6));h.getLevel().addFreshEntity(cow);
+  core.tryActivate(TestActors.creative(h.getLevel()));
+  h.runAfterDelay(16,()->{
+   var mark=trim.anchors().getFirst();
+   var front=new org.joml.Quaterniond(mark.body(core).logicalPose().orientation()).transform(new Vector3d(0,0,-1));
+   cow.discard();
+   h.assertTrue(yaw ? front.x>.45&&Math.abs(front.y)<.02 : front.y>.35&&Math.abs(front.x)<.02,
+            "Auto facing ignored free/locked axis "+yaw+": "+front);
+   h.assertTrue(mark.world(core,false).distanceTo(pin)<.12,"Off-center pin moved");
+   core.forceDeath();core.modules().tick(core);h.assertTrue(!active(core,trim),"Anchor not released");h.succeed();
+  });
+ }
+ @GameTest(template="combat",batch="hover_physics_roll",timeoutTicks=45)
+ public static void EastFacingNoseAllowsRollOnly(GameTestHelper h) { impulse(h,true); }
+ @GameTest(template="combat",batch="hover_physics_pitch",timeoutTicks=45)
+ public static void EastFacingNoseAllowsPitchOnly(GameTestHelper h) { impulse(h,false); }
+ private static void impulse(GameTestHelper h,boolean roll) {
+  var c=fixture(h,true);var m=anchor(c);
+  m.anchors(List.of(ModuleAnchor.create(c,c.getBlockPos(),Direction.EAST)));
+  m.edit("hoverYaw",1,"");m.edit("hoverPitch",roll?1:0,"");m.edit("hoverRoll",roll?0:1,"");
+  var a=m.anchors().getFirst();var body=(ServerSubLevel)a.body(c);
+  var pipeline=SubLevelPhysicsSystem.get(h.getLevel()).getPipeline();
+  var start=a.world(c,false);c.modules().tick(c);
+  pipeline.addLinearAndAngularVelocity(body,new Vector3d(),new Vector3d(3,3,3));
+  h.runAfterDelay(7,()->{
+   var q=new org.joml.Quaterniond(body.logicalPose().orientation());
+   h.assertTrue(Math.abs(q.y)<.03 && (roll ? Math.abs(q.x)>.1&&Math.abs(q.z)<.03 : Math.abs(q.z)>.1&&Math.abs(q.x)<.03),
+          "Wrong physical rotation for east-facing roll="+roll+": "+q);
+   h.assertTrue(start.distanceTo(a.world(c,false))<.12,"Pin drifted");
+   m.edit("hoverRotation",1,"");c.modules().tick(c);
+   h.runAfterDelay(5,()->{
+    h.assertTrue(Math.abs(q.dot(body.logicalPose().orientation()))>.99,"New lock snapped to old posture");
+    m.edit("enabled",0,"");c.modules().tick(c);pipeline.resetVelocity(body);
+    pipeline.addLinearAndAngularVelocity(body,new Vector3d(),new Vector3d(0,3,0));
+    h.runAfterDelay(6,()->{h.assertTrue(body.latestAngularVelocity.length()>.4&&!active(c,m),"Rotation constraint leaked");h.succeed();});
+   });
+  });
+ }
  @GameTest(template="combat",batch="hover_gyro_pin",timeoutTicks=50)
  public static void FreePinAndGyroscopeShareOffCentrePivot(GameTestHelper h){combined(h,0);}
  @GameTest(template="combat",batch="hover_gyro_height",timeoutTicks=50)

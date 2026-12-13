@@ -28,6 +28,18 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
     private final ConditionReturn conditionReturn;
     public record ConditionReturn(UUID tableId, UUID moveId, String row) {}
     private boolean conditionReturnRead;
+    public record StepReturn(UUID module, UUID part) {}
+    private StepReturn stepReturn;
+    private boolean stepReturnRead;
+    void revealStepPart(StepReturn destination) {
+        stepReturn = destination;
+        refresh();
+    }
+    public boolean takeStepReturn() {
+        if (stepReturnRead || !snapshotData().getUnsafe().hasUUID("StepModule")) return false;
+        stepReturnRead = true;
+        return true;
+    }
     private net.minecraft.nbt.ListTag blueprintFiles=new net.minecraft.nbt.ListTag();
     private int inspectedChannel,connectionsRevision=Integer.MIN_VALUE;
     private String priorityStatus = "";
@@ -92,6 +104,10 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             tag.put("PriorityTargets", priority);
         }
         if (selected != null) tag.putUUID("Selected", selected);
+        if (stepReturn != null && stepReturn.module().equals(selected)) {
+            tag.putUUID("StepModule", selected);
+            if (stepReturn.part() != null) tag.putUUID("StepPart", stepReturn.part());
+        }
         if (conditionReturn != null && conditionReturn.tableId().equals(selected)) {
             tag.putUUID("ConditionMove", conditionReturn.moveId());
             tag.putString("ConditionRow", conditionReturn.row());
@@ -159,7 +175,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             var target=heart.modules().find(id);if(target!=null&&!ModuleAvailability.enabled(heart,target))return false;if(target!=null&&target.type().equals("blueprint_spawn")&&!player.canUseGameMasterBlocks())return false;
         }
         if(heart.isControlCore()&&!operation.equals("settings")){
-            if(!java.util.Set.of("add","add_preset","select","wireless","sequence","frequency","preview","mark","face_remove","edit","remove","reorder","copy","signal_rules","move_set","effects","projectile","sound_editor",BlockInteractionItemMenu.OPEN).contains(operation))return false;
+            if(!java.util.Set.of("add","add_preset","select","wireless","sequence","frequency","preview","mark","step_parts","face_remove","edit","remove","reorder","copy","signal_rules","move_set","effects","projectile","sound_editor",BlockInteractionItemMenu.OPEN).contains(operation))return false;
             if((operation.equals("add")||operation.equals("add_preset"))&&!dev.sablelife.heart.RedstoneCorePolicy.supports(key))return false;
             var existing=heart.modules().find(id);if(!java.util.Set.of("add","add_preset","wireless","select","remove","reorder").contains(operation)&&(existing==null||!dev.sablelife.heart.RedstoneCorePolicy.supports(existing.type())))return false;
             if(operation.equals("edit")&&(key.startsWith("hurt")||existing!=null&&dev.sablelife.heart.RedstoneCorePolicy.disabledField(existing,key)||key.equals("trigger")&&(value<0||value>dev.sablelife.heart.RedstoneCorePolicy.maxTrigger(existing.type()))))return false;
@@ -248,6 +264,11 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
                 && (!player.isCreative() || !player.canUseGameMasterBlocks())) return false;
         if (!heart.canEdit(player) || revision != heart.modules().revision()) { refresh(); sendAllDataToRemote(); return false; }
         var module = heart.modules().find(id); boolean result;
+        if (operation.equals("step_parts")) {
+            if (!snapshot().getBoolean("Editable") || !StepParts.edit(heart, player, module, key, value, text)) return false;
+            if (player.containerMenu == this) { refresh(); broadcastChanges(); }
+            return true;
+        }
         if(operation.equals("melee_protect")){
             if(module!=null&&module.type().equals("melee")&&key.equals("crushInvAdd")){
                 if(!Double.isFinite(value)||value!=0||text.isEmpty()||text.length()>80)return false;
@@ -319,6 +340,11 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             }
             case "move_set" -> {
                 if(ModuleMoveSet.ruleLocked(module,key,heart.isControlCore()))return false;
+                if (key.equals(MoveRules.INTERRUPT) && value == 1 && ModuleMoveSet.ignoresTargetAndPhase(module, heart.isControlCore())) {
+                    if (!text.matches("[0-9]{1,2}")) return false;
+                    var move = module.moveSet().get(Integer.parseInt(text));
+                    if (ModuleMoveSet.ruleLocked(module, move, key, heart.isControlCore())) return false;
+                }
                 if (key.equals("obstacle_mark") || key.equals("obstacle_preview"))
                     return moveObstacleAction(player, module, key, value, text);
                 if (key.equals("damage_mark") || key.equals("damage_preview") || key.equals("ground_mark") || key.equals("ground_preview"))
@@ -342,6 +368,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             case "reorder" -> result=Double.isFinite(value)&&(value==-1||value==1)&&heart.modules().reorder(id,(int)value);
             case "remove" -> { if(module!=null&&module.type().equals("command")&&!player.canUseGameMasterBlocks())return false;result=heart.modules().remove(id, player); }
             case "mark" -> {
+                if (module != null && module.type().equals(VirtualModule.STEP_ASSIST)) return false;
                 if (key.equals(ModuleRedstone.OUTPUT_FACE)) {
                     return ModuleRedstone.validIndex(module, value, true)
                             && MarkingSessions.startOutputFace(player, heart, module, (int) value);
@@ -393,8 +420,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
                     var mark = MoveObstacle.Mark.from(heart, anchors.getFirst());
                     if (mark == null) return false;
                     move.config().obstacleMark(mark);
-                    heart.modules().changed();
-                    heart.setChanged();
+                    commitConditionMark(editor, table, move, "obstacle_tools");
                     return true;
                 }, editor -> reopenMoveConditions(editor, table, move, "obstacle_tools"));
     }
@@ -423,8 +449,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
                 (editor, anchors) -> {
                     if (damage) rules.damageMark(anchors.getFirst());
                     else rules.groundMark(anchors.getFirst());
-                    heart.modules().changed();
-                    heart.setChanged();
+                    commitConditionMark(editor, table, move, damage ? "damage_tools" : "ground_tools");
                     return true;
                 }, editor -> reopenMoveConditions(editor, table, move, damage ? "damage_tools" : "ground_tools"));
     }
@@ -443,6 +468,14 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         return move.config().setAddonCondition(id, value == 1);
     }
 
+    private void commitConditionMark(Player editor, VirtualModule table, MoveSet.Move move, String row) {
+        heart.modules().changed();
+        heart.setChanged();
+        // Geometry sessions reopen immediately only within editor range. An immediate open
+        // consumes this destination, otherwise the next authorized core visit resumes here.
+        rememberMoveCondition(editor, table, move, row);
+    }
+
     private void reopenMoveConditions(Player player, VirtualModule table, MoveSet.Move move, String row) {
         DashboardSelection.set(heart, player.getUUID(), table.id());
         heart.openDashboard(player, new ConditionReturn(table.id(), move.config().id(), row));
@@ -452,9 +485,13 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
                                          MoveSet.Move move, String row,
                                          java.util.function.Predicate<net.minecraft.server.level.ServerPlayer> draw) {
         if (!MarkingSessions.showGeometryPreview(player, heart, draw)) return false;
+        rememberMoveCondition(player, table, move, row);
+        return true;
+    }
+
+    private void rememberMoveCondition(Player player, VirtualModule table, MoveSet.Move move, String row) {
         var destination = new ConditionReturn(table.id(), move.config().id(), row);
         CoreEditorPosition.rememberPreview(heart, player.getUUID(), new CoreEditorPosition.PreviewReturn(destination, null));
-        return true;
     }
 
     private boolean previewMoveAnchor(net.minecraft.server.level.ServerPlayer player, ModuleAnchor mark, boolean wholeBody) {

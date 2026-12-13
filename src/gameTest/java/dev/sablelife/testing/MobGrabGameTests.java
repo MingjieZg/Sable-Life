@@ -17,7 +17,14 @@ public final class MobGrabGameTests {
     private static PlayerFreeze.Source source(){return new PlayerFreeze.Source(UUID.randomUUID(),UUID.randomUUID());}
     @GameTest(template="combat") public static void SelectorPersistsAndExcludesMechanicalLives(GameTestHelper h){
         var m=new VirtualModule("grab");var animal=pig(h,h.absoluteVec(new Vec3(5,8,5)));var player=new SlashGuardGameTests.Defender(h.getLevel());
-        h.assertTrue(m.value("grabTarget")==0&&ModuleGrab.matches(player,m)&&!ModuleGrab.matches(animal,m),"Old player-only default changed");m.edit("grabTarget",1,"");h.assertTrue(ModuleGrab.matches(animal,m)&&!ModuleGrab.matches(player,m),"Mobs-only filter failed");m.edit("grabTarget",2,"");h.assertTrue(ModuleGrab.matches(animal,m)&&ModuleGrab.matches(player,m)&&ModulePreset.create(m.save()).value("grabTarget")==2&&VirtualModule.load(m.save()).value("grabTarget")==2,"Mixed mode/save/preset failed");
+        h.assertTrue(m.value("grabTarget")==2 && ModuleGrab.matches(player,m) && ModuleGrab.matches(animal,m),
+                "New module should allow both target categories");
+        var saved = m.save();
+        saved.getCompound("Settings").remove("grabTarget");
+        var legacy = VirtualModule.load(saved);
+        h.assertTrue(legacy.value("grabTarget")==0 && ModuleGrab.matches(player,legacy) && !ModuleGrab.matches(animal,legacy),
+                "Missing legacy setting must retain player-only targeting");
+        m.edit("grabTarget",1,"");h.assertTrue(ModuleGrab.matches(animal,m)&&!ModuleGrab.matches(player,m),"Mobs-only filter failed");m.edit("grabTarget",2,"");h.assertTrue(ModuleGrab.matches(animal,m)&&ModuleGrab.matches(player,m)&&ModulePreset.create(m.save()).value("grabTarget")==2&&VirtualModule.load(m.save()).value("grabTarget")==2,"Mixed mode/save/preset failed");
         var c=SlashGuardGameTests.core(h);c.tryActivate(TestActors.creative(h.getLevel()));var proxy=ModuleTargets.query(h.getLevel(),UUID.randomUUID(),dev.sablelife.ownership.LoadedCoreIndex.bounds(c).inflate(1),e->e.getUUID().equals(c.creatureId())).stream().filter(e->e instanceof ModuleTargets.LifeTarget).findFirst().orElseThrow();
         h.assertTrue(!MobGrab.eligible(proxy)&&!ModuleGrab.matches(proxy,m)&&!ModuleGrab.matches(new net.minecraft.world.entity.decoration.ArmorStand(h.getLevel(),0,0,0),m),"Mechanical life/decorative entity admitted");animal.discard();h.succeed();
     }

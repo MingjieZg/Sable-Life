@@ -28,24 +28,50 @@ public final class ContactSensorQuery {
     public record Result(boolean touching, Set<UUID> projectiles, boolean complete) {}
     private static final int MAX_WORK = 32768, MAX_ENTITIES = 256, MAX_BODIES = 64;
     private static final Map<ServerLevel, Work> WORK = new WeakHashMap<>();
-    private static final class Work {
+    private static final Map<ServerLevel, Work> OBSTACLE_WORK = new WeakHashMap<>();
+    private static final Map<ServerLevel, Work> PREVIEW_WORK = new WeakHashMap<>();
+    static final class Work {
         long tick = Long.MIN_VALUE;
         int remaining;
-        boolean spend() { if (remaining <= 0) return false; remaining--; return true; }
+        boolean spend() { return spend(1); }
+        boolean spend(int cost) { if (remaining < cost) return false; remaining -= cost; return true; }
     }
-    private static Work work(ServerLevel level) {
-        var work = WORK.computeIfAbsent(level, ignored -> new Work());
-        if (work.tick != level.getGameTime()) { work.tick = level.getGameTime(); work.remaining = MAX_WORK; }
+    static Work work(ServerLevel level) {
+        return work(level, WORK, MAX_WORK);
+    }
+    static Work obstacleWork(ServerLevel level) {
+        // Move Set is evaluated before Contact Sensors. A busy move table must not starve their outputs.
+        return work(level, OBSTACLE_WORK, MAX_WORK);
+    }
+    static Work previewWork(ServerLevel level) {
+        return work(level, PREVIEW_WORK, 4096);
+    }
+    private static Work work(ServerLevel level, Map<ServerLevel, Work> pool, int limit) {
+        var work = pool.computeIfAbsent(level, ignored -> new Work());
+        if (work.tick != level.getGameTime()) { work.tick = level.getGameTime(); work.remaining = limit; }
         return work;
     }
     public static boolean checkbox(String key) { return key.startsWith("contactDetect") || key.equals("contactTargetsOnly"); }
     public static boolean visible(VirtualModule m, String key) {
+        if (m.value("contactMethod") == 1) return switch (key) {
+            case "contactDetectPlayers","contactDetectMobs","contactDetectProjectiles","contactSizeX","contactSizeY",
+                    "contactSizeZ","contactOutputMode" -> false;
+            case "contactTargetsOnly" -> m.value("contactDetectStructures") == 1;
+            case "contactPulse","contactCooldown" -> m.value("rayOutput") == 1;
+            case "sensorPower" -> m.value("rayOutput") != 2;
+            default -> true;
+        };
+        if (Set.of("contactDetectLiquid","rayOutput","rayRange").contains(key)) return false;
         if (key.equals("contactTargetsOnly")) return m.value("contactDetectStructures") == 1 || m.value("contactDetectPlayers") == 1
                 || m.value("contactDetectMobs") == 1 || m.value("contactDetectProjectiles") == 1;
         return !Set.of("contactPulse", "contactCooldown").contains(key) || m.value("contactOutputMode") == 1;
     }
 
     public static Result query(ServerLevel level, HeartBlockEntity core, VirtualModule module) {
+        if (module.value("contactMethod") == 1) {
+            var hit = ContactRay.query(level,core,module);
+            return new Result(hit.detected(),Set.of(),hit.complete());
+        }
         var frame = ContactSensorGeometry.frame(core, module);
         var volume = frame.volume();
         var bounds = volume.bounds();
@@ -57,21 +83,12 @@ public final class ContactSensorQuery {
             touching = found == 1; complete = found >= 0;
         }
         if (module.value("contactDetectStructures") == 1 && !touching) {
-            var root = Sable.HELPER.getContaining(level, core.getBlockPos());
-            var own = new HashSet<UUID>();
-            if (root != null) for (var body : SubLevelHelper.getConnectedChain(root)) own.add(body.getUniqueId());
-            // Walker attachments are independently simulated, but remain part of this creature.
-            for (var body : dev.sablelife.compat.letitwalk.WalkerLegDamage.intersecting(level, bounds).getOrDefault(core, Set.of()))
-                own.add(body.getUniqueId());
+            var own = ownBodies(level, core, bounds);
             var container = SubLevelContainer.getContainer(level);
             int count = 0;
             if (container != null) for (var body : container.queryIntersecting(new BoundingBox3d(bounds))) {
                 if (++count > MAX_BODIES || !work.spend()) { complete = false; break; }
-                if (body.isRemoved() || own.contains(body.getUniqueId())) continue;
-                var owner = BodyOwnership.get(level).owner(body.getPlot().getCenterBlock());
-                if (core.creatureId().equals(owner)) continue;
-                var other = owner == null ? null : LoadedCoreIndex.find(level, owner);
-                if (module.value("contactTargetsOnly") == 1 && other != null && CoreRelations.allies(core, other)) continue;
+                if (!include(level,core,module,body,own)) continue;
                 int found = blocks(level, volume, body, work);
                 complete &= found >= 0;
                 if (found == 1) { touching = true; break; }
@@ -116,6 +133,25 @@ public final class ContactSensorQuery {
         return new Result(touching, Set.copyOf(projectiles), complete);
     }
 
+    static Set<UUID> ownBodies(ServerLevel level, HeartBlockEntity core, AABB bounds) {
+        var root = Sable.HELPER.getContaining(level, core.getBlockPos());
+        var own = new HashSet<UUID>();
+        if (root != null) for (var body : SubLevelHelper.getConnectedChain(root)) own.add(body.getUniqueId());
+        // Walker attachments are independently simulated, but remain part of this creature.
+        for (var body : dev.sablelife.compat.letitwalk.WalkerLegDamage.intersecting(level, bounds).getOrDefault(core, Set.of()))
+            own.add(body.getUniqueId());
+        return own;
+    }
+
+    static boolean include(ServerLevel level, HeartBlockEntity core, VirtualModule module, SubLevel body, Set<UUID> own) {
+        if (body.isRemoved() || own.contains(body.getUniqueId())) return false;
+        var owner = BodyOwnership.get(level).owner(body.getPlot().getCenterBlock());
+        if (core.creatureId().equals(owner)) return false;
+        var other = owner == null ? null : LoadedCoreIndex.find(level, owner);
+        if (module.value("contactTargetsOnly") == 1 && other != null && CoreRelations.allies(core, other)) return false;
+        return true;
+    }
+
     private static boolean projectile(Entity entity) {
         return entity instanceof Projectile || entity instanceof dev.sablelife.attack.ModuleShot;
     }
@@ -158,8 +194,43 @@ public final class ContactSensorQuery {
         }
         return true;
     }
-    static int terrain(ServerLevel level, AttackVolume volume) {
-        return blocks(level, volume, null, work(level));
+    /** Read only loaded sections. A single non-empty section must not force a full world lookup per cell. */
+    static int terrain(ServerLevel level, AttackVolume volume, Work work) {
+        var bounds = volume.bounds();
+        if (!Double.isFinite(bounds.getSize()) || bounds.getSize() > 64) return -1;
+        int x0 = (int) Math.floor(bounds.minX), x1 = (int) Math.floor(bounds.maxX);
+        int z0 = (int) Math.floor(bounds.minZ), z1 = (int) Math.floor(bounds.maxZ);
+        int y0 = Math.max(level.getMinBuildHeight(), (int) Math.floor(bounds.minY));
+        int y1 = Math.min(level.getMaxBuildHeight() - 1, (int) Math.floor(bounds.maxY));
+        if (y0 > y1) return 0;
+        for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
+            for (int cz = z0 >> 4; cz <= z1 >> 4; cz++) {
+                if (!work.spend()) return -1;
+                var chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) return -1;
+                int left = Math.max(x0, cx << 4), right = Math.min(x1, (cx << 4) + 15);
+                int near = Math.max(z0, cz << 4), far = Math.min(z1, (cz << 4) + 15);
+                for (int sy = y0 >> 4; sy <= y1 >> 4; sy++) {
+                    if (!work.spend()) return -1;
+                    var section = chunk.getSection(level.getSectionIndex(sy << 4));
+                    if (section.hasOnlyAir()) continue;
+                    int bottom = Math.max(y0, sy << 4), top = Math.min(y1, (sy << 4) + 15);
+                    // Eight cheap palette reads per unit. Shape lookups and exact intersections still cost one each.
+                    int cells = (right - left + 1) * (top - bottom + 1) * (far - near + 1);
+                    if (!work.spend((cells + 7) / 8)) return -1;
+                    for (var pos : BlockPos.betweenClosed(left, bottom, near, right, top, far)) {
+                        var state = section.getBlockState(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
+                        if (state.isAir()) continue;
+                        if (!work.spend()) return -1;
+                        for (var shape : state.getCollisionShape(level, pos).toAabbs()) {
+                            if (!work.spend()) return -1;
+                            if (intersects(volume, shape.move(pos))) return 1;
+                        }
+                    }
+                }
+            }
+        }
+        return 0;
     }
 
     /** -1 means incomplete, 0 clear, 1 actual collision shape contact. */

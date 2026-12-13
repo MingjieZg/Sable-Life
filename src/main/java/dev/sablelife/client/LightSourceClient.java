@@ -41,7 +41,7 @@ public final class LightSourceClient {
             .thenComparing(light -> light.state().id());
     private static ClientLevel world;
     private static VeilLights lights;
-    private static boolean unavailable;
+    private static boolean veilUnavailable;
 
     private LightSourceClient() {}
 
@@ -64,7 +64,7 @@ public final class LightSourceClient {
 
     public static void receive(LightSourceState state) {
         var level = syncWorld();
-        if (unavailable || level == null || !level.dimension().location().equals(state.dimension())) return;
+        if (level == null || !level.dimension().location().equals(state.dimension())) return;
         if (state.brightness() == 0) {
             TRACKED.remove(state.id());
             return;
@@ -90,12 +90,12 @@ public final class LightSourceClient {
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
         var stage = event.getStage();
-        if (unavailable || (stage != RenderLevelStageEvent.Stage.AFTER_ENTITIES
-                && stage != RenderLevelStageEvent.Stage.AFTER_LEVEL)) return;
+        if (stage != RenderLevelStageEvent.Stage.AFTER_ENTITIES
+                && stage != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
         var level = syncWorld();
         if (level == null || (TRACKED.isEmpty() && lights == null && !LightSourceDepthRenderer.hasDepthCopy())) return;
         try {
-            if (VeilLights.renderingAlternateView()) return;
+            if (renderingAlternateView()) return;
             boolean depthFallback = LightSourceDepthRenderer.useFallback();
             if (stage != (depthFallback ? RenderLevelStageEvent.Stage.AFTER_LEVEL
                     : RenderLevelStageEvent.Stage.AFTER_ENTITIES)) return;
@@ -105,6 +105,8 @@ public final class LightSourceClient {
                 LightSourceDepthRenderer.release();
                 return;
             }
+            // Veil's regular light pass can use incompatible textures when Iris owns the pipeline.
+            if (!depthFallback && (veilUnavailable || ShaderParticleCompat.irisInstalled())) return;
             var camera = event.getCamera().getPosition();
             float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
             var container = SubLevelContainer.getContainer(level);
@@ -125,13 +127,17 @@ public final class LightSourceClient {
             double time = level.getGameTime() + (double) partial;
             int count = Math.min(MAX_RENDERED_LIGHTS, VISIBLE.size());
             if (depthFallback) {
-                LightSourceDepthRenderer.render(event, VISIBLE, count, time);
+                try {
+                    LightSourceDepthRenderer.render(event, VISIBLE, count, time);
+                } catch (LinkageError | RuntimeException failure) {
+                    LightSourceDepthRenderer.disable(failure);
+                }
             } else {
                 if (lights == null) lights = new VeilLights();
                 lights.update(count, time);
             }
         } catch (LinkageError | RuntimeException unsupportedRenderer) {
-            disable(unsupportedRenderer);
+            disableVeil(unsupportedRenderer);
         } finally {
             VISIBLE.clear();
         }
@@ -153,7 +159,7 @@ public final class LightSourceClient {
         try {
             releaseVeilLights();
         } catch (LinkageError | RuntimeException unsupportedRenderer) {
-            disable(unsupportedRenderer);
+            disableVeil(unsupportedRenderer);
         }
     }
 
@@ -163,7 +169,19 @@ public final class LightSourceClient {
         lights = null;
     }
 
-    private static void disable(Throwable failure) {
+    private static boolean renderingAlternateView() {
+        if (veilUnavailable) return false;
+        try {
+            return VeilLights.renderingAlternateView();
+        } catch (LinkageError | RuntimeException failure) {
+            disableVeil(failure);
+            return false;
+        }
+    }
+
+    private static void disableVeil(Throwable failure) {
+        if (veilUnavailable) return;
+        veilUnavailable = true;
         if (lights != null) {
             try {
                 lights.clear();
@@ -172,9 +190,7 @@ public final class LightSourceClient {
             }
         }
         lights = null;
-        unavailable = true;
-        TRACKED.clear();
-        LogUtils.getLogger().warn("Sable Life light sources are unavailable with the current client renderer", failure);
+        LogUtils.getLogger().warn("Sable Life could not use Veil light rendering", failure);
     }
 
     /** Veil references stay behind the client-only rendering and cleanup guards. */

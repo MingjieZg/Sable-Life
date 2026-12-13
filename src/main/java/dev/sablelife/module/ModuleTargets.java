@@ -15,7 +15,7 @@ import java.util.stream.Stream;
 
 /** Shared, extensible target categories. Core adapters never enter the entity world or save/network. */
 public final class ModuleTargets {
-    public static boolean ownerSupported(String type){return List.of("linear_movement","auto_facing","navigation","sensor").contains(type);}
+    public static boolean ownerSupported(String type){return List.of("linear_movement","auto_facing","navigation","sensor",VirtualModule.ALTITUDE).contains(type);}
     public static final List<String> OWNER_CHOICES=List.of("players","mobs","all","lifeforms","owner");
     public static final List<String> CHOICES=List.of("players","mobs","all","lifeforms");
     public static boolean matches(LivingEntity entity,int mode) {

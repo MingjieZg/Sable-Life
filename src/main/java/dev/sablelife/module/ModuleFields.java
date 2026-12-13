@@ -6,6 +6,8 @@ import java.util.List;
 public final class ModuleFields {
     public static final int MAX_ATTACK_REACH = 256;
     public static final int MOVE_TARGET_DISTANCE_MAX = 128;
+    public static final String STEP_EXTRA = "stepExtra";
+    static final double LEGACY_STEP_EXTRA = .035;
     public static final String MELEE_DISABLE_SHIELD = "meleeDisableShield";
     public static final String MELEE_SHIELD_BREAK_SOUND = "meleeShieldBreakSound";
     public static final String MELEE_VANILLA_KNOCKBACK = "meleeVanillaKnockback";
@@ -87,6 +89,18 @@ public final class ModuleFields {
     public static boolean angle(String key){return List.of("contactHorizontal","contactVertical","propHorizontal","propVertical","projectileRotationX","projectileRotationY","projectileRotationZ","spawnYaw","spawnPitch","spawnRoll","flameFanAngle","shotHorizontal","shotVertical","strikeItemX","strikeItemY","strikeItemZ","fieldAngle","launchAngle","deadZone","pitchDeadZone","dispatchCone","homingFan","homingRotation","homingVerticalRotation","moveHorizontal","moveVertical","meleeHorizontal","meleeVertical","slashHorizontal","slashVertical","slashFan","slashRoll","sweepAngle","verticalSweepAngle","facingSpeed","gyroTilt","gyroSpeed").contains(key);}
     public record Field(String key, double min, double max, double initial, double scale, List<String> choices) {
         public boolean choice() { return !choices.isEmpty(); }
+
+        /** The first editable choice can have a nonzero saved ID when an older option is retired. */
+        public int nextChoice(int current, int direction) {
+            int first = (int) min;
+            if (current < first) return direction < 0 ? (int) max : first;
+            return first + Math.floorMod(current - first + direction, choices.size());
+        }
+
+        public String choiceKey(int value) {
+            if (key.equals("altMode") && value == 0) return "alt_hold";
+            return choices.get(Math.clamp(value - (int) min, 0, choices.size() - 1));
+        }
     }
     private static List<Field> impactVisualFields(List<Field> base){var result=new java.util.ArrayList<>(base);result.addAll(List.of(c("impactVisual","impact_default","impact_custom"),c("impactParticles","particles"),c("impactSpreadMode","impact_follow","impact_independent"),n("impactSpreadRadius",0,32,2),n("impactCount",1,128,24)));return List.copyOf(result);}
     private static List<Field> arenaWithTitles(List<Field> base) {
@@ -99,6 +113,7 @@ public final class ModuleFields {
     private static Field n(String key, double min, double max, double value) { return new Field(key, min, max, value, 1, List.of()); }
     private static Field t(String key, double min, double max, double value) { return new Field(key, min, max, value, 20, List.of()); }
     private static Field c(String key, String... values) { return new Field(key, 0, values.length - 1, 0, 1, List.of(values)); }
+    private static Field defaultOn(String key) { return new Field(key, 0, 1, 1, 1, List.of("off", "on")); }
     private static Field target(int initial) { return new Field("target",0,ModuleTargets.CHOICES.size()-1,initial,1,ModuleTargets.CHOICES); }
     private static Field ownerTarget(int initial){return new Field("target",0,4,initial,1,ModuleTargets.OWNER_CHOICES);}
     private static Field direction() { return c("direction", "marked", "down", "up", "north", "south", "west", "east"); }
@@ -118,7 +133,7 @@ public final class ModuleFields {
                 n("dispatchCone", 0, 360, 360), c("dispatchFront", "north", "south", "west", "east"),
                 c("lineOfSight", "off", "on"), t(SightMemory.FIELD, 0, 1200, 0),
                 new Field("inheritMoveTarget", 0, 1, 1, 1, List.of("off", "on")), c("dispatchRepeat", "avoid_repeat", "allow_repeat"),
-                c(MoveRules.OBSTACLE, "off", "on"), n("dispatchObstacleDistance", .25, 32, 4),
+                c(MoveRules.OBSTACLE, "off", "on"), n("dispatchObstacleDistance", .25, 64, 4),
                 n("dispatchObstacleWidth", .25, 16, 2), n("dispatchObstacleHeight", .25, 16, 2),
                 c(MoveRules.INTERRUPT, "off", "on"), c(MoveRules.DAMAGE, "off", "on"),
                 n(MoveRules.DAMAGE_THRESHOLD, .01, 1_000_000, 80), t(MoveRules.DAMAGE_WINDOW, 0, MoveSet.MAX_TICKS, 80),
@@ -128,7 +143,7 @@ public final class ModuleFields {
                 c(MoveRules.RESULT, "off", "hit", "miss", "interrupted", "completed"),
                 c(MoveRules.MOTION, "off", "horizontal_fast", "horizontal_slow", "rising", "falling", "turning", "grounded", "landed"),
                 n(MoveRules.MOTION_THRESHOLD, 0, 3600, 3), n(MoveRules.STAGE_LIMIT, 0, 64, 0),
-                c(MoveRules.TARGET_GATE, "off", "on")));
+                c(MoveRules.TARGET_GATE, "move_auto", "move_require", "move_ignore", "move_absent")));
     }
     /** Presentation order only: settings remain stored and addressed by their stable keys. */
     public static List<Field> forType(String type) {
@@ -164,7 +179,9 @@ public final class ModuleFields {
     }
 
     private static List<Field> contactSensorFields() {
-        return List.of(new Field("contactDetectTerrain",0,1,1,1,List.of("off","on")),
+        return List.of(c("contactMethod","contact_box","contact_ray"),n("rayRange",1,128,16),
+                c("contactDetectLiquid","off","on"),c("rayOutput","contact_hold","contact_pulse","distance_strength"),
+                new Field("contactDetectTerrain",0,1,1,1,List.of("off","on")),
                 c("contactDetectStructures","off","on"),c("contactDetectPlayers","off","on"),
                 c("contactDetectMobs","off","on"),c("contactDetectProjectiles","off","on"),
                 new Field("contactTargetsOnly",0,1,1,1,List.of("off","on")),
@@ -176,10 +193,26 @@ public final class ModuleFields {
 
     private static List<Field> buildForType(String type) {
         if (type.equals("contact_sensor")) return contactSensorFields();
+        if (type.equals(VirtualModule.STEP_ASSIST)) return List.of(
+                c("stepScope","step_auto","step_selected"), c("stepLift","step_whole","step_physical"),
+                n("stepHeight",.25,4,1), n(STEP_EXTRA,0,1,.2), n("stepAhead",.25,4,.5),
+                t("stepDuration",1,40,6), t("stepCooldown",0,200,6),
+                defaultOn("stepCeiling"), defaultOn("stepLanding"));
+        if (type.equals(VirtualModule.ALTITUDE)) return List.of(
+                new Field("altMode", 1, 3, 2, 1, List.of("alt_target", "alt_ground", "alt_water")),
+                c("altMedium","alt_any","alt_air","alt_submerged"),
+                c("facingSource","facing_self","facing_sensor","alt_move"),c("facingSensor","select_sensor"),
+                ownerTarget(0),n("facingRange",1,256,64),new Field("facingCreative",0,1,1,1,List.of("off","on")),
+                c("lineOfSight","off","on"),t(SightMemory.FIELD,0,1200,0),
+                n("altOffset",-256,256,0),n("altClearance",0,256,10),n("altDepth",0,256,5),
+                c("altAhead","off","on"),n("altAheadRange",1,128,16),
+                n("altRise",.1,40,4),n("altFall",.1,40,4),n("altAccel",.1,80,8),
+                n("altTolerance",0,16,.5),n("altStability",0,100,80),
+                c("altBob","off","on"),n("altAmplitude",0,16,.8),t("altPeriod",10,1200,120));
         List<String> order = switch (type) {
             case "part_break" -> List.of("partBreakMode","partBreakShape","watchedPart","partBreakThreshold",ModulePartBreak.SOUND);
             case "damage_accumulation" -> List.of("accumScope","watchedPart","accumMode","accumThreshold","accumWindow","accumRequired","accumRepeat","accumChannel","accumPower","accumPulse","accumInvert","redstoneFrequency","accumReset");
-            case "gyroscope" -> List.of("gyroCalibrate","gyroTilt","gyroSpeed","gyroReturn","gyroCollision");
+            case "gyroscope" -> List.of("gyroCalibrate","gyroPitch","gyroRoll","gyroTilt","gyroSpeed","gyroReturn","gyroCollision");
             case "signal_logic" -> List.of("logicMatch","signalRules","logicChannel","logicPower","logicMode","logicPulse");
             case "combat_event" -> List.of("signalRules");
             case "health_phase" -> List.of("healthPhaseRules");
@@ -225,7 +258,7 @@ public final class ModuleFields {
             case "sound" -> List.of("approach", "hurt", "radius", "volume", "pitch", "cooldown", "ambient", "ambientMin", "ambientMax");
             case "trigger_sound" -> List.of("triggerSound", "soundMode", "volume", "pitch", "cooldown", "interval", "contactMode", "contactSound", "contactDirection", "contactDistance", "contactCooldown");
             case "bgm" -> List.of("bgm", "bgmStart", "bgmRadius", "bgmVolume", "bgmFade");
-            case "navigation" -> List.of("facingSource","facingSensor","target", "priorityOnly", "radius", "innerRadius", "navigationFront", "verticalTracking", "deadZone", "pitchDeadZone", "targetLock", "lineOfSight", "navigationInvert", "navigationLeftChannel", "navigationRightChannel", "navigationUpChannel", "navigationDownChannel", "navigationForwardChannel", "navigationBackwardChannel");
+            case "navigation" -> List.of("facingSource","facingSensor","target", "priorityOnly", "radius", "innerRadius", "navigationFront", "horizontalTracking", "verticalTracking", "deadZone", "pitchDeadZone", "targetLock", "lineOfSight", "navigationInvert", "navigationLeftChannel", "navigationRightChannel", "navigationUpChannel", "navigationDownChannel", "navigationForwardChannel", "navigationBackwardChannel");
             case "loot" -> List.of("weighted", "rolls");
             default -> List.of();
         };
@@ -351,7 +384,7 @@ public final class ModuleFields {
                 c("redstoneFrequency", "frequency"));
         case "entity_hitbox" -> List.of(new Field("hitboxDamageMode",0,1,1,1,List.of("hitbox_entity_only","hitbox_hybrid")),c("hitboxProvokeMobs","off","on"),c("hitboxRetaliateAgainstWhitelisted","off","on"),n("hitboxWidth",.25,16,1),n("hitboxHeight",.25,16,1),n("hitboxDepth",.25,16,1),n("hitboxOffsetX",-16,16,0),n("hitboxOffsetY",-16,16,0),n("hitboxOffsetZ",-16,16,0));
         case "blueprint_spawn" -> List.of(c("blueprintEditor","blueprint_editor"),c("spawnArenaRole","spawn_independent","spawn_next_stage","spawn_arena_summon"),c("spawnPosition","spawn_fixed","spawn_follow"),c("spawnAnchor","spawn_base","spawn_center"),direction(),n("startDistance",0,128,0),n("spawnOffsetX",-128,128,0),n("spawnOffsetY",-128,128,0),n("spawnOffsetZ",-128,128,0),n("spawnYaw",-180,180,0),n("spawnPitch",-180,180,0),n("spawnRoll",-180,180,0),c("spawnEvent","spawn_signal","spawn_death"),new Field("spawnActivate",0,1,1,1,List.of("off","on")),t("spawnDelay",0,72000,20),t("spawnCooldown",1,72000,100),n("spawnLimit",1,64,1));
-        case "move_set" -> List.of(c("moveSetEditor", "move_set_editor"),c("ignoreConditions","off","on"),c("facingSource","facing_self","facing_sensor"),c("facingSensor","select_sensor"));
+        case "move_set" -> List.of(c("moveSetEditor", "move_set_editor"),c("ignoreConditions","move_all_checks","move_no_checks","move_reactions"),c("facingSource","facing_self","facing_sensor"),c("facingSensor","select_sensor"));
         case "command" -> List.of(c("commandEditor", "command_editor"));
         case "message_display" -> List.of(c("messageEditor", "message_editor"), t("messageInterval", 1, 1200, 20),
                 n("messageRadius", 1, 256, 64), c("messageGlobal", "off", "on"));
@@ -377,9 +410,9 @@ public final class ModuleFields {
                 c("fieldBlast","off","on"),t("fieldBlastDelay",0,12000,20),n("blastDamage",0,1000,20),c("blastBlocks","off","on"),c("fieldBlastParticles","particles"),c("blastSound","library"));
         case "health_adjustment" -> List.of(n("healthAmount",-1000000,1000000,10),c("healthUnits","health_hp","health_percent"),c("healthMode","health_once","health_periodic"),t("healthInterval",1,12000,20),c("healthLethal","off","on"));
         case "visual_shockwave" -> List.of(c("filterEnabled","off","on"),new Field("filterColor",0,6,3,1,List.of("strike_red","strike_orange","strike_blue","strike_purple","strike_green","strike_white","strike_yellow")),n("filterStrength",0,1,.25),t("filterFadeIn",0,200,4),t("filterFadeOut",0,200,8),new Field("shockWaveEnabled",0,1,1,1,List.of("off","on")),c("shockPattern","shock_ring","shock_radial","visual_gather","visual_mechanical","visual_shield","visual_jet","visual_fissures","visual_echo","visual_symbols","visual_deployable_shield"),new Field("visualColor",0,6,2,1,List.of("strike_red","strike_orange","strike_blue","strike_purple","strike_green","strike_white","strike_yellow")),n("visualSize",.1,32,2),t("visualTime",1,1200,30),n("visualSpeed",.1,8,1),n("visualStart",0,128,.05),c("visualPlacement","visual_follow","visual_world"),c("visualSymbol","symbol_exclamation","symbol_question","symbol_double_exclamation","symbol_question_exclamation","symbol_plus","symbol_ellipsis"),n("shockRadialStrength",0,1,.35),t("shockRadialTime",1,200,12),n("shockRadialClear",0,50,8),new Field("shockShakeEnabled",0,1,1,1,List.of("off","on")),new Field("shockZoomEnabled",0,1,1,1,List.of("off","on")),c("shockContact","off","on"),c("contactDirection","down","up","north","south","west","east"),n("contactDistance",.05,4,.25),t("contactCooldown",1,200,6),n("shockRadius",.5,128,18),c("shockReverse","off","on"),t("shockExpansion",1,200,9),n("shockWidth",.1,16,1.5),n("shockDistortion",0,1,.35),n("shockBlur",0,1,.25),n("shockShake",0,1,.15),n("shockShakeFrequency",.1,2,1),t("shockShakeTime",1,200,8),n("shockZoom",-100,30,4),t("shockZoomTime",1,200,10),n("shockRange",1,256,64),c("shockMode","shock_once","shock_repeat"),t("shockInterval",1,12000,40));
-        case "hover_anchor" -> List.of(new Field("hoverX",0,1,1,1,List.of("off","on")),new Field("hoverY",0,1,1,1,List.of("off","on")),new Field("hoverZ",0,1,1,1,List.of("off","on")),c("hoverRotation","off","on"),c("hoverMode","hover_hard","hover_elastic"),n("hoverStrength",0,1000,20),n("hoverDamping",0,100,0),n("hoverOffset",0,16,2));
-        case "gyroscope" -> List.of(c("gyroCalibrate","gyro_record"),n("gyroTilt",0,180,20),n("gyroSpeed",.1,720,90),c("gyroReturn","gyro_level","gyro_limit"),new Field("gyroCollision",0,1,1,1,List.of("off","on")));
-        case "auto_facing" -> List.of(c("facingSource","facing_self","facing_sensor"),c("facingSensor","select_sensor"),ownerTarget(0),n("facingRange",1,256,64),n("facingSpeed",1,720,180),c("facingVertical","off","on"),n("facingOffsetLeft",-64,64,0),n("facingOffsetUp",-64,64,0),c("facingCollision","off","on"),new Field("facingCreative",0,1,1,1,List.of("off","on")),c("lineOfSight","off","on"));
+        case "hover_anchor" -> List.of(new Field("hoverX",0,1,1,1,List.of("off","on")),new Field("hoverY",0,1,1,1,List.of("off","on")),new Field("hoverZ",0,1,1,1,List.of("off","on")),c("hoverYaw","off","on"),c("hoverPitch","off","on"),c("hoverRoll","off","on"),c("hoverMode","hover_hard","hover_elastic"),n("hoverStrength",0,1000,20),n("hoverDamping",0,100,0),n("hoverOffset",0,16,2),n("hoverAngle",0,90,0));
+        case "gyroscope" -> List.of(c("gyroCalibrate","gyro_record"),defaultOn("gyroPitch"),defaultOn("gyroRoll"),n("gyroTilt",0,180,20),n("gyroSpeed",.1,720,90),c("gyroReturn","gyro_level","gyro_limit"),new Field("gyroCollision",0,1,1,1,List.of("off","on")));
+        case "auto_facing" -> List.of(c("facingSource","facing_self","facing_sensor"),c("facingSensor","select_sensor"),ownerTarget(0),n("facingRange",1,256,64),n("facingSpeed",1,720,180),new Field("facingHorizontal",0,1,1,1,List.of("off","on")),c("facingVertical","off","on"),n("facingOffsetLeft",-64,64,0),n("facingOffsetUp",-64,64,0),c("facingCollision","off","on"),new Field("facingCreative",0,1,1,1,List.of("off","on")),c("lineOfSight","off","on"));
         case "slash" -> List.of(n("slashHorizontal",-180,180,0),n("slashVertical",-180,180,0),direction(),n("slashLength",.5,32,4),n("slashWidth",.1,8,.5),n("range",1,MAX_ATTACK_REACH,24),n("slashSpeed",1,80,16),n("slashCount",1,16,1),n("slashFan",0,180,60),n("slashRoll",-180,180,0),n("damage",0,1000,10),c("slashBlockable","off","on"),c("slashIgnite","off","on"),n("burn",0,30,3),target(2),t("interval",1,12000,40),c("slashVisual","slash_color","slash_particles"),new Field("slashColor",0,6,5,1,List.of("strike_red","strike_orange","strike_blue","strike_purple","strike_green","strike_white","strike_yellow")),c("particles","particles"),c("flightSound","library"),c("slashFlightSound","library"));
         case "sphere_blast" -> List.of(c("releasePosition","release_marked","release_target"),n("castTargetRange",1,256,32),n("sphereDistance",0,MAX_ATTACK_REACH,8),n("blastRadius",.5,16,4),target(2),n("damage",0,1000,20),t("chargeTime",0,1200,40),n("sphereChargeSpeed",.1,20,2),t("interval",1,12000,100),direction(),c("blastBlocks","off","on"),c("sphereChargeParticles","particles"),c("sphereBlastParticles","particles"),c("chargeSound","library"),c("blastSound","library"));
         case "linear_movement" -> List.of(c("linearMode","move_teleport","move_travel"),c("moveAim","move_fixed","move_target","move_world"),ownerTarget(0),n("moveTargetRange",1,256,64),n("moveStopDistance",0,128,2),c("moveTargetVertical","off","on"),new Field("facingCreative",0,1,1,1,List.of("off","on")),n("moveDistance",.1,128,8),n("moveHorizontal",-180,180,0),n("moveVertical",-180,180,0),direction(),t("chargeTime",0,1200,20),n("travelSpeed",.1,40,4),c("moveGravity","off","on"),c("moveStep","off","on"),n("moveStepHeight",.1,2,1),t("moveStepCooldown",4,200,6),c("moveObstruction","on","off"),c("moveForce","off","on"),t("interval",0,12000,100),
@@ -435,7 +468,7 @@ public final class ModuleFields {
         case "particles" -> List.of(c("particlePattern", "particle_area", "particle_point", "particle_line", "particle_ring", "particle_sphere"),n("particleExpandLength",0,128,0),n("particleExpandWidth",0,128,0),n("particleExpandHeight",0,128,0),
                 n("startDistance", 0, 128, 0), direction(), n("particleRadius", .05, 32, 3), n("particleRingHeight",0,128,0), n("particleLength", .1, 128, 8),
                 c("particleDistribution", "particle_random", "particle_even"), c("particleFill", "particle_inside", "particle_surface"),
-                c("particleLineMode", "particle_line_place", "particle_line_spray"), c("particlePropagation", "particle_default", "particle_outward", "particle_inward"), n("particleSpeed", .01, 4, .25), c("particles", "particles"), t("interval", 1, 200, 2), n("density", 1, 32, 4), new Field("trail", 0, 1, 1, 1, List.of("off", "on")), c("motionOnly", "off", "on"), n("drift", 0, .5, 0));
+                c("particleLineMode", "particle_line_place", "particle_line_spray"), c("particlePropagation", "particle_default", "particle_outward", "particle_inward"), n("particleSpeed", .01, 4, .25), c("particles", "particles"), t("interval", 1, 200, 2), n("density", 1, 32, 4), c("trail", "off", "on"), c("motionOnly", "off", "on"), n("drift", 0, .5, 0));
         case "sensor" -> List.of(n("radius", 1, 256, 12), ownerTarget(0), c("priorityOnly", "off", "on"), c("lineOfSight", "on", "off"), c("shape", "ring", "front"), n("innerRadius", 0, 31, 0), n("frontWidth", .5, 16, 3), direction(),
                 c(SENSOR_OUTPUT_MODE, "sensor_fixed", "sensor_distance"), n(SENSOR_DISTANCE_MIN, 0, 256, 0), n(SENSOR_DISTANCE_MAX, 0, 256, 0),
                 n("sensorChannel",0,65535,0), n("sensorPower",1,15,15), c("sensorInvert","off","on"), c("redstoneFrequency","frequency"));
@@ -446,14 +479,16 @@ public final class ModuleFields {
                 c("contactDirection", "down", "up", "north", "south", "west", "east"), n("contactDistance", .05, 4, .25), t("contactCooldown", 1, 200, 6));
         case "bgm" -> List.of(c("bgm", "library"), c("bgmStart", "after_hit", "on_approach"), n("bgmRadius", 1, 256, 64), t("bgmFade", 0, 400, 60), n("bgmVolume", 0, 1, 1));
         case "navigation" -> List.of(c("facingSource","facing_self","facing_sensor","facing_world"),c("facingSensor","select_sensor"),ownerTarget(0), c("priorityOnly", "off", "on"), n("radius", 1, 256, 32), n("innerRadius", 0, 31, 0), c("lineOfSight", "on", "off"),
-                new Field("verticalTracking", 0, 1, 1, 1, List.of("off", "on")), c("targetLock", "locked", "nearest"), n("deadZone", 0, 45, 3), n("pitchDeadZone", 0, 45, 3),
+                defaultOn("horizontalTracking"), defaultOn("verticalTracking"), c("targetLock", "locked", "nearest"), n("deadZone", 0, 45, 3), n("pitchDeadZone", 0, 45, 3),
                 c("navigationFront", "marked", "north", "south", "west", "east"), c("navigationInvert", "off", "on"), n("navigationLeftChannel",0,65535,0), n("navigationRightChannel",0,65535,0), n("navigationUpChannel",0,65535,0), n("navigationDownChannel",0,65535,0), n("navigationForwardChannel",0,65535,0), n("navigationBackwardChannel",0,65535,0));
         case "loot" -> List.of(c("weighted", "chance", "weighted"), n("rolls", 1, 27, 1));
         default -> List.of();
     }; }
     public static final List<Field> HURT_FIELDS = List.of(c("hurtMode", "hurt_once", "hurt_timed", "hurt_stay"), t("hurtCooldown", 0, 12000, 0), t("hurtDuration", 1, 12000, 100));
     private static final java.util.Map<String,java.util.Map<String,Field>> LOOKUP=new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Field LEGACY_HOVER_ROTATION = c("hoverRotation", "off", "on");
     public static Field find(String type,String key){
+        if (type.equals("hover_anchor") && key.equals("hoverRotation")) return LEGACY_HOVER_ROTATION;
         if (type.equals("armor") && key.equals("armorWholeBody")) return LEGACY_ARMOR_WHOLE_BODY;
         if(!type.equals("loot"))for(var f:HURT_FIELDS)if(f.key().equals(key))return f;
         if (DatapackModules.isDatapackType(type)) {

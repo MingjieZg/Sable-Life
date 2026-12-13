@@ -8,7 +8,9 @@ import dev.sablelife.heart.ManualFootProtection;
 import dev.sablelife.module.ArmorWeakPoint;
 import dev.sablelife.module.HeartModules;
 import dev.sablelife.module.ModuleAnchor;
+import dev.sablelife.module.StepParts;
 import dev.sablelife.module.VirtualModule;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -18,6 +20,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.UnaryOperator;
 
 /** Plot offsets alone are not portable: serialize blueprint-local references instead. */
@@ -51,7 +54,8 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
         tag.putIntArray(CONNECTED_PARTS, parts);
         for (var entry : tag.getCompound("VirtualModules").getList("Modules", 10)) {
             var module = (CompoundTag) entry;
-            mapMarks(module, mark -> saveMark(context, heart, mark));
+            mapMarks(module, (mark, stepPart) -> stepPart
+                    ? saveStepPart(context, heart, mark) : saveMark(context, heart, mark));
             mapMoveMarks(module, mark -> saveMark(context, heart, mark, true));
             if (module.contains("ImportSource")) {
                 var saved = saveMark(context, heart, module.getCompound("ImportSource"));
@@ -112,10 +116,11 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
         }
     }
 
-    private static void mapMarks(CompoundTag module, UnaryOperator<CompoundTag> mapping) {
+    private static void mapMarks(CompoundTag module, BiFunction<CompoundTag, Boolean, CompoundTag> mapping) {
         for (String key : List.of("Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "WatchedPart", ArmorWeakPoint.RECTANGLE_ANCHORS)) {
             if (!module.contains(key)) continue;
             boolean rectangle = key.equals(ArmorWeakPoint.RECTANGLE_ANCHORS);
+            boolean stepPart = key.equals("Anchors") && VirtualModule.STEP_ASSIST.equals(module.getString("Type"));
             var incoming = module.getList(key, Tag.TAG_COMPOUND);
             if (rectangle && (incoming.size() != 2 || module.getBoolean(VirtualModule.ARMOR_RECTANGLE_INVALIDATED)
                     || module.getBoolean(VirtualModule.ARMOR_RECTANGLE_DETACHED))) {
@@ -124,8 +129,14 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
             }
             var marks = new ListTag();
             for (var mark : incoming) {
-                var mapped = mapping.apply((CompoundTag) mark);
-                if (mapped != null) marks.add(mapped);
+                var original = (CompoundTag) mark;
+                var mapped = mapping.apply(original, stepPart);
+                if (mapped == null) continue;
+                if (stepPart && original.contains(StepParts.NAME_TAG, Tag.TAG_STRING)) {
+                    var name = original.getString(StepParts.NAME_TAG);
+                    if (StepParts.validName(name)) mapped.putString(StepParts.NAME_TAG, name);
+                }
+                marks.add(mapped);
             }
             if (rectangle && marks.size() != 2) module.remove(key);
             else module.put(key, marks);
@@ -146,6 +157,19 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
         }
     }
 
+    private static CompoundTag saveStepPart(BlueprintBlockSaveContext context, HeartBlockEntity heart, CompoundTag original) {
+        var anchor = ModuleAnchor.load(original);
+        if (anchor == null) return null;
+        var body = anchor.body(heart);
+        var part = context.subLevelRef(anchor.bodyId()).orElse(null);
+        if (body == null || body.isRemoved() || part == null) return null;
+        // Step sensors track the part, even when removing the picked block shrank its export bounds.
+        // Preserve the picked position when possible, otherwise use the same part's local origin.
+        var pos = context.blockRef(anchor.position(body))
+                .filter(ref -> ref.subLevelId() == part.subLevelId()).map(BlueprintBlockRef::localPos).orElse(BlockPos.ZERO);
+        return blueprintMark(anchor, part.subLevelId(), pos);
+    }
+
     private static CompoundTag saveMark(BlueprintBlockSaveContext context, HeartBlockEntity heart, CompoundTag original) {
         return saveMark(context, heart, original, false);
     }
@@ -159,9 +183,13 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
         if (!allowEmpty && context.level().getBlockState(pos).isAir()) return null;
         var ref = context.blockRef(pos);
         if (ref.isEmpty() || context.subLevelRef(anchor.bodyId()).isEmpty()) return null;
+        return blueprintMark(anchor, ref.get().subLevelId(), ref.get().localPos());
+    }
+
+    private static CompoundTag blueprintMark(ModuleAnchor anchor, int part, BlockPos pos) {
         var result = new CompoundTag();
         result.putString("Face", anchor.face().getName());
-        var local = new CompoundTag(); local.putInt("Part", ref.get().subLevelId()); local.putLong("Pos", ref.get().localPos().asLong());
+        var local = new CompoundTag(); local.putInt("Part", part); local.putLong("Pos", pos.asLong());
         result.put(REF, local);
         return result;
     }
@@ -195,7 +223,7 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
             }
             for(var value:module.getList("SignalRules",10)){var row=(CompoundTag)value;if(row.hasUUID("Source"))row.putUUID("Source",context.allocateMappedUuid(row.getUUID("Source")));}
             module.remove("RewardOwner"); module.remove("Detached"); module.remove("Invalidated");
-            mapMarks(module, mark -> placeMark(context, mark));
+            mapMarks(module, (mark, stepPart) -> placeMark(context, mark));
             mapMoveMarks(module, mark -> placeMark(context, mark));
             if (module.contains("ImportSource")) {
                 var mapped = placeMark(context, module.getCompound("ImportSource"));

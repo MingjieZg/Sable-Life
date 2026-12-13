@@ -60,10 +60,19 @@ public final class ParticlePatternGameTests {
     @GameTest(template="combat",timeoutTicks=30)
     public static void AreaAndPointMarkSessionsRemainIndependentAndPersist(GameTestHelper h) {
         var heart=fixture(h);var m=heart.modules().add("particles");var player=FakePlayerFactory.getMinecraft(h.getLevel());player.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
-        h.assertTrue(m.area()&&m.value("trail")==1&&m.value("interval")==2,"Legacy particle defaults changed");
+        h.assertTrue(m.area()&&m.value("trail")==0&&m.value("interval")==2,"New particle defaults");
+        for(int trail: new int[]{1,0}){
+            m.edit("trail",trail,"");
+            var data=m.save();
+            h.assertTrue(VirtualModule.load(data).value("trail")==trail && ModulePreset.create(data).value("trail")==trail,
+                    "Lost motion trail setting");
+        }
         h.assertTrue(MarkingSessions.start(player,heart,m)&&MarkingSessions.select(player,heart.getBlockPos(),Direction.UP)&&m.anchors().isEmpty(),"Area mark completed with one point");
         h.assertTrue(MarkingSessions.select(player,heart.getBlockPos().east(),Direction.EAST)&&m.anchors().size()==2,"Area did not complete after two points");
         var area=m.anchors();var legacy=m.save();legacy.remove("ParticleAreaAnchors");legacy.remove("ParticlePointAnchors");legacy.getCompound("Settings").remove("particlePattern");
+        legacy.getCompound("Settings").remove("trail");
+        h.assertTrue(VirtualModule.load(legacy).value("trail")==1 && ModulePreset.create(legacy).value("trail")==1,
+                "Legacy motion trail default lost");
         var migrated=VirtualModule.load(legacy);h.assertTrue(migrated.area()&&migrated.anchors().equals(area),"Old area marks were not preserved");
         m.edit("particlePattern",4,"");h.assertTrue(!m.area()&&HeartModules.status(m,heart).equals("unmarked"),"Sphere reused area marks");
         h.assertTrue(MarkingSessions.start(player,heart,m)&&MarkingSessions.select(player,heart.getBlockPos().east(),Direction.EAST)&&m.anchors().size()==1,"Point mark required a second click");

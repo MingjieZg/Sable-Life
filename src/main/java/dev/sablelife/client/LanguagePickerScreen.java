@@ -78,6 +78,10 @@ public final class LanguagePickerScreen extends Screen {
         minecraft.setScreen(parent);
         drafts.forEach((index,value)->{if(index<parent.children().size()&&parent.children().get(index) instanceof EditBox box){box.setValue(value);parent.setFocused(box);box.setFocused(true);}});
     }
+    @Override public void render(GuiGraphics g,int mx,int my,float partial){
+        if (minecraft.getOverlay() instanceof net.minecraft.client.gui.screens.LoadingOverlay) return;
+        super.render(g,mx,my,partial);
+    }
     @Override public void renderBackground(GuiGraphics g,int mx,int my,float partial){
         super.renderBackground(g,mx,my,partial);g.fill(x-2,y-2,x+panelWidth+2,y+panelHeight+2,0xFF9B614E);g.fill(x,y,x+panelWidth,y+panelHeight,0xFF242632);
         g.drawString(font,title,x+12,y+10,0xFFE6D8EA,false);

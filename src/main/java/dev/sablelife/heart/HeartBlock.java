@@ -83,8 +83,18 @@ public class HeartBlock extends CopycatBlock {
         };
     }
 
+    // Minecraft also calls useWithoutItem when a held item was not accepted as a
+    // Copycat material. Leave the click to the tool, including its build permission check.
+    protected static boolean usingWrench(Player player) {
+        var stack = player.getMainHandItem();
+        if (stack.isEmpty()) stack = player.getOffhandItem();
+        return com.simibubi.create.AllItems.WRENCH.isIn(stack)
+                || stack.is(net.neoforged.neoforge.common.Tags.Items.TOOLS_WRENCH);
+    }
+
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+        if (usingWrench(player)) return InteractionResult.PASS;
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof HeartBlockEntity heart) {
             if (player.isShiftKeyDown()) heart.tryActivate(player);
             else {

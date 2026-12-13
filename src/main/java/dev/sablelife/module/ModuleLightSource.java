@@ -109,7 +109,12 @@ final class ModuleLightSource {
     }
 
     private static boolean canReceive(ServerPlayer player) {
-        return player.connection != null && NetworkRegistry.hasChannel(player.connection, LightSourceState.TYPE.id());
+        var listener = player.connection;
+        if (listener == null || player.isRemoved()) return false;
+        // Fake players can have a listener without an underlying Netty channel.
+        var connection = listener.getConnection();
+        return connection != null && connection.channel() != null && connection.isConnected()
+                && NetworkRegistry.hasChannel(listener, LightSourceState.TYPE.id());
     }
 
     private void stop(UUID id) {

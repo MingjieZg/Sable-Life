@@ -84,11 +84,22 @@ public final class MoveObstacle {
             if (!(heart.getLevel() instanceof ServerLevel level)) return -1;
             var frame = frame(heart);
             if (frame == null) return -1;
-            var volume = new AttackVolume(frame.at(new Vec3(0, height / 2, distance / 2)),
-                    frame.width().scale(width / 2 - EDGE_TOLERANCE),
-                    frame.height().scale(height / 2 - EDGE_TOLERANCE),
-                    frame.length().scale(distance / 2 - EDGE_TOLERANCE));
-            return volume.valid() ? ContactSensorQuery.terrain(level, volume) : -1;
+            var halfWidth = frame.width().scale(width / 2 - EDGE_TOLERANCE);
+            var halfHeight = frame.height().scale(height / 2 - EDGE_TOLERANCE);
+            // A long diagonal box can have a huge axis-aligned envelope. Sweep short slices
+            // near to far, keeping the contact tolerance only on the two outer faces.
+            var work = ContactSensorQuery.obstacleWork(level);
+            int count = distance > 32 ? (int) Math.ceil(distance / 8) : 1;
+            double span = (distance - 2 * EDGE_TOLERANCE) / count;
+            var halfLength = frame.length().scale(span / 2);
+            for (int i = 0; i < count; i++) {
+                var center = frame.at(new Vec3(0, height / 2, EDGE_TOLERANCE + (i + .5) * span));
+                var volume = new AttackVolume(center, halfWidth, halfHeight, halfLength);
+                if (!volume.valid()) return -1;
+                int result = ContactSensorQuery.terrain(level, volume, work);
+                if (result != 0) return result;
+            }
+            return 0;
         }
 
         boolean preview(ServerPlayer player, HeartBlockEntity heart) {

@@ -46,10 +46,14 @@ public final class HeartWirelessGameTests {
         var receiver = receiver(h, new BlockPos(6, 6, 7), Items.HEART_OF_THE_SEA, Items.BLAZE_ROD);
         wireless.programOutputs("local-edit-fixture", java.util.Map.of(1, 9));
         wireless.programOutputs("local-edit-fixture", java.util.Map.of());
-        h.runAfterDelay(5, () -> {
+        // Create refreshes links on a global five-tick cadence. Wait for both ends of the
+        // initial link, then check the menu edits immediately and again three ticks later.
+        h.startSequence().thenWaitUntil(() -> {
             h.assertTrue(heart.operational() && heart.canEdit(player) && wireless.output(1) == 9
                             && wireless.input(3) == 7 && receiver.getReceivedSignal() == 7,
-                    "Editable live Redstone Core latch/RX/TX fixture did not settle");
+                    "Editable live Redstone Core latch/RX/TX fixture did not settle: latch=" + wireless.output(1)
+                            + " rx=" + wireless.input(3) + " tx=" + receiver.getReceivedSignal());
+        }).thenExecute(() -> {
             var menu = new HeartWirelessMenu(1, player.getInventory(), heart);
             h.assertTrue(menu.clickMenuButton(player, 4 << 16 | 9)
                             && menu.clickMenuButton(player, 9 << 16 | 3)
@@ -62,12 +66,9 @@ public final class HeartWirelessGameTests {
                     "Normal rename or add-channel request was rejected");
             h.assertTrue(wireless.output(1) == 9 && wireless.input(3) == 7 && receiver.getReceivedSignal() == 7,
                     "Editing, resubmitting, renaming or adding A disrupted independent live latch/RX/TX");
-        });
-        h.runAfterDelay(8, () -> {
-            h.assertTrue(wireless.output(1) == 9 && wireless.input(3) == 7 && receiver.getReceivedSignal() == 7,
-                    "Independent channel state was lost on the following ticks");
-            h.succeed();
-        });
+        }).thenExecuteAfter(3, () ->
+                h.assertTrue(wireless.output(1) == 9 && wireless.input(3) == 7 && receiver.getReceivedSignal() == 7,
+                        "Independent channel state was lost on the following ticks")).thenSucceed();
     }
 
     @GameTest(template = "combat", batch = "wireless_program_edit")
@@ -339,14 +340,26 @@ public final class HeartWirelessGameTests {
             c.frequency(true, new ItemStack(Items.IRON_INGOT)); c.set(0, 1);c.set(6,2); c.set(2, 100);
             c.set(4, heart == a ? 12 : 6); heart.tryActivate(dev.sablelife.testing.TestActors.creative(h.getLevel()));
         }
-        h.runAfterDelay(5, () -> {
+        // Seeing the maximum alone does not prove the weaker transmitter has joined the network.
+        h.startSequence().thenWaitUntil(() -> {
+            var link = receiver.getBehaviour(LinkBehaviour.TYPE);
+            var network = com.simibubi.create.Create.REDSTONE_LINK_NETWORK_HANDLER.getNetworkOf(h.getLevel(), link);
+            h.assertTrue(network.stream().anyMatch(tx -> tx.isAlive() && tx.getLocation().equals(b.getBlockPos())
+                            && tx.getTransmittedStrength() == 6), "Second transmitter did not join the shared frequency");
             h.assertTrue(receiver.getReceivedSignal() == 12, "Same frequency maximum failed");
+        }).thenExecute(() -> {
             var player = FakePlayerFactory.getMinecraft(h.getLevel()); player.setGameMode(GameType.CREATIVE);
-            a.resetForCreative(player);
-            h.assertTrue(receiver.getReceivedSignal() == 6, "Release silenced another Heart");
-            b.onChunkUnloaded(); h.assertTrue(receiver.getReceivedSignal() == 0, "Unload left stale signal");
-            h.succeed();
-        });
+            h.assertTrue(a.resetForCreative(player), "Failed to release the first Heart");
+            try {
+                h.assertTrue(receiver.getReceivedSignal() == 6, "Release changed the second signal to " + receiver.getReceivedSignal());
+                b.onChunkUnloaded();
+                h.assertTrue(receiver.getReceivedSignal() == 0, "Unload left stale signal");
+            } finally {
+                // The simulated unload leaves this assembly ticking. Prevent it from
+                // joining the next test's frequency again after the unload assertion.
+                b.resetForCreative(player);
+            }
+        }).thenSucceed();
     }
 
     private static RedstoneLinkBlockEntity receiver(GameTestHelper h, BlockPos relative,

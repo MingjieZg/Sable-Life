@@ -736,6 +736,16 @@ public final class MarkingSessions {
             else ModuleMotionDamping.preview(player,heart,module);
             return;
         }
+        if (module.type().equals(VirtualModule.ALTITUDE)) {
+            if (!module.anchors().isEmpty()) {
+                var p = module.anchors().getFirst().world(heart,false);
+                if (p != null) {
+                    ContactSensorGeometry.dot(player,p,0xFFD24B);
+                    MarkOutline.send(player,MarkOutline.Kind.DETAIL,0xFFD24B,PhysicsModuleSupport.arrow(p,new Vec3(0,1,0),2));
+                }
+            }
+            return;
+        }
         if(module.type().equals("contact_sensor")){ContactSensorGeometry.preview(player,heart,module);return;}
         if(module.type().equals("entity_hitbox")){dev.sablelife.combat.EntityHitboxes.preview(player,heart,module);return;}
         if(module.type().equals("distortion_trail")){ModuleDistortionTrail.preview(player,heart,module);return;}
@@ -888,6 +898,10 @@ public final class MarkingSessions {
             var kinds = new MarkOutline.Kind[] {MarkOutline.Kind.ALIGN_FRONT, MarkOutline.Kind.ALIGN_LEFT,
                     MarkOutline.Kind.ALIGN_RIGHT, MarkOutline.Kind.ALIGN_BACK, MarkOutline.Kind.ALIGN_UP, MarkOutline.Kind.ALIGN_DOWN};
             for (int d = 0; d < directions.length; d++) {
+                if (!TargetNavigation.previewDirection(module, directions[d])) {
+                    MarkOutline.send(player, kinds[d], colors[d], List.of());
+                    continue;
+                }
                 var vector = dev.sablelife.attack.ContactBox.rotate(rotation, Vec3.atLowerCornerOf(directions[d].getNormal()));
                 var tip = center.add(vector.scale(3));
                 var edges = new ArrayList<Vec3>();

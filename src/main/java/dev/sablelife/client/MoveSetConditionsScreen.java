@@ -278,6 +278,8 @@ final class MoveSetConditionsScreen extends AbstractContainerScreen<HeartDashboa
         if (row.choice != null) {
             row.choice.active = editable;
             String choice = field.choices().get(Math.clamp((int) value, 0, field.choices().size() - 1));
+            if (choice.equals("move_auto") && !locked(key))
+                choice = move.config().requiresTarget() ? "move_auto_require" : "move_auto_ignore";
             row.choice.setMessage(CONDITION_CHOICES.contains(key) && (!choice.equals("off") || key.equals(RESULT))
                     ? tr("choice_" + key + "_" + choice) : Component.translatable("dashboard.sablelife.choice_" + choice));
             row.choice.setTooltip(help);
@@ -348,14 +350,16 @@ final class MoveSetConditionsScreen extends AbstractContainerScreen<HeartDashboa
         return String.format(Locale.ROOT, INTEGERS.contains(field.key()) ? "%.0f" : "%.2f", value);
     }
 
-    private Component label(String key) {
-        if (key.equals("dispatchFar")) return tr("rule_label_dispatchFar", ModuleFields.MOVE_TARGET_DISTANCE_MAX);
+    private Component label(ModuleFields.Field field) {
+        String key = field.key();
+        if (field.choice()) return tr("rule_label_" + key);
         // Angular speed has a different unit from translation, but uses the same saved field.
         if (key.equals(MOTION_THRESHOLD) && move != null
-                && ModuleFields.moveRules().stream().filter(field -> field.key().equals(MOTION)).findFirst()
-                .map(field -> field.choices().indexOf("turning") == (int) move.config().value(MOTION)).orElse(false))
-            return tr("rule_label_motion_angle");
-        return tr("rule_label_" + key);
+                && ModuleFields.moveRules().stream().filter(option -> option.key().equals(MOTION)).findFirst()
+                .map(option -> option.choices().indexOf("turning") == (int) move.config().value(MOTION)).orElse(false))
+            key = "motion_angle";
+        var limit = java.math.BigDecimal.valueOf(field.max() / field.scale()).stripTrailingZeros().toPlainString();
+        return tr("rule_limit", tr("rule_label_" + key), limit);
     }
 
     private Component damageProgress() {
@@ -390,7 +394,7 @@ final class MoveSetConditionsScreen extends AbstractContainerScreen<HeartDashboa
         graphics.fill(center - 1, topPos + 31, center + 1, topPos + imageHeight - 30, 0xFF9A79B6);
         for (var row : ruleRows) {
             String key = row.field.key();
-            var message = label(key);
+            var message = label(row.field);
             var progress = key.equals(DAMAGE) ? damageProgress() : null;
             if (progress != null) message = message.copy().append("  ·  ").append(progress);
             text(graphics, message, row.x, row.y, row.width, INPUT_OFFSET, locked(key) ? 0x908994 : 0xE6D8EA);

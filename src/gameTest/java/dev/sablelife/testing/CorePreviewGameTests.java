@@ -5,6 +5,11 @@ import dev.sablelife.heart.*;
 import dev.sablelife.module.*;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.network.Connection;
@@ -26,6 +31,45 @@ import java.util.List;
 @GameTestHolder("sablelife_core_ui_tests")
 @PrefixGameTestTemplate(false)
 public final class CorePreviewGameTests {
+    @GameTest(template="combat",batch="core_wrench")
+    public static void CoreWrenchRestoresCasings(GameTestHelper h) {
+        var level = h.getLevel();
+        var player = new MenuPlayer(level);
+        var hand = InteractionHand.MAIN_HAND;
+        var failures = new ArrayList<String>();
+        for (var block : List.of(SableLife.HEART.get(), SableLife.SURVIVAL_LIFE_CORE.get(), SableLife.REDSTONE_CORE.get())) {
+            for (var mode : List.of(GameType.SURVIVAL, GameType.CREATIVE)) for (boolean sneak : List.of(false,true)) {
+                var pos = h.absolutePos(new BlockPos(3,5,3));
+                level.setBlockAndUpdate(pos,block.defaultBlockState());
+                var core = (HeartBlockEntity)level.getBlockEntity(pos);
+                var hit = new BlockHitResult(pos.getCenter().add(0,.5,0), Direction.UP, pos, false);
+                player.setGameMode(mode);
+                player.setPos(pos.getX()+.5,pos.getY()+1,pos.getZ()+.5);
+                player.getInventory().clearContent();
+                player.setShiftKeyDown(false);
+                player.setItemInHand(hand,new ItemStack(Items.IRON_BLOCK));
+                player.gameMode.useItemOn(player,level,player.getMainHandItem(),hand,hit);
+                h.assertTrue(core.getMaterial().is(Blocks.IRON_BLOCK),"Failed to apply material on "+block);
+                player.setItemInHand(hand,com.simibubi.create.AllItems.WRENCH.asStack());
+                player.setShiftKeyDown(sneak);
+                for (int click=0;click<2;click++) {
+                    player.gameMode.useItemOn(player,level,player.getMainHandItem(),hand,hit);
+                    if (core.hasCustomMaterial() || !core.getConsumedItem().isEmpty()
+                            || player.containerMenu != player.inventoryMenu || level.getBlockEntity(pos) != core
+                            || player.getInventory().countItem(Items.IRON_BLOCK) != (mode==GameType.SURVIVAL?1:0)) {
+                        failures.add(block+" "+mode+" sneak="+sneak+" click="+click+" material="+core.getMaterial()
+                                +" menu="+player.containerMenu.getClass().getSimpleName()+" refund="+player.getInventory().countItem(Items.IRON_BLOCK));
+                        player.closeContainer();
+                        break;
+                    }
+                }
+                level.removeBlock(pos,false);
+            }
+        }
+        h.assertTrue(failures.isEmpty(),"Wrench failures "+failures);
+        h.succeed();
+    }
+
     @GameTest(template="combat")
     public static void TransparentCoreKeepsAllAdjacentFacesWithoutChangingCollision(GameTestHelper h){
         var pos=h.absolutePos(new BlockPos(2,5,2));var level=h.getLevel();
@@ -203,7 +247,7 @@ public final class CorePreviewGameTests {
         h.succeed();
     }
     /** Menu-capable fake actor avoids unrelated login events from third-party mods. */
-    private static final class MenuPlayer extends net.neoforged.neoforge.common.util.FakePlayer {
+    static final class MenuPlayer extends net.neoforged.neoforge.common.util.FakePlayer {
         private int nextMenu;
         MenuPlayer(net.minecraft.server.level.ServerLevel level){super(level,new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(),"CorePreviewAuthor"));setGameMode(net.minecraft.world.level.GameType.CREATIVE);}
         @Override public java.util.OptionalInt openMenu(net.minecraft.world.MenuProvider provider,java.util.function.Consumer<net.minecraft.network.RegistryFriendlyByteBuf> writer){

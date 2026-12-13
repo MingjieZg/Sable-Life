@@ -1,5 +1,96 @@
 # Updates from 0.1.320 to the current build
 
+<a id="01512"></a>
+
+## 0.1.518
+
+Changes since 0.1.500 for Minecraft 1.21.1 on NeoForge. Use the same Sable Life version on the server and all clients.
+
+### Move Set conditions
+
+- The new “Ignore target and HP phase” option under “Move conditions” lets moves qualify without a target. Wireless channel, previous result, movement, damage, terrain and addon conditions still apply. Existing move sets keep their previous behavior.
+- Each move now supports four target requirements. Default shows whether the current conditions require a target and preserves existing behavior. Require target, Ignore target and No target only override that choice for one move. The outer Move conditions setting still controls the entire set.
+- Patrol and attack can share a Move Set. Use No target only for patrol and Require target for a Priority attack with interrupts enabled. Match their target filters so the attack can interrupt patrol when an enemy appears and patrol can resume after combat.
+- No target only now waits for sight memory to expire. Patrol and attack track contacts separately. Opening the conditions panel neither starts a timer nor runs addon checks again.
+- Numeric fields show their upper limits in the units used for input. Terrain obstacle detection now reaches up to 64 blocks, with the default still at 4. Beyond 32 blocks, the check runs in sections from near to far and stops at the first obstacle.
+- After marking or re-marking terrain, ground contact or a damage part outside editing range, reopening the same core returns you to the original move and conditions page.
+- To turn while roaming, give walking a weight, mark the obstacle detection area for the turn and set the turn to Priority with interruption enabled.
+
+### Step Assist
+
+- The new Step Assist function module lifts connected parts by the height of a low step during travel. Adjust maximum height, look-ahead distance, lift duration and cooldown, or toggle headroom and landing checks. Existing blueprints keep their current modules.
+- Detect grounded parts automatically or select up to 32 substructures. Import an independent copy from foot protection, rename, re-mark, preview or remove parts. Marking and preview return to the same list page.
+- Step Assist gains a Lift mode setting. Whole-body lift raises all connected parts together and remains the default for existing blueprints. Physical lift pushes up on parts that meet the step, allowing the body to tilt under gravity.
+- Step Assist uses the collision shapes of grounded parts and travel speed to time each lift. Empty corners of the bounding box no longer trigger a step during diagonal travel. A lift can start no farther away than the configured look-ahead distance or 0.45 blocks, whichever is less. A small gap helps the feet clear the edge without sliding back down.
+- Step Assist adds Extra lift height (0–1 block). New modules default to 0.2 blocks. Existing saves and blueprints keep their previous 0.035-block clearance. The headroom check includes this extra height. Maximum step height still limits which steps qualify.
+- Step Assist keeps its lift while turning, can retry after a short retreat and checks overhead clearance for irregular bodies. Selected part names and marks survive blueprint transfers. Reopening a core after marking a distant part returns to the previous page.
+
+### Movement and orientation
+
+- Linear movement can use position axes left free by Hover anchor. During Travel, active Step Assist takes over from the built-in step setting to prevent double lifts.
+- Gyroscope can level the body during Travel with gravity off. Altitude control can adjust height during horizontal Travel, including forced movement. When moving toward a target, turn off Use target height to let Altitude control manage height.
+- Auto facing can track horizontally during gyroscope recovery. Vertical tracking also remains available during roll-only correction.
+
+### Hover anchor
+
+- Lock yaw, pitch and roll independently. The old Lock rotation setting sets all three locks on or off. While anchored, Signal turning, Auto facing and Gyroscope can use unlocked axes around the marked point.
+- Hover Anchor now supports elastic rotation in Elastic pin mode. Set Maximum angle per axis to 0–90°. Only locked axes use this limit. At the default 0°, rotation stays fixed as in existing saves.
+- For a swimming creature, lock pitch and roll only. Leave yaw, X, Y and Z free. Altitude control can maintain depth while Propulsion and steering move the creature. The anchor can stay active throughout the move.
+
+### Altitude control and contact sensing
+
+- Mark a block to maintain a default ground clearance of 10 blocks, follow a target vertically or swim below the local water surface. Set the active medium, ascent and descent speeds, acceleration, tolerance and stability.
+- Look ahead and Natural bobbing are independent and off by default. Ground clearance can sample four points along horizontal travel up to 128 blocks ahead in loaded terrain. Bobbing has adjustable amplitude and period.
+- Signal Contact Sensor can measure 1–128 blocks along a ray. Detect terrain, other Sable structures and liquid surfaces, with held, pulsed or distance-based output. Preview highlights the nearest hit. Existing configurations keep their contact box.
+- Altitude Control picks an eligible controller for the current medium. Look ahead ignores overhead roofs, and the controller limits compensation when vertical travel is blocked. Saved Hold current height modules keep their behavior until you select a different mode. The mode is hidden for new modules. A physics failure suspends only the affected controller.
+- Rays scan only the part of each structure that they intersect. Preview has its own work limit. Incomplete samples preserve the last confirmed contact so recovery does not emit a second pulse.
+- Air-only target tracking holds above open water if a target dives. A submerged tracker can surface when no other controller can take over.
+
+### Auto facing
+
+- Horizontal tracking appears above Vertical tracking and defaults to on for new and existing modules. Existing Vertical tracking settings are preserved. Vertical tracking alone matches the target’s elevation without changing heading, even when a collision prevents tilting. With both options off, the module leaves turning to other controllers.
+
+### Target alignment and Gyroscope
+
+- Horizontal tracking in Target alignment defaults to on. Turn it off to stop left and right corrections while retaining vertical tracking, forward and backward signals, and other sources on shared channels.
+- Pitch stabilization and Roll stabilization in Gyroscope both default to on. Existing calibrations still work. To keep a creature from banking while allowing it to climb or dive, mark the forward-facing side of a fixed part, calibrate and leave only Roll stabilization on. The green arc shows the allowed roll.
+
+### Natural spawning
+
+- Choose Open sky, Surface (cover allowed), Cave or Underwater under Spawn environment. Existing rules keep their original placement behavior through the Open sky and Surface modes.
+- Underwater depth measures from the surface to the top of the blueprint. Set it from 0 to 128 blocks, with a default of 4. The entire blueprint must fit in water, clear of the floor and other structures. This mode always checks the full bounds and leaves terrain intact. Preview and Test spawn use the same depth.
+- Left-click Spawn environment to move forward or right-click to go back. Rule changes save silently. Errors still appear.
+- When cleanup is waiting for an unloaded object, hover over the button to see its last known dimension and coordinates. Pending objects still count toward the limit. Cleanup resumes when they load.
+- The server checks permissions and nesting depth before parsing natural spawn rules. Invalid requests leave the previous rules intact.
+
+### Moving sound sources
+
+- Approach, ambient, hurt and trigger sounds move and rotate with the marked part. Delayed layers start at the marker’s current position. Existing blueprints work without remarking.
+- Charge sounds for lasers, homing projectiles and linear movement also follow their source on the structure. Explosions, impacts and block contact sounds stay where the event took place.
+
+### Core interaction and particles
+
+- Fixed a client crash when switching languages repeatedly. Button labels now use glyph measurements captured while the font loads.
+- Binding a blueprint faction restores the Create and Delete controls. Factions created from blueprints by the single-player host or a server admin show “Created by Server” and the admin does not automatically join. Regular players keep their name as creator. Binding an existing faction preserves ownership.
+- Right-clicking a core with a Create wrench now removes its disguise without opening the editor or activating the core while sneaking. Existing interaction permissions still apply.
+- Motion trail defaults to off for new Particle Effect modules. Existing modules, blueprints and presets keep their settings.
+
+### Module capacity and reliability
+
+- The core can track availability for 256 built-in module types. Existing type order, module counts per core and addon registration stay unchanged.
+- Light Source skips viewers without a working network channel. If the Iris shader-state query fails, the client logs the cause, limits retries and checks the API again on resource reload.
+- Wide diagonal obstacle checks now reach the far end of the marked region. Terrain checks and Contact Sensors use separate per-tick budgets. Altitude Control uses the actual water surface to tell when a mark is submerged.
+
+### Rendering and blueprint compatibility
+
+- With Iris installed, Light Source uses depth-based rendering when the shader-state API and the client's depth buffer are usable. A failed check skips Light Source illumination. Clients without Iris continue to use Veil for Light Source.
+- Walker Remote blueprint support checks the Photomancy API, Walker cores and receiver binding data before registering. A failed check skips this integration.
+- A missing addon interface blocks only moves that use the affected condition. Walker Remote blueprint integration preserves existing mappings when it detects a conflict or an incompatible interface.
+
+### Addon examples
+
+- API Demo 1.0.2 still supports 0.1.470 and can load with Sable Life 0.1.500 and later, including 0.1.518.
+
 ## 0.1.500
 
 Existing server configurations keep their `maximumModulesPerCreature` setting. New configurations default to 256.
@@ -240,7 +331,7 @@ Changes since the [0.1.440 stable release](releases/0.1.440_EN.md), including th
 
 - Laser gains Shield can block. It defaults to Off for new and existing modules. When enabled, a shield raised toward an incoming beam stops that beam. Visual effects and terrain cutting end at the shield, protecting targets behind it. Shield wear follows vanilla rules at the configured damage interval. Entry 149, manual revision 273.
 
-## Unreleased
+## Development history before 0.1.500
 
 ### Redstone Core target whitelist and factions
 

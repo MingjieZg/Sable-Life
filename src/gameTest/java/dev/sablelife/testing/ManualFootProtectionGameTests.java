@@ -7,6 +7,8 @@ import dev.sablelife.SableLife;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.heart.HeartSettingsMenu;
 import dev.sablelife.heart.ManualFootProtection;
+import dev.sablelife.module.HeartDashboardMenu;
+import dev.sablelife.module.VirtualModule;
 import dev.sablelife.module.LinearMovementGeometry;
 import dev.sablelife.module.MarkingSessions;
 import dev.sablelife.module.ModuleAnchor;
@@ -420,6 +422,124 @@ public final class ManualFootProtectionGameTests {
         test.assertTrue(terrain.footAreas().size() == 32 && terrain.footAreas().getLast().id().equals(id),
                 "Reloading an oversized list replaced or discarded a valid area");
         test.succeed();
+    }
+
+    @GameTest(template = "combat", batch = "step_assist_parts")
+    public static void StepPartImportMarkPreviewAndReload(GameTestHelper test) {
+        var f = fixture(test);
+        var heart = f.core;
+        test.assertTrue(action(test, f.menu, f.author, ManualFootProtection.MARK, ""), "Foot area");
+        clickFace(f, heart.getBlockPos(), 2);
+        var m = heart.modules().add(VirtualModule.STEP_ASSIST);
+        test.assertTrue(m.edit("stepScope", 1, ""), "Step scope");
+        var legacy = m.save();
+        legacy.getCompound("Settings").remove("stepLift");
+        legacy.getCompound("Settings").remove("stepExtra");
+        var oldModule = VirtualModule.load(legacy);
+        test.assertTrue(oldModule.value("stepExtra") == .035 && VirtualModule.load(oldModule.save()).value("stepExtra") == .035,
+                "Old step clearance changed after reload");
+        test.assertTrue(!oldModule.edit("stepExtra", Double.NaN, "") && oldModule.value("stepExtra") == .035,
+                "Invalid extra lift value changed the setting");
+        test.assertTrue(oldModule.edit("stepExtra", 1.5, "") && oldModule.value("stepExtra") == 1
+                && oldModule.edit("stepExtra", -.1, "") && oldModule.value("stepExtra") == 0,
+                "Extra lift outside the allowed range");
+        test.assertTrue(oldModule.value("stepLift") == 0 && oldModule.value("stepScope") == 1, "Legacy step settings");
+        heart.openDashboard(f.author);
+        var menu = (HeartDashboardMenu)f.author.containerMenu;
+        test.assertTrue(!step(test, f, menu, m, "import", -1, ""), "Imported while active");
+        heart.resetForCreative(f.author);
+        heart.openDashboard(f.author);
+        menu = (HeartDashboardMenu)f.author.containerMenu;
+        test.assertTrue(stepAction(test, f, menu, m, "edit", "stepLift", 1, "")
+                && m.value("stepLift") == 1, "Physical mode menu edit");
+        test.assertTrue(stepAction(test, f, menu, m, "edit", "stepExtra", .375, "")
+                && m.value("stepExtra") == .375 && m.value("stepHeight") == 1, "Extra lift menu edit");
+        int old = heart.modules().revision();
+        test.assertTrue(step(test, f, menu, m, "import", -1, "") && m.anchors().size() == 1, "Import");
+        test.assertTrue(!step(test, f, menu, m, "import", -1, ""), "Duplicate import");
+        test.assertTrue(!menu.action(f.author, old, m.id(), "step_parts", "remove", 0, ""), "Stale revision");
+        var other = TestActors.creative(test.getLevel());
+        other.setGameMode(GameType.SPECTATOR);
+        other.setPos(f.author.position());
+        var visitor = new HeartDashboardMenu(87, other.getInventory(), heart);
+        test.assertTrue(!visitor.action(other, heart.modules().revision(), m.id(), "step_parts", "remove", 0, ""), "Spectator edit");
+        test.assertTrue(!visitor.action(other, heart.modules().revision(), m.id(), "edit", "stepLift", 0, "")
+                && m.value("stepLift") == 1, "Spectator changed lift mode");
+        String name = "脚".repeat(40);
+        test.assertTrue(step(test, f, menu, m, "rename", 0, name), "Rename");
+        test.assertTrue(!menu.action(f.author, heart.modules().revision(), m.id(), "step_parts", "rename", 0, name+"x"), "Long name");
+        try {
+            step(test, f, menu, m, "rename", 0, name+"x");
+            test.fail("Oversize name encoded");
+        } catch (EncoderException expected) {}
+        var loaded = VirtualModule.load(m.save());
+        test.assertTrue(loaded.value("stepLift") == 1 && loaded.value("stepExtra") == .375, "Lost lift settings");
+        test.assertTrue(loaded.anchors().equals(m.anchors()) && loaded.stepName(m.anchors().getFirst().bodyId()).equals(name)
+                && heart.terrainSettings().footAreas().getFirst().name().isEmpty(), "Independent name persistence");
+        test.assertTrue(step(test, f, menu, m, "preview", 0, "") && heart.reopenLastPreview(f.author), "Preview return");
+        menu = (HeartDashboardMenu)f.author.containerMenu;
+        test.assertTrue(menu.snapshot().getUUID("StepPart").equals(m.anchors().getFirst().bodyId()), "Preview lost part");
+        test.assertTrue(step(test, f, menu, m, "remove", 0, "") && m.anchors().isEmpty(), "Removal");
+        test.assertTrue(step(test, f, menu, m, "mark", -1, ""), "Step mark");
+        clickFace(f, heart.getBlockPos(), 2);
+        test.assertTrue(m.anchors().size() == 1 && f.author.containerMenu instanceof HeartDashboardMenu back
+                && back.snapshot().getUUID("StepModule").equals(m.id()), "Mark did not return");
+        test.assertTrue(step(test, f, (HeartDashboardMenu)f.author.containerMenu, m, "mark", 0, ""), "Re-mark");
+        clickFace(f, heart.getBlockPos().above(), 2);
+        test.assertTrue(m.anchors().size() == 1 && m.anchors().getFirst().offset().getY() == 1, "Re-mark changed wrong row");
+        var many = new java.util.ArrayList<ModuleAnchor>();
+        for (int i=0; i<35; i++) many.add(new ModuleAnchor(UUID.randomUUID(), BlockPos.ZERO, Direction.NORTH));
+        many.addFirst(m.anchors().getFirst());
+        many.addFirst(m.anchors().getFirst());
+        m.anchors(many);
+        test.assertTrue(VirtualModule.load(m.save()).anchors().size() == 32 && !m.anchors().get(0).equals(m.anchors().get(1)),
+                "Limit and deduplication");
+        test.assertTrue(dev.sablelife.module.HeartModules.status(m, heart).equals("valid"), "Missing legs disabled connected foot");
+        test.succeed();
+    }
+
+    @GameTest(template = "combat", batch = "step_assist_distant_parts")
+    public static void distantStepMarkAndRemarkReturnToTheSelectedPartOnce(GameTestHelper test) {
+        var f = fixture(test);
+        var heart = f.core;
+        heart.resetForCreative(f.author);
+        var m = heart.modules().add(VirtualModule.STEP_ASSIST);
+        test.assertTrue(m.edit("stepScope", 1, ""), "Step scope");
+        var home = f.author.position();
+        heart.openDashboard(f.author);
+        for (int row : List.of(-1, 0)) {
+            var menu = (HeartDashboardMenu) f.author.containerMenu;
+            test.assertTrue(step(test, f, menu, m, "mark", row, ""), "Could not begin step marking");
+            f.author.setPos(home.add(18, 0, 0));
+            var point = row < 0 ? heart.getBlockPos() : heart.getBlockPos().above();
+            test.assertTrue(MarkingSessions.select(f.author, point, Direction.DOWN), "Step mark rejected");
+            test.assertTrue(!(f.author.containerMenu instanceof HeartDashboardMenu) && !heart.reopenLastPreview(f.author),
+                    "Opened the dashboard while out of range");
+            f.author.setPos(home);
+            heart.openLastEditor(f.author);
+            var snapshot = ((HeartDashboardMenu) f.author.containerMenu).snapshot();
+            test.assertTrue(snapshot.hasUUID("StepModule") && snapshot.getUUID("StepModule").equals(m.id())
+                    && snapshot.hasUUID("StepPart") && snapshot.getUUID("StepPart").equals(m.anchors().getFirst().bodyId()),
+                    "Lost selected step part on return");
+            test.assertTrue(!heart.reopenLastPreview(f.author), "Reused the step part destination");
+        }
+        test.succeed();
+    }
+
+    private static boolean step(GameTestHelper test, Fixture f, HeartDashboardMenu menu, VirtualModule m, String key, int row, String text) {
+        return stepAction(test, f, menu, m, "step_parts", key, row, text);
+    }
+
+    private static boolean stepAction(GameTestHelper test, Fixture f, HeartDashboardMenu menu, VirtualModule m,
+                                      String operation, String key, double value, String text) {
+        var packet = new ModuleNetworking.Action(menu.containerId, f.core.modules().revision(), m.id(), operation, key, value, text);
+        var bytes = new RegistryFriendlyByteBuf(Unpooled.buffer(), test.getLevel().registryAccess());
+        try {
+            ModuleNetworking.Action.CODEC.encode(bytes, packet);
+            var decoded = ModuleNetworking.Action.CODEC.decode(bytes);
+            test.assertTrue(decoded.equals(packet), "Step edit wire round trip");
+            return menu.action(f.author, decoded.revision(), m.id(), decoded.operation(), decoded.key(), decoded.value(), decoded.text());
+        } finally { bytes.release(); }
     }
 
     private static Fixture fixture(GameTestHelper test) {

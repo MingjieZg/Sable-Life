@@ -126,10 +126,15 @@ public final class FactionRegistry extends SavedData {
 
     @Nullable UUID createServerManaged(ServerPlayer actor, String text) {
         if (!serverAdmin(actor) || !creationError(actor, text).isEmpty()) return null;
-        var faction = new Faction(UUID.randomUUID(), null, text.strip(), "");
-        factions.put(faction.id, faction);
+        var faction = addServerFaction(text.strip());
         setDirty();
         return faction.id;
+    }
+
+    private Faction addServerFaction(String name) {
+        var faction = new Faction(UUID.randomUUID(), null, name, "");
+        factions.put(faction.id, faction);
+        return faction;
     }
 
     private Faction addFaction(ServerPlayer player, String name) {
@@ -212,7 +217,8 @@ public final class FactionRegistry extends SavedData {
         if (!error.isEmpty()) return new BlueprintFactionCreation(null, error);
         if (!canRememberBlueprintFaction(player, key)) return new BlueprintFactionCreation(null, "faction_mapping_limit");
 
-        var faction = addFaction(actor, name.strip());
+        // Mapping ownership stays with the importer even when the server owns the new faction.
+        var faction = serverAdmin(actor) ? addServerFaction(name.strip()) : addFaction(actor, name.strip());
         faction.privateFaction = privateFaction;
         faction.friendlyFire = friendlyFire;
         faction.alliedFire = alliedFire;

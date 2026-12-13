@@ -35,7 +35,7 @@ final class MoveSetOrder {
                 if (rules.signalChannel() >= 0) channels.add(rules.signalChannel());
                 if (rules.motion() != 0) motion.add(rules);
                 tracksOutcome |= rules.outcome() != 0;
-                if (move.interrupts() && rules.reactionEnabled() && (!rules.obstacleEnabled() || region != null)) interrupts.add(move);
+                if (move.interrupts() && rules.canInterrupt(false) && (!rules.obstacleEnabled() || region != null)) interrupts.add(move);
             }
             return new Table(module, order, moves, List.copyOf(interrupts), Map.copyOf(obstacles), damageHistoryTicks,
                     Set.copyOf(damageParts), Set.copyOf(channels), List.copyOf(motion), tracksOutcome);
@@ -62,7 +62,7 @@ final class MoveSetOrder {
         for (var entry : tables) {
             var table = entry.module();
             var sensor = table.facingSensorId();
-            if (table.value("facingSource") != 1 || ModuleMoveSet.ignoresConditions(table) || !controlledSensors.contains(sensor)) continue;
+            if (table.value("facingSource") != 1 || ModuleMoveSet.ignoresTargetAndPhase(table, false) || !controlledSensors.contains(sensor)) continue;
             var dependency = dependencies.computeIfAbsent(sensor, ignored -> new Sensor());
             dependency.consumers.add(entry.authoredOrder());
             inputs[entry.authoredOrder()] = dependency;

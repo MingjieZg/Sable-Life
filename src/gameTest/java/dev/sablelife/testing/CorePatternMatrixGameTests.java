@@ -44,7 +44,7 @@ public final class CorePatternMatrixGameTests {
         var actor=TestActors.creative(level);actor.setPos(ModuleArena.corePosition(core));
         var variants=new ArrayList<Variant>();variants.add(new Variant("default",0));
         for(var field:ModuleFields.forType(type))if(field.choice()&&field.choices().size()>1)
-            for(int value=0;value<field.choices().size();value++)variants.add(new Variant(field.key(),value));
+            for(int value=(int)field.min();value<=field.max();value++)variants.add(new Variant(field.key(),value));
         // Loot is an event-driven module and deliberately has no general Trigger field.
         if(new VirtualModule(type).edit("trigger",0,"")){
             int maximum=kind==1?RedstoneCorePolicy.maxTrigger(type):5;
@@ -62,6 +62,10 @@ public final class CorePatternMatrixGameTests {
                 try{
                     module.edit("trigger",0,"");
                     if(variant.key.equals("hurtMode"))module.edit("trigger",5,"");
+                    if(variant.key.equals(ModuleFields.MELEE_VANILLA_KNOCKBACK)){
+                        h.assertTrue(module.edit("knockback",0,"") && module.canEditMeleeVanillaKnockback(),
+                                "Zero extra knockback did not unlock the vanilla knockback option");
+                    }
                     if(!variant.key.equals("default"))h.assertTrue(module.edit(variant.key,variant.value,""),"Rejected discrete setting");
                     if(kind==1)RedstoneCorePolicy.sanitize(core);
                     if(kind==2)SurvivalLifeCorePolicy.sanitize(core);
@@ -79,6 +83,10 @@ public final class CorePatternMatrixGameTests {
                     if(type.equals("blueprint_spawn"))module.arenaCenter(ModuleArena.corePosition(core).add(0,8,0),level.dimension().location().toString());
                     var saved=module.save();var restored=VirtualModule.load(saved);
                     h.assertTrue(restored.save().equals(saved),"Save/load changed selected configuration");
+                    if(variant.key.equals(ModuleFields.MELEE_VANILLA_KNOCKBACK)){
+                        h.assertTrue(restored.canEditMeleeVanillaKnockback() && restored.value(variant.key)==variant.value,
+                                "Save/load changed the selected vanilla knockback option");
+                    }
                     h.assertTrue(ModuleAvailability.enabled(core,module),"Supported enabled module was unavailable");
                     row.put("effective",module.value(variant.key));row.put("status",HeartModules.status(module,core));
                     long balance=core.survivalTokenBalance();

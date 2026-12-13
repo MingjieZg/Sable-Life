@@ -235,7 +235,7 @@ public final class ModuleHoming {
             long deployment = CoreProfiler.begin(level.getServer());
             try {
                 deploySalvo(level, heart, m, center, points, inherited, s.shots);
-                if (!s.shots.isEmpty()) ModuleAudio.play(level, m, "chargeSound", center);
+                if (!s.shots.isEmpty()) ModuleAudio.playMarked(level, heart, m, "chargeSound", center);
                 s.due=nextDue(now,m);
             } finally {
                 if (rate != 0 && s.shots.size() != points.size())

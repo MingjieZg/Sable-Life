@@ -126,6 +126,47 @@ public final class BlueprintSpawnGameTests {
         }
     }
 
+    @GameTest(template="combat",batch="wild_unloaded_core_tracking")
+    public static void ClearingWaitsForMissingCoreWithOwnedBlocks(GameTestHelper h) throws Exception {
+        var level = h.getLevel();
+        var id = UUID.randomUUID();
+        var last = h.absolutePos(new BlockPos(2,4,2)).offset(4096,0,0);
+        var encounter = new CompoundTag();
+        encounter.putUUID("Id",id);
+        encounter.putLong("LastPosition",last.asLong());
+        encounter.putString("LastDimension",level.dimension().location().toString());
+        var encounters = new ListTag();
+        encounters.add(encounter);
+        var rule = new CompoundTag();
+        rule.putString("File","far_core");
+        rule.putString("Dimension",level.dimension().location().toString());
+        rule.put("Encounters",encounters);
+        var rules = new ListTag();
+        rules.add(rule);
+        var saved = new CompoundTag();
+        saved.put("Rules",rules);
+        var registry = WildEncounters.load(saved,level.registryAccess());
+        var ownership = BodyOwnership.get(level);
+        h.assertTrue(ownership.owner(last)==null && !level.hasChunkAt(last),"Expected an unused, unloaded test location");
+        ownership.bind(last,id);
+        try {
+            h.assertTrue(registry.clearCurrent(level,"far_core"),"Cannot clear unloaded core");
+            registry = WildEncounters.load(registry.save(new CompoundTag(),level.registryAccess()),level.registryAccess());
+            var advance = WildEncounters.class.getDeclaredMethod("advance",net.minecraft.server.MinecraftServer.class);
+            advance.setAccessible(true);
+            advance.invoke(registry,level.getServer());
+            var state = registry.snapshot(level,"far_core");
+            h.assertTrue(state.getBoolean("WaitingForLoad") && state.getLong("WaitingPosition")==last.asLong()
+                    && state.getInt("ActiveCount")==1 && !level.hasChunkAt(last),"Pending core was lost or loaded by cleanup");
+            ownership.release(id);
+            advance.invoke(registry,level.getServer());
+            var done = registry.snapshot(level,"far_core");
+            h.assertTrue(!done.getBoolean("Clearing") && !done.contains("WaitingPosition")
+                    && done.getInt("ActiveCount")==0,"Waiting state survived confirmed removal");
+        } finally { ownership.release(id); }
+        h.succeed();
+    }
+
     @GameTest(template="combat",batch="wild_disk_only_tracking")
     public static void MissingMemoryEntryPreservesSavedStructureAndQueuedCleanupUntilConfirmedRemoval(GameTestHelper h)throws Exception{
         var level=h.getLevel();var server=level.getServer();var body=UUID.randomUUID();
@@ -143,7 +184,11 @@ public final class BlueprintSpawnGameTests {
         h.assertTrue(data.clearCurrent(level,"disk_only"),"Cannot queue cleanup while structure is unavailable");
         data=WildEncounters.load(data.save(new CompoundTag(),level.registryAccess()),level.registryAccess());advance.invoke(data,server);
         h.assertTrue(data.snapshot(level,"disk_only").getInt("ActiveCount")==1&&data.snapshot(level,"disk_only").getBoolean("Clearing"),"Restart or unavailable structure discarded pending cleanup");
+        var pending = data.snapshot(level,"disk_only");
+        h.assertTrue(pending.getBoolean("WaitingForLoad") && pending.getLong("WaitingPosition")==h.absolutePos(BlockPos.ZERO).asLong()
+                && pending.getString("WaitingDimension").equals(level.dimension().location().toString()),"Waiting location missing");
         data.permanentlyRemoved(level,body);advance.invoke(data,server);
+        h.assertTrue(!data.snapshot(level,"disk_only").contains("WaitingPosition"),"Stale waiting location");
         h.assertTrue(data.snapshot(level,"disk_only").getInt("ActiveCount")==0&&!data.snapshot(level,"disk_only").getBoolean("Clearing"),"Confirmed deletion failed to finish cleanup");
         h.succeed();
     }
@@ -416,8 +461,12 @@ public final class BlueprintSpawnGameTests {
             h.succeed();
         });
     }
-    @GameTest(template="combat",batch="wild_multi_encounter",timeoutTicks=85)
-    public static void WildRuleTracksMultipleEncountersWithIndependentLifetimes(GameTestHelper h) throws Exception {
+    @GameTest(template="combat",batch="wild_multi_encounter",timeoutTicks=WORKBENCH_INDEX_TICKS + 85)
+    public static void WildRuleTracksMultipleEncountersWithIndependentLifetimes(GameTestHelper h) {
+        withWorkbenchIndex(h, 85, BlueprintSpawnGameTests::verifyMultipleEncounters);
+    }
+
+    private static void verifyMultipleEncounters(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();var source=template(h,1,8);var player=admin(h);
         String name="wild_multi_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);
@@ -623,7 +672,20 @@ public final class BlueprintSpawnGameTests {
         });
     }
 
-    private static HeartBlockEntity core(GameTestHelper h){return template(h,1,0).core;}
+    private static HeartBlockEntity core(GameTestHelper h) {
+        var owner = template(h, 1, 0).core;
+        // The world registry deliberately retains unloaded owners. Release just this fixture's
+        // templates after its last assertion so unrelated batches do not share its 32-slot quota.
+        h.testInfo.addListener(new GameTestListener() {
+            @Override public void testStructureLoaded(GameTestInfo info) {}
+            @Override public void testAddedForRerun(GameTestInfo info, GameTestInfo retry, GameTestRunner runner) {
+                BlueprintSpawns.release(owner);
+            }
+            @Override public void testPassed(GameTestInfo info, GameTestRunner runner) { BlueprintSpawns.release(owner); }
+            @Override public void testFailed(GameTestInfo info, GameTestRunner runner) { BlueprintSpawns.release(owner); }
+        });
+        return owner;
+    }
     private static VirtualModule module(GameTestHelper h,HeartBlockEntity c,CompoundTag template){var m=c.modules().add("blueprint_spawn");m.edit("spawnAnchor",1,"");m.arenaCenter(h.absoluteVec(new Vec3(4,25,12)),h.getLevel().dimension().location().toString());m.edit("spawnDelay",0,"");m.edit("spawnCooldown",1,"");BlueprintSpawns.install(c,m,"test",SpawnTemplateBridge.inspect(template));return m;}
 
     @GameTest(template="combat", batch="blueprint_faction_pending_spawn", timeoutTicks=260)
@@ -1086,7 +1148,8 @@ public final class BlueprintSpawnGameTests {
                                         java.nio.file.Path restartManifest)throws Exception {
         var level=h.getLevel();
         var server=level.getServer();
-        var first=core(h);
+        // The two-process test intentionally carries its queued template across server restarts.
+        var first = restartManifest == null ? core(h) : template(h, 1, 0).core;
         first.configure(100,0);
         for(int x=2;x<=8;x++) for(int z=17;z<=23;z++)
             level.setBlockAndUpdate(h.absolutePos(new BlockPos(x,4,z)),Blocks.STONE.defaultBlockState());
@@ -2229,8 +2292,15 @@ public final class BlueprintSpawnGameTests {
         }finally{java.nio.file.Files.deleteIfExists(path);}
     }
 
-    @GameTest(template="combat",batch="wild_density_runtime",timeoutTicks=100)
-    public static void DensityRetriesFailedPositionsAndDoesNotAddFailureBackoffAfterSuccess(GameTestHelper h)throws Exception{
+    @GameTest(template="combat",batch="wild_density_runtime",timeoutTicks=WORKBENCH_INDEX_TICKS + 100)
+    public static void DensityRetriesFailedPositionsAndDoesNotAddFailureBackoffAfterSuccess(GameTestHelper h) {
+        // Both seeded candidates must be testable before consuming the first search attempt.
+        int extent = 32 + 16;
+        withWorkbenchIndex(h, new BlockPos(4-extent,24,4-extent), new BlockPos(5+extent,25,5+extent),
+                100, BlueprintSpawnGameTests::verifyDensityRetries);
+    }
+
+    private static void verifyDensityRetries(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();var source=template(h,0,8);String name="search_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(server,name);java.nio.file.Files.createDirectories(path.getParent());NbtIo.writeCompressed(source.tag,path);
         var player=TestActors.creative(level);player.setNoGravity(true);var point=h.absoluteVec(new Vec3(4.5,7,4.5));player.setPos(point);level.addNewPlayer(player);
@@ -2311,8 +2381,12 @@ public final class BlueprintSpawnGameTests {
         }
     }
 
-    @GameTest(template="combat",batch="wild_clear_obstacles",timeoutTicks=80)
-    public static void FullObstacleClearingCutsOnlyBlueprintSpaceAndPreservesProtectedBlocks(GameTestHelper h)throws Exception{
+    @GameTest(template="combat",batch="wild_clear_obstacles",timeoutTicks=WORKBENCH_INDEX_TICKS + 80)
+    public static void FullObstacleClearingCutsOnlyBlueprintSpaceAndPreservesProtectedBlocks(GameTestHelper h) {
+        withWorkbenchIndex(h, 80, BlueprintSpawnGameTests::verifyObstacleClearing);
+    }
+
+    private static void verifyObstacleClearing(GameTestHelper h) throws Exception {
         var level=h.getLevel();var player=admin(h);var source=template(h,0,8);var name="obstacles_"+UUID.randomUUID();
         var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(level.getServer(),name);java.nio.file.Files.createDirectories(path.getParent());NbtIo.writeCompressed(source.tag,path);
         try{
@@ -2329,7 +2403,7 @@ public final class BlueprintSpawnGameTests {
                 if(level.getBlockEntity(cut) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest)chest.setItem(0,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND,3));
                 h.assertTrue(!data.previewOrTry(player,name,false)&&level.getBlockState(cut).is(protectedBlock),"Protected block was removed");
                 var attempt=data.attemptPreviewOrSpawn(player,name,true);
-                h.assertTrue(attempt.success()&&attempt.reason().equals("placement_protected")&&level.getBlockState(cut).is(protectedBlock),"Protected terrain hid the read-only preview or changed during preview");
+                h.assertTrue(attempt.success()&&attempt.reason().equals("placement_protected")&&level.getBlockState(cut).is(protectedBlock),"Protected terrain hid the read-only preview or changed during preview: " + attempt.reason());
                 if(level.getBlockEntity(cut) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest)h.assertTrue(chest.getItem(0).getCount()==3,"Clearing changed protected inventory");
             }
             level.setBlockAndUpdate(cut,Blocks.DIRT.defaultBlockState());var owned=BodyOwnership.get(level);owned.bind(cut,UUID.randomUUID());
@@ -2343,6 +2417,227 @@ public final class BlueprintSpawnGameTests {
             h.assertTrue(data.snapshot(level,name).getCompound("Conditions").getBoolean("ClearObstacles"),"New clearing flag did not save");h.succeed();
         }finally{java.nio.file.Files.deleteIfExists(path);}
     }
+    @GameTest(template="combat", batch="wild_underwater_shark", timeoutTicks=WORKBENCH_INDEX_TICKS+125)
+    public static void SharkSpawnsUnderwaterThroughTheWildMenu(GameTestHelper h) {
+        withWorkbenchIndex(h,125,BlueprintSpawnGameTests::verifySharkPlacement);
+    }
+
+    private static void verifySharkPlacement(GameTestHelper h) throws Exception {
+        var level = h.getLevel();
+        var target = h.absolutePos(new BlockPos(4,24,18));
+        int waterY = target.getY()+15;
+        for (int x=-9;x<=9;x++) for (int z=-9;z<=9;z++) {
+            level.setBlock(target.offset(x,0,z),Blocks.STONE.defaultBlockState(),2);
+            for (int y=1;y<=15;y++) level.setBlock(target.offset(x,y,z),Blocks.WATER.defaultBlockState(),2);
+        }
+        var waterTop = new BlockPos(target.getX(),waterY,target.getZ());
+        double surface = waterY+(double)level.getFluidState(waterTop).getHeight(level,waterTop);
+        var player = admin(h);
+        player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new net.minecraft.world.item.ItemStack(SableLife.WILD_ENCOUNTER_TOOL.get()));
+        player.setPos(target.getX()+.5,surface+2,target.getZ()-23.5);
+        player.setYRot(0);
+        var name = "reef_shark_" + UUID.randomUUID();
+        var registry=WildEncounters.get(level.getServer());
+        var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(level.getServer(),name);
+        var raw=sharkTemplate();
+        java.nio.file.Files.createDirectories(path.getParent());
+        NbtIo.writeCompressed(raw,path);
+        registry.loadBlueprint(level,"",name,true);
+        try {
+            var menu = new WildEncounterMenu(1,player.getInventory(),player);
+            menu.action(player,"select",name);
+            var settings = registry.snapshot(level,name);
+            settings.putString("File",name);
+            settings.putString("Environment","underwater");
+            settings.putBoolean("IgnoreBounds",true);
+            settings.putBoolean("ClearObstacles",true);
+            settings.putInt("WaterDepth",4);
+            wildPacket(h,menu,player,"save_preview_rule",settings);
+            h.assertTrue(registry.snapshot(level,name).getInt("ActiveCount")==0,"Preview spawned the shark");
+            var validated=registry.attemptPreviewOrSpawn(player,name,true);
+            h.assertTrue(validated.success()&&validated.reason().isEmpty(),"Deep water rejected: "+validated.reason());
+            var plantPos = waterTop.below(5);
+            for (var plant : List.of(Blocks.SEAGRASS, Blocks.TALL_SEAGRASS, Blocks.KELP_PLANT, Blocks.KELP)) {
+                level.setBlock(plantPos,plant.defaultBlockState(),2);
+                h.assertTrue(level.getBlockState(plantPos).is(plant),"Aquatic plant fixture missing");
+                var check = registry.attemptPreviewOrSpawn(player,name,true);
+                h.assertTrue(check.success() && check.reason().isEmpty(), "Water plant blocked placement: "+plant+" "+check);
+                System.out.println("SHARK_WATER_PLANT_PASS "+plant);
+                level.setBlock(plantPos,Blocks.WATER.defaultBlockState(),2);
+            }
+
+            var stored=registry.save(new CompoundTag(),level.registryAccess());
+            var restored=WildEncounters.load(stored,level.registryAccess());
+            var original=registry.snapshot(level,name).getCompound("Conditions");
+            h.assertTrue(original.equals(restored.snapshot(level,name).getCompound("Conditions"))
+                    && original.getInt("WaterDepth")==4,"Water depth or mode changed on saved-data reload");
+            for (boolean sky : new boolean[]{true,false}) {
+                var old=new CompoundTag();old.putBoolean("Sky",sky);
+                var mode=WildEncounters.Conditions.load(old).environment();
+                h.assertTrue(mode==(sky?WildEncounters.Environment.OPEN_SKY:WildEncounters.Environment.SURFACE),"Old sky rule changed");
+            }
+            settings.putInt("WaterDepth",128);
+            wildPacket(h,menu,player,"save_rule",settings);
+            h.assertTrue(registry.snapshot(level,name).getCompound("Conditions").getInt("WaterDepth")==128,"Maximum depth rejected");
+            for (int bad : new int[]{129,-1}) {
+                settings.putInt("WaterDepth",bad);
+                wildPacket(h,menu,player,"save_rule",settings);
+                h.assertTrue(registry.snapshot(level,name).getCompound("Conditions").getInt("WaterDepth")==128,"Invalid depth applied");
+            }
+            settings.putInt("WaterDepth",4);
+            settings.putString("Environment","invalid");
+            wildPacket(h,menu,player,"save_rule",settings);
+            h.assertTrue(registry.snapshot(level,name).getCompound("Conditions").getString("Environment").equals("underwater"),"Unknown environment applied");
+            settings.putString("Environment","underwater");
+            player.setGameMode(GameType.SURVIVAL);
+            wildPacket(h,menu,player,"save_rule",settings);
+            h.assertTrue(registry.snapshot(level,name).getCompound("Conditions").getInt("WaterDepth")==128,"Non-admin changed the rule");
+            player.setGameMode(GameType.CREATIVE);
+            wildPacket(h,menu,player,"save_rule",settings);
+
+            var basis=SpawnTemplateBridge.geometry(raw).bounds(new BlueprintSpawnPlacement.Destination(level.dimension().location(),Vec3.ZERO,null));
+            var corner=BlockPos.containing(target.getX()+.5-basis.getXsize()/2+1e-6,surface-4-basis.getYsize()+.5,
+                    target.getZ()+.5-basis.getZsize()/2+1e-6);
+            level.setBlock(corner,Blocks.AIR.defaultBlockState(),2);
+            var missing=registry.attemptPreviewOrSpawn(player,name,false);
+            h.assertTrue(!missing.success()&&missing.reason().equals("placement_submerged"),"Air at the side of the box was accepted: "+missing);
+            level.setBlock(corner,Blocks.STONE.defaultBlockState(),2);
+            var obstacle=registry.attemptPreviewOrSpawn(player,name,false);
+            h.assertTrue(!obstacle.success()&&obstacle.reason().equals("placement_obstacle")&&level.getBlockState(corner).is(Blocks.STONE),
+                    "Underwater obstacle was ignored or cleared: "+obstacle);
+            level.setBlock(corner,Blocks.WATER.defaultBlockState(),2);
+            settings.putInt("WaterDepth",14);
+            wildPacket(h,menu,player,"save_try_rule",settings);
+            h.assertTrue(registry.snapshot(level,name).getInt("ActiveCount")==0,"Shark spawned through the shallow floor");
+            settings.putInt("WaterDepth",0);
+            wildPacket(h,menu,player,"save_preview_rule",settings);
+            h.assertTrue(registry.attemptPreviewOrSpawn(player,name,true).reason().isEmpty(),"Depth zero should place the top at the water surface");
+            settings.putInt("WaterDepth",4);
+            var container=dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(level);
+            var before=container.getAllSubLevels().stream().map(b->b.getUniqueId()).collect(java.util.stream.Collectors.toSet());
+            long start=System.nanoTime();
+            wildPacket(h,menu,player,"save_try_rule",settings);
+            double placementMs=(System.nanoTime()-start)/1e6;
+            h.assertTrue(registry.snapshot(level,name).getInt("ActiveCount")==1,"Trial spawn did not register the shark");
+            var body=container.getAllSubLevels().stream().filter(b->!before.contains(b.getUniqueId())).findFirst().orElseThrow();
+            var core=LoadedCoreIndex.all(level).stream().filter(c->!c.isRemoved()&&dev.ryanhcode.sable.Sable.HELPER.getContaining(level,c.getBlockPos())==body).findFirst().orElseThrow();
+            h.assertTrue(core.operational()&&core.modules().all().stream().anyMatch(m->m.type().equals(VirtualModule.ALTITUDE)),
+                    "Trial spawn lost the active shark or altitude controller");
+            // The core center is 3.5 blocks below the top of this exported blueprint.
+            var corePoint=SableBodyProbe.toWorld(level,core.getBlockPos().getCenter());
+            h.assertTrue(Math.abs(surface-corePoint.y-7.5)<.05
+                    && level.getFluidState(BlockPos.containing(corePoint)).is(net.minecraft.tags.FluidTags.WATER),
+                    "Wrong trial spawn depth: core="+(surface-corePoint.y));
+            h.assertTrue(level.getBlockState(corner).is(Blocks.WATER)&&level.getBlockState(target).is(Blocks.STONE),
+                    "Placement changed water or the floor");
+            System.out.printf(Locale.ROOT,"SHARK_WILD_TRIAL coreDepth=%.4f placementMs=%.3f%n",surface-corePoint.y,placementMs);
+            registry.clearCurrent(level,name);
+            h.succeed();
+        } finally {
+            java.nio.file.Files.deleteIfExists(path);
+        }
+    }
+
+    @GameTest(template="combat", batch="wild_automatic_underwater", timeoutTicks=WORKBENCH_INDEX_TICKS+100)
+    public static void EnabledRuleNaturallySpawnsTheSharkInWater(GameTestHelper h) {
+        var center=new BlockPos(4,24,4+AUTOMATIC_WILD_TEST_OFFSET);
+        withWorkbenchIndex(h,center.offset(-35,0,-35),center.offset(35,1,35),100,test -> {
+            var level=h.getLevel();
+            var floor=h.absolutePos(center);
+            var raw=sharkTemplate();
+            var bounds=SpawnTemplateBridge.geometry(raw).bounds(new BlueprintSpawnPlacement.Destination(level.dimension().location(),Vec3.ZERO,null));
+            int radius=WildSpawnDistances.minimum(bounds.getXsize(),bounds.getZsize(),16);
+            int extent=radius+11;
+            for (int x=-extent;x<=extent;x++) for (int z=-extent;z<=extent;z++) {
+                double distance=Math.hypot(x,z);
+                if (Math.abs(distance-radius)>10) continue;
+                level.setBlock(floor.offset(x,0,z),Blocks.STONE.defaultBlockState(),2);
+                for (int y=1;y<=15;y++) level.setBlock(floor.offset(x,y,z),Blocks.WATER.defaultBlockState(),2);
+            }
+            String name="automatic_reef_"+UUID.randomUUID();
+            var registry=new WildEncounters();
+            var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(level.getServer(),name);
+            java.nio.file.Files.createDirectories(path.getParent());
+            NbtIo.writeCompressed(raw,path);
+            var player=TestActors.creative(level);
+            player.setGameMode(GameType.SURVIVAL);
+            player.setNoGravity(true);
+            player.setPos(floor.getX()+.5,floor.getY()+18,floor.getZ()+.5);
+            var originals=LoadedCoreIndex.all(level).stream().map(HeartBlockEntity::creatureId).collect(java.util.stream.Collectors.toSet());
+            level.addNewPlayer(player);
+            try {
+                registry.loadBlueprint(level,"",name,true);
+                var conditions=new WildEncounters.Conditions(WildEncounters.Environment.UNDERWATER,false,false,Set.of(),0,false,4);
+                registry.configure(level,name,0,0,10,true,false,FactionRegistry.WILDS,conditions,1,false,new WildEncounters.Density(1,8,radius,radius));
+                var advance=WildEncounters.class.getDeclaredMethod("advance",net.minecraft.server.MinecraftServer.class);
+                advance.setAccessible(true);
+                advance.invoke(registry,level.getServer());
+                h.assertTrue(registry.snapshot(level,name).getInt("ActiveCount")==1,"Enabled underwater rule did not spawn");
+                var core=LoadedCoreIndex.all(level).stream().filter(c->!originals.contains(c.creatureId())&&c.operational()&&
+                        c.modules().all().stream().anyMatch(m->m.type().equals(VirtualModule.ALTITUDE))).findFirst().orElseThrow();
+                var point=SableBodyProbe.toWorld(level,core.getBlockPos().getCenter());
+                h.assertTrue(level.getFluidState(BlockPos.containing(point)).is(net.minecraft.tags.FluidTags.WATER)
+                        && point.y>floor.getY()+1 && point.y<floor.getY()+12,"Automatically generated core is outside the water");
+                System.out.printf(Locale.ROOT,"SHARK_WILD_AUTOMATIC waterY=%.3f radius=%d%n",point.y-floor.getY(),radius);
+                core.expireWildEncounter();
+                h.succeed();
+            } finally {
+                player.discard();
+                java.nio.file.Files.deleteIfExists(path);
+            }
+        });
+    }
+
+    private static void wildPacket(GameTestHelper h, WildEncounterMenu menu, net.minecraft.server.level.ServerPlayer player, String key, CompoundTag settings) {
+        var buffer=new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(),h.getLevel().registryAccess());
+        try {
+            ModuleNetworking.Action.CODEC.encode(buffer,new ModuleNetworking.Action(menu.containerId,0,new UUID(0,0),"wild_encounter",key,0,settings.toString()));
+            var decoded=ModuleNetworking.Action.CODEC.decode(buffer);
+            menu.action(player,decoded.key(),decoded.text());
+        } finally { buffer.release(); }
+    }
+
+    private static CompoundTag sharkTemplate() throws java.io.IOException {
+        try (var input=BlueprintSpawnGameTests.class.getResourceAsStream("/fixtures/reef-shark.nbt")) {
+            if (input==null) throw new java.io.IOException("Missing Reef Shark blueprint fixture");
+            return NbtIo.readCompressed(input,NbtAccounter.create(8*1024*1024));
+        }
+    }
+
+    @GameTest(template="combat", batch="wild_cave_environment", timeoutTicks=WORKBENCH_INDEX_TICKS+80)
+    public static void CaveEnvironmentSearchesBelowTheSurface(GameTestHelper h) {
+        withWorkbenchIndex(h,80,test -> {
+            var level=h.getLevel();
+            var target=h.absolutePos(new BlockPos(4,24,18));
+            var player=admin(h);
+            player.setPos(target.getX()+.5,target.getY()+12,target.getZ()-23.5);
+            player.setYRot(0);
+            var source=template(h,0,8);
+            String name="wild_cave_"+UUID.randomUUID();
+            var path=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintRootFiles.path(level.getServer(),name);
+            java.nio.file.Files.createDirectories(path.getParent());
+            NbtIo.writeCompressed(source.tag,path);
+            try {
+                var registry=new WildEncounters();
+                registry.loadBlueprint(level,"",name,false);
+                var cave=new WildEncounters.Conditions(WildEncounters.Environment.CAVE,false,false,Set.of(),0,false,4);
+                registry.configure(level,name,1,0,30,false,false,FactionRegistry.WILDS,cave);
+                var open=registry.attemptPreviewOrSpawn(player,name,false);
+                h.assertTrue(!open.success()&&open.reason().equals("placement_cave"),"Cave mode picked open terrain");
+                for (int x=-3;x<=3;x++) for (int z=-3;z<=3;z++) {
+                    level.setBlock(target.offset(x,0,z),Blocks.STONE.defaultBlockState(),2);
+                    level.setBlock(target.offset(x,6,z),Blocks.STONE.defaultBlockState(),2);
+                }
+                var trial=registry.attemptPreviewOrSpawn(player,name,false);
+                h.assertTrue(trial.success(),"Dry cave was rejected: "+trial.reason());
+                h.assertTrue(level.getBlockState(target.above(6)).is(Blocks.STONE),"Cave spawn removed its roof");
+                h.succeed();
+            } finally {
+                java.nio.file.Files.deleteIfExists(path);
+            }
+        });
+    }
+
     @GameTest(template="combat",batch="wild_over_water", timeoutTicks = WORKBENCH_INDEX_TICKS + 100)
     public static void LiquidBelowSpawnDoesNotBlockAirbornePlacementButOverlapStillRejects(GameTestHelper h) {
         withWorkbenchIndex(h, 100, test -> aboveLiquid(test, Blocks.WATER));
@@ -2407,8 +2702,12 @@ public final class BlueprintSpawnGameTests {
         }finally{arena.set(oldArena);capacity.set(oldCapacity);size.set(oldSize);bytes.set(oldBytes);java.nio.file.Files.deleteIfExists(path);}
     }
 
-    @GameTest(template="combat",batch="wild_many_parts",timeoutTicks=100)
-    public static void WildPartCapacitySupportsNativePlacementAndBoundaryPreviewBeyondThirtyTwoParts(GameTestHelper h)throws Exception{
+    @GameTest(template="combat",batch="wild_many_parts",timeoutTicks=WORKBENCH_INDEX_TICKS + 100)
+    public static void WildPartCapacitySupportsNativePlacementAndBoundaryPreviewBeyondThirtyTwoParts(GameTestHelper h) {
+        withWorkbenchIndex(h, 100, BlueprintSpawnGameTests::verifyManyParts);
+    }
+
+    private static void verifyManyParts(GameTestHelper h) throws Exception {
         var level=h.getLevel();var server=level.getServer();
         var parts=new ArrayList<dev.rew1nd.sableschematicapi.blueprint.SableBlueprint.SubLevelData>();
         var localBounds=new BoundingBox3i(0,0,0,0,0,0);

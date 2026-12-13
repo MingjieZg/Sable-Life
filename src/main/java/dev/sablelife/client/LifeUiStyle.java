@@ -40,6 +40,8 @@ public final class LifeUiStyle {
     public static void fill(Button button,int color){if(button instanceof StyledButton styled)styled.fill=color;}
 
     static void drawButtonLabel(GuiGraphics graphics, Component message, int x, int y, int width, int height, int color) {
+        // LoadingOverlay may render the previous screen after its font atlas was disposed.
+        if (Minecraft.getInstance().getOverlay() instanceof net.minecraft.client.gui.screens.LoadingOverlay) return;
         var font = Minecraft.getInstance().font;
         var label = message.getVisualOrderText();
         var bounds = ButtonLabelBounds.measure(font, label);

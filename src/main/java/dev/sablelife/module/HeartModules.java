@@ -26,7 +26,7 @@ public final class HeartModules {
     private final List<VirtualModule> modules = new ArrayList<>();
     private AddonModuleRuntime addonModules;
     private int revision;
-    private long lastPolicy=Long.MIN_VALUE;
+    private final ModuleAvailability.Policy policy = new ModuleAvailability.Policy();
     public final dev.sablelife.combat.EntityHitboxes damageBoxes=new dev.sablelife.combat.EntityHitboxes();
     public final ModuleArmor.Billing armorBilling=new ModuleArmor.Billing();
     public final ModuleSummonedWeapon summonedWeapons=new ModuleSummonedWeapon();
@@ -73,6 +73,9 @@ public final class HeartModules {
     public WeaponSight weaponSight() { return weaponSight; }
     public SightMemory.Target moveAim(UUID moduleId) { return moveSets.aim(moduleId); }
     public final ModuleContactSensor contactSensor=new ModuleContactSensor();
+    private final ModuleStepAssist stepAssist = new ModuleStepAssist();
+    private List<VirtualModule> stepModules;
+    private List<VirtualModule> altitudeModules;
     private List<VirtualModule> contactModules;
     private void tickContactSensors(HeartBlockEntity heart) {
         if(contactModules==null)contactModules=modules.stream().filter(m->m.type().equals("contact_sensor")).toList();
@@ -94,6 +97,9 @@ public final class HeartModules {
     private final ModuleAutoFacing autoFacing = new ModuleAutoFacing();
     private final ModuleLinearMovement linearMovement = new ModuleLinearMovement();
     private final ModulePropulsion propulsion = new ModulePropulsion();
+    private final ModuleAltitude altitude = new ModuleAltitude();
+    public CompoundTag saveAltitude() { return altitude.save(); }
+    public void loadAltitude(CompoundTag tag) { altitude.load(tag); }
     private final ModuleMotionDamping motionDamping = new ModuleMotionDamping();
     private final CommandTarget commandTarget = new CommandTarget();
     public CommandTarget commandTarget() { return commandTarget; }
@@ -118,11 +124,7 @@ public final class HeartModules {
     public void tick(HeartBlockEntity heart) {
         if (heart.getLevel() instanceof net.minecraft.server.level.ServerLevel level) commandTarget.current(level);
         reconcileTemplates(heart);
-        long policy = ModuleAvailability.mask(heart);
-        if (lastPolicy != policy) {
-            if (lastPolicy != Long.MIN_VALUE) clearRuntime();
-            lastPolicy = policy;
-        }
+        if (policy.changed(heart)) suspendRuntime();
         if (heart.isControlCore()) {
             audioLifecycle(heart); moveSets.tick(heart); signalLogic.tick(heart); sequence.tick(heart);
             tickMotion(heart); tickContactSensors(heart); events.tick(heart); weaponSight.tick(heart); combat.tick(heart); itemDisplays.tick(heart);
@@ -157,20 +159,39 @@ public final class HeartModules {
         }
     }
     private final ModuleBlockInteraction blockInteraction=new ModuleBlockInteraction();
+    ModuleHoverAnchor hoverAnchor() { return hoverAnchor; }
     private void tickMotion(HeartBlockEntity heart) {
         blockInteraction.tick(heart);
-        boolean hoverBusy=hoverAnchor.tick(heart);
-        if(hoverBusy)linearMovement.clear();else linearMovement.tick(heart);
-        boolean turningLocked = hoverBusy || linearMovement.blocksTurning();
-        boolean preserveTranslation = linearMovement.preserveTranslation();
-        boolean gyroBusy = gyroscope.tick(heart, hoverAnchor.locksRotation() || linearMovement.locksRotation(),
-                linearMovement.gravityActive(), hoverAnchor.rotationPivot(heart), turningLocked ? null : signalTurn);
+        hoverAnchor.tick(heart);
+        if (stepModules == null) stepModules = modules.stream().filter(m -> m.type().equals(VirtualModule.STEP_ASSIST)).toList();
+        var step = stepModules.isEmpty() || hoverAnchor.locksY() ? null : stepAssist.select(heart, stepModules);
+        if (hoverAnchor.locksPosition()) linearMovement.clear();
+        else linearMovement.tick(heart, step != null, !stepModules.isEmpty() && stepAssist.appliedLift(),
+                hoverAnchor.locksY() ? null : altitude);
+        // A teleport, including its charge, is not a walking contact.
+        boolean teleport = linearMovement.blocksTurning();
+        if (!stepModules.isEmpty()) stepAssist.tick(heart, teleport ? null : step);
+        boolean turningLocked = hoverAnchor.locksRotation() || teleport;
+        // A turn must keep the fresh lift velocity, not restore the previous physics sample.
+        boolean lifted = !stepModules.isEmpty() && stepAssist.appliedLift();
+        boolean preserveTranslation = lifted || linearMovement.preserveTranslation();
+        boolean gyroBusy = gyroscope.tick(heart, turningLocked, preserveTranslation,
+                hoverAnchor.rotationPivot(heart), turningLocked ? null : signalTurn);
         boolean manualBusy = signalTurn.tick(heart, turningLocked || gyroBusy, preserveTranslation);
-        autoFacing.tick(heart, turningLocked || gyroBusy || manualBusy, preserveTranslation);
+        autoFacing.tick(heart, turningLocked || manualBusy, preserveTranslation || gyroBusy, gyroscope.correctsPitch());
         propulsion.tick(heart);
         motionDamping.tick(heart);
+        if (altitudeModules == null) altitudeModules = modules.stream().filter(m -> m.type().equals(VirtualModule.ALTITUDE)).toList();
+        altitude.tick(heart, altitudeModules, hoverAnchor.locksY() || linearMovement.controlsHeight()
+                || lifted && linearMovement.busy() && !linearMovement.gravityActive());
     }
-    public void clearRuntime() { if (lights != null) lights.clear(); entityPassThrough.clear(); weaponSight.clear(); contactSensor.clear(); propulsion.clear(); motionDamping.clear(); if (addonModules != null) addonModules.clear(); armorBilling.clear(); blockInteraction.clear(); damageBoxes.clear(); summonedWeapons.clear(); signalLogic.clear();combatEvents.clear(); surfaceFields.clear(); distortionTrail.clear(); shockwave.clear(); hitCounter.clear();healthAdjustment.clear(); hoverAnchor.clear(); if(audioLevel!=null)audioModules.forEach(id->ModuleAudio.stop(audioLevel,id));audioModules.clear();audioLevel=null; commandTarget.clear(); linearMovement.clear(); gyroscope.clear(); signalTurn.clear(); autoFacing.clear(); commands.clear(); messageDisplay.clear(); hurtTriggers.clear(); combat.clear(); events.clear(); arena.clear(); groundStrike.clear(); sphereBlast.clear(); slash.clear(); laser.clear(); pull.clear();freeze.clear();grab.clear(); quake.clear(); homing.clear(); sensorMine.clear(); moveSets.clear(); sequence.clear(); healthPhase.clear(); damageAccumulation.clear(); partBreak.clear(); }
+    public void clearRuntime() {
+        suspendRuntime();
+        altitude.forgetHold();
+    }
+
+    /** A config reload or chunk unload stops live effects, but is not a new activation. */
+    public void suspendRuntime() { if (lights != null) lights.clear(); entityPassThrough.clear(); weaponSight.clear(); contactSensor.clear(); propulsion.clear(); motionDamping.clear(); altitude.clear(); stepAssist.clear(); if (addonModules != null) addonModules.clear(); armorBilling.clear(); blockInteraction.clear(); damageBoxes.clear(); summonedWeapons.clear(); signalLogic.clear();combatEvents.clear(); surfaceFields.clear(); distortionTrail.clear(); shockwave.clear(); hitCounter.clear();healthAdjustment.clear(); hoverAnchor.clear(); if(audioLevel!=null)audioModules.forEach(id->ModuleAudio.stop(audioLevel,id));audioModules.clear();audioLevel=null; commandTarget.clear(); linearMovement.clear(); gyroscope.clear(); signalTurn.clear(); autoFacing.clear(); commands.clear(); messageDisplay.clear(); hurtTriggers.clear(); combat.clear(); events.clear(); arena.clear(); groundStrike.clear(); sphereBlast.clear(); slash.clear(); laser.clear(); pull.clear();freeze.clear();grab.clear(); quake.clear(); homing.clear(); sensorMine.clear(); moveSets.clear(); sequence.clear(); healthPhase.clear(); damageAccumulation.clear(); partBreak.clear(); }
     void resetOverrideTargets() {
         commandTarget.clear();
         moveSets.forgetTargets();
@@ -181,7 +202,7 @@ public final class HeartModules {
     public List<VirtualModule> all() { return List.copyOf(modules); }
     public VirtualModule find(UUID id) { return modules.stream().filter(m -> m.id().equals(id)).findFirst().orElse(null); }
     public int revision() { return revision; }
-    public void changed() { lightModules = null; contactModules=null; passThroughModules = null; sensorMineModules = null; revision++; partBreakModules = null; messageModules = null; }
+    public void changed() { stepModules=null; altitudeModules=null; lightModules = null; contactModules=null; passThroughModules = null; sensorMineModules = null; revision++; partBreakModules = null; messageModules = null; }
 
     boolean assignGroups(String group, String encodedIds, boolean replaceGroup) {
         if (!ModuleFolders.valid(group) || encodedIds.length() > ModuleNetworking.Action.GROUP_BATCH_TEXT_LIMIT) return false;
@@ -299,8 +320,9 @@ public final class HeartModules {
                     !row.getBoolean(VirtualModule.DISPLAY_MODEL_OMITTED) && ModuleItemDisplay.showing(heart, module));
             if (module.type().equals("move_set")) list.getCompound(i).put("MoveSetRuntime", moveSets.snapshot(module, heart));
             if (module.type().equals("command")) list.getCompound(i).put("CommandRuntime", commands.snapshot(module.id()));
-            if(module.type().equals("gyroscope")) { var data=list.getCompound(i); data.putBoolean("GyroCalibrated",module.gyroDown()!=null); data.putString("GyroState",gyroscope.state(module.id())); double tilt=ModuleGyroscope.tilt(ModuleGyroscope.down(heart,module)); if(Double.isFinite(tilt)) data.putDouble("GyroTilt",tilt); }
+            if(module.type().equals("gyroscope")) { var data=list.getCompound(i); data.putBoolean("GyroCalibrated",module.gyroDown()!=null); data.putString("GyroState",gyroscope.state(module.id())); double tilt=ModuleGyroscope.measuredTilt(heart,module); if(Double.isFinite(tilt)) data.putDouble("GyroTilt",tilt); }
             if(module.type().equals("hit_counter")){var data=list.getCompound(i);data.put("HitRuntime",hitCounter.snapshot(module.id()));int source=0;for(int j=0;j<modules.size();j++)if(modules.get(j).id().equals(module.hitSourceId()))source=j+1;data.getCompound("Settings").putDouble("hitSource",source);}
+            if(module.type().equals(VirtualModule.ALTITUDE))list.getCompound(i).putString("AltitudeState",altitude.status(module.id()));
             if(module.type().equals("hover_anchor"))list.getCompound(i).putBoolean("HoverActive",hoverAnchor.active(module.id()));
             if(module.type().equals("signal_turn"))list.getCompound(i).putString("TurnState",signalTurn.state(module.id()));
             if (module.type().equals("auto_facing")) list.getCompound(i).putString("FacingState",autoFacing.state(module.id()));
@@ -334,6 +356,7 @@ public final class HeartModules {
         return tag;
     }
     static void latchDetachedMark(VirtualModule module, HeartBlockEntity heart) {
+        if (module.type().equals(VirtualModule.STEP_ASSIST)) return;
         if (heart.health().state() == dev.sablelife.heart.HeartState.ALIVE && !module.detached()
                 && !heart.blueprintConnectionsSettling() && status(module, heart).equals("disconnected")) {
             module.detach();
@@ -364,6 +387,14 @@ public final class HeartModules {
             if (module.arenaCenter() == null) return "unmarked";
             return ModuleLinearMovement.hasWorldDestination(heart, module) ? module.enabled() ? "valid" : "disabled" : "unloaded";
         }
+        if (module.type().equals(VirtualModule.STEP_ASSIST)) {
+            if (module.value("stepScope") == 1) {
+                if (module.anchors().isEmpty()) return "unmarked";
+                var bodies = dev.sablelife.compat.sable.SableBodyProbe.inspect(heart.getLevel(), heart.getBlockPos()).connectedBodies();
+                if (module.anchors().stream().noneMatch(a -> bodies.contains(a.bodyId()))) return "disconnected";
+            }
+            return module.enabled() ? "valid" : "disabled";
+        }
         if (module.invalidated()) return "destroyed";
         if (module.detached()) return "disconnected";
         if (module.type().equals("blueprint_spawn")){if(!dev.sablelife.ownership.BlueprintSpawns.available())return "blueprint_compat";if(dev.sablelife.ownership.BlueprintSpawnPlacement.follows(module)){if(module.anchors().size()!=1)return "unmarked";var mark=module.anchors().getFirst().status(heart);if(!mark.equals("valid"))return mark;}else{if(module.arenaCenter()==null)return "unmarked";if(!heart.getLevel().dimension().location().toString().equals(module.arenaDimension()))return "unloaded";}return module.enabled()?"valid":"disabled";}
@@ -383,7 +414,7 @@ public final class HeartModules {
             String mark = ModuleRedstone.markStatus(heart, module);
             return mark.equals("valid") && !module.enabled() ? "disabled" : mark;
         }
-        if (List.of("propulsion","motion_damping","contact_sensor", VirtualModule.LIGHT_SOURCE).contains(module.type()) && module.anchors().size()!=1) return "unmarked";
+        if (List.of("propulsion","motion_damping","contact_sensor", VirtualModule.LIGHT_SOURCE, VirtualModule.ALTITUDE).contains(module.type()) && module.anchors().size()!=1) return "unmarked";
         if (module.anchors().isEmpty() || module.area() && module.anchors().size() != 2) return "unmarked";
         if (module.type().equals("part_break") && !ModulePartBreak.validSelection(module, module.anchors())) return "unmarked";
         var addon = ModuleTypes.find(module.type());
@@ -444,7 +475,7 @@ public final class HeartModules {
     public void load(CompoundTag tag) {
         clearRuntime();
         templateRevision=Integer.MIN_VALUE;templateCreature=null;
-        modules.clear(); lightModules = null; contactModules=null; passThroughModules = null; sensorMineModules = null; partBreakModules = null; messageModules = null; revision = tag.getInt("Revision"); var list = tag.getList("Modules", 10);
+        modules.clear(); stepModules=null; stepAssist.clear(); altitudeModules = null; lightModules = null; contactModules=null; passThroughModules = null; sensorMineModules = null; partBreakModules = null; messageModules = null; revision = tag.getInt("Revision"); var list = tag.getList("Modules", 10);
         var loadedIds = new java.util.HashSet<UUID>();
         for (int i = 0; i < Math.min(LIMIT, list.size()); i++) {
             if(list.getCompound(i).getString("Type").equals("dispatch"))continue; // Removed standalone scheduler, not a move row.

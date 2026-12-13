@@ -108,6 +108,8 @@ public final class ModulePickerScreen extends Screen {
     private static int catalogOrder(String type){
         // Keep related modules together without changing their capability bits.
         String neighbor = switch (type) {
+            case VirtualModule.STEP_ASSIST -> "linear_movement";
+            case VirtualModule.ALTITUDE -> "hover_anchor";
             case "contact_sensor" -> "sensor";
             case VirtualModule.SENSOR_MINE -> "mortar";
             case VirtualModule.ENTITY_PASS_THROUGH -> "armor";

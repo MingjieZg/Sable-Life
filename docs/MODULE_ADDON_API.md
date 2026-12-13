@@ -21,7 +21,7 @@ From the project root, use Java 21 to build the matching Sable Life candidate an
 
 ## Try the 0.1.470 API demo
 
-Run `.\gradlew.bat apiDemoAddonJar` with Java 21 to build the matching Sable Life JAR and `sablelife-api-demo-addon-1.0.1.jar` in `build/libs/`. API Demo 1.0.1 supports Sable Life 0.1.470 and 0.1.500. Use the 1.0.1 demo if you are upgrading from the 0.1.470 test build. Install the two JARs with Sable Life's dependencies in a test profile.
+Run `.\gradlew.bat apiDemoAddonJar` with Java 21 to build the matching Sable Life JAR and `sablelife-api-demo-addon-1.0.2.jar` in `build/libs/`. Demo 1.0.2 supports Sable Life 0.1.470 and 0.1.500 or later. Replace the 1.0.1 demo when upgrading to 0.1.518. Install both JARs with Sable Life's dependencies in a test profile.
 
 1. Assemble a regular Heart Core. Add **API Demo** from the **Signal** category. Leave the module on **Always**. It does not need a mark.
 2. In **Wireless Channel**, add and enable channel 1 in **Sequence / internal** mode and keep the master switch on. The demo's **Output channel** defaults to 1. The **API Demo** page follows the built-in pages in **Core settings**.
@@ -141,7 +141,7 @@ MoveSetConditionRegistry.register(new MoveSetConditionRegistry.Definition(
 
 The predicate runs on the logical server thread when the move is considered for selection or interruption. Return `true` when the condition passes. Keep the predicate fast and free of side effects, since it can be checked repeatedly while another move is running. The context includes the creature, Move Set and move IDs. All enabled conditions must pass. An addon condition can be the only reaction condition on a Priority move and use the existing interruption rules. A move can additionally require a target.
 
-Each move can enable up to 16 addon conditions. Use a stable, namespaced ID of at most 64 characters. A condition starts off on new and existing moves. If the addon is missing, a move with that condition enabled remains ineligible and keeps its saved ID. Restoring the addon makes it available again, and the editor lets players turn off unavailable conditions. Ignore conditions bypasses addon conditions together with the built-in conditions.
+Each move can enable up to 16 addon conditions. Use a stable, namespaced ID of at most 64 characters. A condition starts off on new and existing moves. If the addon is missing, a move with that condition enabled remains ineligible and keeps its saved ID. Restoring the addon makes it available again, and the editor lets players turn off unavailable conditions. The **Ignore all** mode bypasses both built-in and addon conditions. **Ignore target and HP phase** still evaluates addon conditions, including on moves without a target.
 
 ## Core status and target queries
 

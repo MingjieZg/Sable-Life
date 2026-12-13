@@ -16,6 +16,35 @@ import java.util.*;
 public final class SoundTimelineGameTests {
     private static HeartBlockEntity fixture(GameTestHelper h){var level=h.getLevel();var pos=h.absolutePos(new BlockPos(4,6,4));level.setBlockAndUpdate(pos,SableLife.HEART.get().defaultBlockState());level.setBlockAndUpdate(pos.east(),Blocks.IRON_BLOCK.defaultBlockState());var body=SubLevelAssemblyHelper.assembleBlocks(level,pos,List.of(pos,pos.east()),new BoundingBox3i(pos.getX(),pos.getY(),pos.getZ(),pos.getX()+1,pos.getY(),pos.getZ()));return (HeartBlockEntity)level.getBlockEntity(body.getPlot().getCenterBlock());}
     @GameTest(template="combat")
+    public static void attachedCueUsesOriginalLimitsAndKeepsLocalOffset(GameTestHelper h) {
+        var buffer = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), h.getLevel().registryAccess());
+        var anchor = new AttachedSound.Anchor(UUID.randomUUID(), new net.minecraft.world.phys.Vec3(3.55, -2, .25));
+        try {
+            for (int length : new int[]{256,257}) {
+                var cue = new ModuleNetworking.ModuleSound(UUID.randomUUID(), "a".repeat(length), false,
+                        new net.minecraft.world.phys.Vec3(11,22,33), .8f, .75f, 256, 12000, 73, 12, true);
+                var packet = new AttachedSound(cue, h.getLevel().dimension().location(), anchor);
+                try {
+                    AttachedSound.CODEC.encode(buffer, packet);
+                    h.assertTrue(length == 256 && packet.equals(AttachedSound.CODEC.decode(buffer)) && !buffer.isReadable(),
+                            "Unexpected sound limit or changed timeline/attachment");
+                } catch (io.netty.handler.codec.EncoderException ex) {
+                    h.assertTrue(length == 257, "Rejected valid 256-character sound");
+                }
+                buffer.clear();
+            }
+            buffer.writeUUID(UUID.randomUUID()).writeUtf("a".repeat(257), 257);
+            try {
+                AttachedSound.CODEC.decode(buffer);
+                h.fail("Accepted oversized sound");
+            } catch (io.netty.handler.codec.DecoderException expected) {
+                h.assertTrue(anchor.resolve(h.getLevel()) == null, "Missing body resolved");
+            }
+        } finally { buffer.release(); }
+        h.succeed();
+    }
+
+    @GameTest(template="combat")
     public static void LayeredRowsAllowDuplicateSoundsAndPersistIndependentTiming(GameTestHelper h){
         // This timeline test is position-independent; a large suite legitimately expands its grid beyond 1000 blocks.
         var t=SoundTimeline.legacy("fireSound","minecraft:block.note_block.bass",.7,1.3,48);var first=t.rows().getFirst();h.assertTrue(first.fade()==0,"Existing layers must default to hard cutoff");h.assertTrue(!t.authored()&&first.start()==0&&first.duration()==0&&Math.abs(first.pitch()-1.3)<.0001,"Legacy defaults changed");

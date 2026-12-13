@@ -38,6 +38,9 @@ public final class MoveRules {
     private static final Set<String> GROUND_ACTIONS = Set.of("ground_mark", "ground_preview", "ground_clear");
     private static final Set<String> EXTRA_FIELDS = Set.of(CHANNEL, CHANNEL_MODE, RESULT, MOTION, MOTION_THRESHOLD,
             STAGE_LIMIT, TARGET_GATE, ADDON_CONDITION);
+    // The old Off (0) and On (1) retain their original meanings.
+    private static final int DEFAULT = 0, REQUIRED = 1, IGNORE = 2, ABSENT = 3;
+    private boolean legacyReactionInterrupt;
     private final UUID id;
     private String name="";
     private boolean enabled=true;
@@ -66,10 +69,27 @@ public final class MoveRules {
     int outcome() { return (int) value(RESULT); }
     int motion() { return (int) value(MOTION); }
     int stageLimit() { return (int) value(STAGE_LIMIT); }
-    boolean requiresTarget() { return !reactionEnabled() || value(TARGET_GATE) == 1; }
-    boolean reactionEnabled() {
+    private int targetMode() { return (int) value(TARGET_GATE); }
+    public boolean requiresTarget() {
+        return switch (targetMode()) {
+            case DEFAULT -> !reactionEnabled();
+            case IGNORE, ABSENT -> false;
+            default -> true;
+        };
+    }
+    boolean requiresAbsence() { return targetMode() == ABSENT; }
+    boolean targetFieldLocked(String key) {
+        if (!targetCondition(key)) return false;
+        return requiresAbsence() ? key.equals("inheritMoveTarget") : !requiresTarget();
+    }
+    boolean canInterrupt(boolean skipTargetAndPhase) {
+        return reactionEnabled(skipTargetAndPhase) || !skipTargetAndPhase
+                && (targetMode() == REQUIRED || requiresAbsence());
+    }
+    boolean reactionEnabled() { return reactionEnabled(false); }
+    boolean reactionEnabled(boolean ignorePhase) {
         return obstacleEnabled() || damageEnabled() || signalChannel() >= 0 || outcome() != 0 || motion() != 0
-                || stageLimit() > 0 || hasAddonConditions();
+                || (!ignorePhase && stageLimit() > 0) || hasAddonConditions();
     }
     boolean hasAddonConditions() { return !addonConditions.isEmpty(); }
     public List<ResourceLocation> addonConditions() { return addonConditions; }
@@ -100,7 +120,10 @@ public final class MoveRules {
         return obstacleEnabled() && obstacleMark != null ? new MoveObstacle.Region(obstacleMark,
                 value("dispatchObstacleDistance"), value("dispatchObstacleWidth"), value("dispatchObstacleHeight")) : null;
     }
-    public double value(String key){return key.equals("enabled")?(enabled?1:0):settings.getDouble(key);}
+    public double value(String key) {
+        if (legacyReactionInterrupt && key.equals(INTERRUPT) && !reactionEnabled()) return 0;
+        return key.equals("enabled") ? (enabled ? 1 : 0) : settings.getDouble(key);
+    }
     public boolean edit(String key,double value,String text){
         if(!Double.isFinite(value))return false;
         if(key.equals("name")){if(text.codePointCount(0,text.length())>40||text.codePoints().anyMatch(Character::isISOControl))return false;name=text.trim();return true;}
@@ -109,10 +132,13 @@ public final class MoveRules {
         if ((obstacleField(key) || damageField(key) || extraField(key))
                 && (value < field.min() || value > field.max()
                 || (field.choice() || key.equals(CHANNEL) || key.equals(STAGE_LIMIT)) && value != Math.rint(value))) return false;
+        if (key.equals(TARGET_GATE) || key.equals(INTERRUPT)) legacyReactionInterrupt = false;
         double next=Math.clamp(value,field.min(),field.max());if(field.scale()==20||field.choice()||key.equals("dispatchWeight"))next=Math.round(next);settings.putDouble(key,next);return true;
     }
     public CompoundTag save(){
         var tag=new CompoundTag();tag.putInt("Version",1);tag.putString("Type","move_rules");tag.putUUID("Id",id);tag.putString("Name",name);tag.putBoolean("Enabled",enabled);tag.put("Settings",settings.copy());
+        if (value(INTERRUPT) == 1 && targetMode() == REQUIRED && !legacyReactionInterrupt)
+            tag.putBoolean("TargetInterrupt", true);
         if (obstacleMark != null) tag.put("ObstacleMark", obstacleMark.save());
         if (damageMark != null) tag.put(DAMAGE_MARK, damageMark.save());
         if (groundMark != null) tag.put(GROUND_MARK, groundMark.save());
@@ -137,9 +163,13 @@ public final class MoveRules {
             if (id != null) rules.setAddonCondition(id, true);
             if (!rules.canEnableAddonCondition()) break;
         }
+        // An old Priority move could retain a dormant interrupt after its last reaction was disabled.
+        rules.legacyReactionInterrupt = rules.targetMode() == REQUIRED && rules.value(INTERRUPT) == 1
+                && !tag.getBoolean("TargetInterrupt") && !rules.reactionEnabled();
         return rules;
     }
-    public boolean targetPresent(HeartBlockEntity heart) { return select(heart, false) != null; }
+    SightMemory.Target firstTarget(HeartBlockEntity heart) { return select(heart, false); }
+    public boolean targetPresent(HeartBlockEntity heart) { return firstTarget(heart) != null; }
     int memoryTicks() { return value("lineOfSight") == 1 ? (int) value(SightMemory.FIELD) : 0; }
 
     private record Search(ServerLevel level, Vec3 center, Vec3 forward, org.joml.Quaterniond orientation,

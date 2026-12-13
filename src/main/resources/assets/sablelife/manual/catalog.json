@@ -1,5 +1,5 @@
 {
-  "revision": 317,
+  "revision": 328,
   "entries": [
     {
       "id": "getting_started",
@@ -730,6 +730,22 @@
       "module": "entity_pass_through"
     },
     {
+      "id": "step_assist",
+      "title": "dashboard.sablelife.type_step_assist",
+      "module": "step_assist",
+      "sections": {
+        "usage": [
+          "manual.sablelife.step_assist.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.step_assist.brief_example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.step_assist.brief_troubleshooting"
+        ]
+      }
+    },
+    {
       "id": "linear_movement",
       "title": "dashboard.sablelife.type_linear_movement",
       "sections": {
@@ -936,6 +952,22 @@
         ]
       },
       "module": "hover_anchor"
+    },
+    {
+      "id": "altitude_control",
+      "title": "dashboard.sablelife.type_altitude_control",
+      "module": "altitude_control",
+      "sections": {
+        "usage": [
+          "manual.sablelife.altitude_control.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.altitude_control.brief_example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.altitude_control.brief_troubleshooting"
+        ]
+      }
     },
     {
       "id": "health_adjustment",

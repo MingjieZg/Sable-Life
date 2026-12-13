@@ -10,7 +10,6 @@ import dev.rew1nd.sableschematicapi.api.blueprint.SableBlueprintEvent;
 import dev.rew1nd.sableschematicapi.api.blueprint.SableBlueprintEventRegistry;
 import dev.rew1nd.sableschematicapi.api.blueprint.SableBlueprintMapperRegistry;
 import dev.sablelife.SableLife;
-import dev.sablelife.compat.ModVersion;
 import dev.sablelife.compat.OptionalMod;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
@@ -21,6 +20,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -52,23 +52,21 @@ final class WalkerRemoteBlueprintCompat implements SableBlueprintBlockMapper {
 
     private final WalkerAccess access;
     private final Set<Block> coreBlocks;
+    private final WalkerMapperRegistration<Block, SableBlueprintBlockMapper> registration;
     private final Map<BlueprintPlaceSession, Placement> placements = new WeakHashMap<>();
     private boolean loggedFailure;
 
     private WalkerRemoteBlueprintCompat(WalkerAccess access, Set<Block> coreBlocks) {
         this.access = access;
         this.coreBlocks = Set.copyOf(coreBlocks);
+        registration = new WalkerMapperRegistration<>(this.coreBlocks, new LegacyCoreMapper(this),
+                block -> SableBlueprintMapperRegistry.get(block.defaultBlockState()));
     }
 
     static void register() {
-        String remote = OptionalMod.version(REMOTE);
-        if (remote.isEmpty()) return;
-        String walker = OptionalMod.version(WALKER);
-        String photo = OptionalMod.version("sable_schematic_api");
-        if (!ModVersion.atLeast(remote, "1.2.0") || !photo.equals("1.0.1")
-                || !Set.of("0.1.5", "1.0.0").contains(walker)) {
-            LOGGER.info("Sable Life skipped unverified Walker Remote blueprint combination (Remote {}, Walker {}, Photomancy {})",
-                    remote, walker, photo);
+        if (OptionalMod.version(REMOTE).isEmpty()) return;
+        if (OptionalMod.version(WALKER).isEmpty()) {
+            LOGGER.info("Sable Life skipped Walker Remote blueprint compatibility: Let it Walk! is absent");
             return;
         }
         var api = PhotomancyApiContract.inspectOptionalBridge(PhotomancyCompatibility::bridgeBytes,
@@ -92,17 +90,15 @@ final class WalkerRemoteBlueprintCompat implements SableBlueprintBlockMapper {
                 BuiltInRegistries.BLOCK.getOptional(ResourceLocation.fromNamespaceAndPath(WALKER, name))
                         .ifPresent(blocks::add);
             }
-            if (blocks.isEmpty()) return;
             verifyReceiverNbt(receiverType, receiver.defaultBlockState());
-            var mapper = new WalkerRemoteBlueprintCompat(WalkerAccess.open(walker), blocks);
-            var legacy = new LegacyCoreMapper(mapper);
-            for (var block : blocks) {
-                // Walker owns the block-entity mapper. This block hook sees the source ID before Walker clears it.
-                if (SableBlueprintMapperRegistry.get(block.defaultBlockState()) == null)
-                    SableBlueprintMapperRegistry.register(block, legacy);
-            }
-            SableBlueprintMapperRegistry.register(receiverType, mapper);
-            SableBlueprintEventRegistry.register(new PlacementCompletion(mapper));
+            var access = WalkerAccess.open();
+            for (var block : blocks) access.verifyHost(block);
+            var mapper = new WalkerRemoteBlueprintCompat(access, blocks);
+            // Walker owns the block-entity mapper. Our block hooks must see every ID before Walker clears it.
+            mapper.registration.install(SableBlueprintMapperRegistry::register, () -> {
+                SableBlueprintEventRegistry.register(new PlacementCompletion(mapper));
+                SableBlueprintMapperRegistry.register(receiverType, mapper);
+            });
             LOGGER.info("Registered Sable Life Walker Remote blueprint compatibility");
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             LOGGER.warn("Sable Life skipped Walker Remote blueprint compatibility", failure);
@@ -132,7 +128,7 @@ final class WalkerRemoteBlueprintCompat implements SableBlueprintBlockMapper {
 
     @Override
     public CompoundTag save(BlueprintBlockSaveContext context, CompoundTag tag) {
-        if (tag == null || !tag.contains(LINK)) return tag;
+        if (tag == null || !tag.contains(LINK) || !active()) return tag;
         var oldId = readId(tag, LINK);
         tag.remove(LINK);
         var target = new CompoundTag();
@@ -158,6 +154,7 @@ final class WalkerRemoteBlueprintCompat implements SableBlueprintBlockMapper {
 
     @Override
     public void beforeLoadBlockEntity(BlueprintBlockPlaceContext context, CompoundTag tag) {
+        if (!active()) return;
         tag.remove(LEGACY_LINK);
         if (tag.contains(TARGET)) {
             tag.putUUID(LINK, PENDING);
@@ -170,7 +167,7 @@ final class WalkerRemoteBlueprintCompat implements SableBlueprintBlockMapper {
 
     @Override
     public void afterLoadBlockEntity(BlueprintBlockPlaceContext context, BlockEntity receiver, CompoundTag tag) {
-        if (!tag.contains(TARGET) && !tag.hasUUID(LEGACY_LINK)) return;
+        if (!active() || !tag.contains(TARGET) && !tag.hasUUID(LEGACY_LINK)) return;
         var placement = placements.computeIfAbsent(context.session(), ignored -> new Placement());
         BlueprintBlockRef ref = tag.contains(TARGET) ? readTarget(tag)
                 : placement.legacyRef(tag.getUUID(LEGACY_LINK));
@@ -195,6 +192,19 @@ final class WalkerRemoteBlueprintCompat implements SableBlueprintBlockMapper {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             logFailure(failure);
         }
+    }
+
+    private boolean active() {
+        try {
+            if (registration.active()) return true;
+            if (!loggedFailure) {
+                loggedFailure = true;
+                LOGGER.warn("Skipped Walker Remote blueprint binding because a required Walker core mapper is missing or replaced");
+            }
+        } catch (RuntimeException | LinkageError failure) {
+            logFailure(failure);
+        }
+        return false;
     }
 
     private void logFailure(Throwable failure) {
@@ -234,6 +244,7 @@ final class WalkerRemoteBlueprintCompat implements SableBlueprintBlockMapper {
 
         @Override
         public void beforeLoadBlockEntity(BlueprintBlockPlaceContext context, CompoundTag tag) {
+            if (!mapper.active()) return;
             var source = readId(tag, CORE_ID);
             if (source == null) return;
             var placement = mapper.placements.computeIfAbsent(context.session(), ignored -> new Placement());
@@ -294,13 +305,20 @@ final class WalkerRemoteBlueprintCompat implements SableBlueprintBlockMapper {
 
     private record WalkerAccess(Class<?> core, @Nullable Method of, Method id, Method find,
                                 Method locatedLevel, Method locatedPos) {
-        static WalkerAccess open(String version) throws ReflectiveOperationException {
+        static WalkerAccess open() throws ReflectiveOperationException {
             var loader = WalkerRemoteBlueprintCompat.class.getClassLoader();
             var core = Class.forName("dev.letitwalk.content.WalkerCoreBlockEntity", false, loader);
             var tracker = Class.forName("dev.letitwalk.walker.WalkerTracker", false, loader);
             var location = Class.forName("dev.letitwalk.walker.WalkerTracker$Located", false, loader);
             if (!BlockEntity.class.isAssignableFrom(core)) throw new NoSuchMethodException("Walker core block entity");
-            var resolver = version.equals("1.0.0") ? method(core, "of", core, true, BlockEntity.class) : null;
+            Method resolver = null;
+            try {
+                resolver = core.getMethod("of", BlockEntity.class);
+            } catch (NoSuchMethodException absent) {
+                // Earlier Walker releases store the core directly as the block entity.
+            }
+            if (resolver != null && (resolver.getReturnType() != core || !Modifier.isStatic(resolver.getModifiers())))
+                throw new NoSuchMethodException(core.getName() + ".of");
             return new WalkerAccess(core, resolver, method(core, "walkerId", UUID.class, false),
                     method(tracker, "find", location, true, UUID.class),
                     method(location, "level", ResourceKey.class, false),
@@ -323,9 +341,22 @@ final class WalkerRemoteBlueprintCompat implements SableBlueprintBlockMapper {
 
         @Nullable BlockEntity resolve(BlockEntity host, ServerLevel level) throws ReflectiveOperationException {
             if (host.isRemoved() || host.getLevel() != level) return null;
-            var delegate = core.isInstance(host) ? host : of == null ? null : (BlockEntity) of.invoke(null, host);
+            var delegate = unwrap(host);
             return delegate != null && !delegate.isRemoved() && delegate.getLevel() == level
                     && delegate.getBlockPos().equals(host.getBlockPos()) ? delegate : null;
+        }
+
+        private @Nullable BlockEntity unwrap(BlockEntity host) throws ReflectiveOperationException {
+            if (core.isInstance(host)) return host;
+            return of == null ? null : (BlockEntity) of.invoke(null, host);
+        }
+
+        void verifyHost(Block block) throws ReflectiveOperationException {
+            var host = block instanceof EntityBlock factory
+                    ? factory.newBlockEntity(BlockPos.ZERO, block.defaultBlockState()) : null;
+            var delegate = host == null ? null : unwrap(host);
+            if (delegate == null || delegate.getLevel() != null || !delegate.getBlockPos().equals(BlockPos.ZERO))
+                throw new IllegalStateException("Incompatible Walker core host: " + BuiltInRegistries.BLOCK.getKey(block));
         }
 
         UUID id(BlockEntity walker) throws ReflectiveOperationException {

@@ -68,6 +68,7 @@ public final class ModuleNetworking {
 
         private static int textLimit(String operation, String key) {
             return switch (operation) {
+                case "step_parts" -> key.equals("rename") ? dev.sablelife.heart.ManualFootProtection.NAME_LIMIT : 0;
                 case "add_preset" -> ModulePreset.MAX_TEXT;
                 case "commands" -> CommandProgram.MAX_TEXT + 8;
                 case "msg_row" -> MessageProgram.MAX_TEXT;
@@ -233,6 +234,8 @@ public final class ModuleNetworking {
         registrar.playToClient(MarkState.TYPE, MarkState.CODEC, (p, ctx) -> dev.sablelife.client.HeartDashboardScreen.marking = p.active);
         registrar.playToClient(BattleMusic.TYPE, BattleMusic.CODEC, (p, ctx) -> dev.sablelife.client.BattleMusicClient.receive(p));
         registrar.playToClient(SoundMotionPacket.TYPE, SoundMotionPacket.CODEC, (p, ctx) -> dev.sablelife.client.ModuleSoundClient.motion(p));
+        registrar.optional().playToClient(AttachedSound.TYPE, AttachedSound.CODEC,
+                (p, ctx) -> dev.sablelife.client.ModuleSoundClient.receiveAttached(p));
         registrar.playToClient(ModuleSound.TYPE, ModuleSound.CODEC, (p, ctx) -> dev.sablelife.client.ModuleSoundClient.receive(p));
     }
     public record BattleMusic(UUID module, String sound, boolean playing, boolean restart, float volume, int fade, net.minecraft.nbt.CompoundTag timeline, net.minecraft.world.phys.Vec3 position) implements CustomPacketPayload {

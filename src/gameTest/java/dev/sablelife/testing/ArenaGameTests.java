@@ -106,12 +106,18 @@ public final class ArenaGameTests {
 
             module.edit("arenaShape", 0, "");
             heart.tryActivate(author);
+            // Assembly may settle during activation. Test the exact corner of the live pose.
+            center = ModuleArena.corePosition(heart);
+            module.arenaCenter(center.add(4, 0, 4), dimension);
+            player.setPos(center);
             runtime.tick(heart);
             h.assertTrue(runtime.warning(module.id()), "The default circle did not warn at the square corner");
 
             module.edit("arenaShape", 1, "");
             runtime.tick(heart);
-            h.assertTrue(!runtime.warning(module.id()), "The square excluded its exact corner");
+            h.assertTrue(!runtime.warning(module.id()), "The square excluded its exact corner, distance="
+                    + ModuleArena.boundaryDistance(module,ModuleArena.corePosition(heart),module.arenaCenter())
+                    + ", center=" + center + ", position=" + ModuleArena.corePosition(heart));
             module.arenaCenter(center.add(4.25, 0, 0), dimension);
             runtime.tick(heart);
             h.assertTrue(runtime.warning(module.id()), "The square accepted a point beyond its X edge");

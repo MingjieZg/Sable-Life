@@ -67,6 +67,8 @@ public final class ModuleSignalTurn {
         if(lastTick==level.getGameTime())return recovery == null && controlled;
         lastTick=level.getGameTime();controlled=false;var keep=new HashSet<UUID>();
         boolean combinedApplied = false;
+        var hover = heart.modules().hoverAnchor();
+        var locks = hover.locks();
         for(var module:heart.modules().all()){
             if(!module.type().equals("signal_turn"))continue;keep.add(module.id());
             boolean triggered = HeartModules.triggered(module, heart);
@@ -94,13 +96,18 @@ public final class ModuleSignalTurn {
                 roll = SignalTurnGeometry.rate(input(heart,module,"turnClockwise"), input(heart,module,"turnCounterclockwise"), speed);
             }
             if (yaw == 0 && pitch == 0 && roll == 0) { states.put(module.id(), random ? "no_speed" : "no_input"); continue; }
+            if (locks.yaw()) yaw=0;
+            if (locks.pitch()) pitch=0;
+            if (locks.roll()) roll=0;
+            if (yaw==0 && pitch==0 && roll==0) { states.put(module.id(),"busy"); continue; }
             controlled = true;
             var anchor = module.anchors().getFirst();
             var marked = anchor.body(heart);
             var bodies = recovery == null ? LinearMovementGeometry.capture(heart) : recovery.bodies();
             var physics = SubLevelPhysicsSystem.get(level);
             if(marked==null||bodies.isEmpty()||physics==null){states.put(module.id(),"blocked");continue;}
-            var pivot = recovery == null ? SableBodyProbe.toWorld(level, heart.getBlockPos().getCenter()) : recovery.pivot();
+            var pivot = recovery == null ? hover.rotationPivot(heart) : recovery.pivot();
+            if (pivot == null) pivot = SableBodyProbe.toWorld(level, heart.getBlockPos().getCenter());
             double radius = recovery == null ? AutoFacingGeometry.radius(bodies, pivot) : recovery.radius();
             double scale = 1;
             boolean collision = module.value("turnCollision") == 1 || (recovery != null && recovery.collision());
@@ -140,7 +147,7 @@ public final class ModuleSignalTurn {
                     states.put(module.id(), "blocked");
                     continue;
                 }
-                ModuleGyroscope.applyRecovery(physics, rotated, preserveTranslation);
+                ModuleGyroscope.applyRecovery(physics, rotated, preserveTranslation, recovery.correctionAxis());
                 combinedApplied = true;
             } else {
                 for(var body:rotated){

@@ -92,8 +92,25 @@ public final class ContactSensorGameTests {
         h.assertTrue(c.wireless().output(0)==15,"Pulse did not begin");h.runAfterDelay(2,()->h.assertTrue(c.wireless().output(0)==15,"Pulse ended early"));h.runAfterDelay(6,()->{h.assertTrue(c.wireless().output(0)==0,"Contact extended pulse");mob.discard();h.succeed();});
     }
     @GameTest(template="combat",batch="contact_disable",timeoutTicks=30) public static void DisableCancelsPulseImmediatelyAndDoesNotClearOtherSignalSources(GameTestHelper h){
-        var c=core(h,SableLife.HEART.get(),3);var m=sensor(c);categories(m,"contactDetectMobs");m.edit("contactOutputMode",1,"");m.edit("contactPulse",200,"");activate(h,c);var mob=cow(h,ContactSensorGeometry.frame(c,m).center());c.modules().contactSensor.tick(c);m.edit("enabled",0,"");
-        c.wireless().programOutputs("contact_test_other",Map.of(1,7));h.runAfterDelay(2,()->{h.assertTrue(c.wireless().output(0)==0&&c.wireless().output(1)==7,"Disable left output or cleared another source");mob.discard();h.succeed();});
+        var c = core(h,SableLife.HEART.get(),3);
+        var m = sensor(c);
+        categories(m,"contactDetectMobs");
+        m.edit("contactOutputMode",1,"");
+        m.edit("contactPulse",200,"");
+        activate(h,c);
+        var mob = cow(h,ContactSensorGeometry.frame(c,m).center());
+        var wireless = c.wireless();
+        c.modules().contactSensor.tick(c);
+        wireless.programOutputs("contact_test_other",Map.of(1,7));
+        h.assertTrue(wireless.output(0)==15 && wireless.output(1)==7, "Both sources must be active before disabling");
+        h.assertTrue(m.edit("enabled",0,""), "Could not disable sensor");
+        c.modules().changed();
+        h.runAfterDelay(2,()->{
+            h.assertTrue(wireless.output(0)==0, "Disabled pulse still active, elapsed="+wireless.elapsed());
+            h.assertTrue(wireless.output(1)==7, "Other source lost, operational="+c.operational()+", elapsed="+wireless.elapsed());
+            mob.discard();
+            h.succeed();
+        });
     }
     @GameTest(template="combat",batch="contact_new_projectile",timeoutTicks=35) public static void NewProjectileCanPulseWhileAnotherRemainsInside(GameTestHelper h){
         var c=core(h,SableLife.HEART.get(),3);var m=sensor(c);categories(m,"contactDetectProjectiles");m.edit("contactOutputMode",1,"");m.edit("contactPulse",2,"");m.edit("contactCooldown",4,"");activate(h,c);var a=arrow(h,ContactSensorGeometry.frame(c,m).center());c.modules().contactSensor.tick(c);
@@ -157,4 +174,97 @@ public final class ContactSensorGameTests {
         var p=BlockPos.containing(ContactSensorGeometry.frame(c,m).center().add(0,0,2.5));level.setBlockAndUpdate(p,Blocks.GOLD_BLOCK.defaultBlockState());SubLevelAssemblyHelper.assembleBlocks(level,p,List.of(p),new BoundingBox3i(p.getX(),p.getY(),p.getZ(),p.getX(),p.getY(),p.getZ()));
         h.runAfterDelay(3,()->{h.assertTrue(query(h,c,m),"Ignoring own child also hid unrelated structure");h.succeed();});
     }
+    @GameTest(template="combat",batch="contact_chunk_edge")
+    public static void rayCrossesChunkBoundaryAndKeepsNearestDistance(GameTestHelper h) {
+        var level = h.getLevel();
+        var c = core(h,SableLife.HEART.get(),4);
+        var m = sensor(c);
+        m.edit("contactMethod",1,"");
+        m.edit("rayRange",64,"");
+        m.edit("startDistance",0,"");
+        var start = ContactSensorGeometry.frame(c,m).center();
+        var p = BlockPos.containing(start.add(0,0,19.5));
+        level.setBlockAndUpdate(p,Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(p.south(4),Blocks.STONE.defaultBlockState());
+        try {
+            var hit = ContactRay.query(level,c,m);
+            h.assertTrue(hit.detected() && Math.abs(hit.distance()-19)<.05,"Nearest cross-chunk hit " + hit);
+        } finally {
+            level.removeBlock(p,false);
+            level.removeBlock(p.south(4),false);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="combat",batch="contact_preview_budget")
+    public static void previewLimitDoesNotAffectLiveRays(GameTestHelper h) throws ReflectiveOperationException {
+        var level = h.getLevel();
+        var core = core(h,SableLife.HEART.get(),4);
+        var m = sensor(core);
+        m.anchors(List.of(ModuleAnchor.create(core,core.getBlockPos(),Direction.UP)));
+        m.edit("contactMethod",1,"");
+        m.edit("rayRange",128,"");
+        var one = TestActors.creative(level);
+        var two = TestActors.creative(level);
+        for (int i=0; i<40; i++) ContactSensorGeometry.preview(i%2==0 ? one : two,core,m);
+        var preview = ContactRay.class.getDeclaredMethod("preview",net.minecraft.server.level.ServerLevel.class,
+                HeartBlockEntity.class,VirtualModule.class);
+        preview.setAccessible(true);
+        boolean limited = !((ContactRay.Hit)preview.invoke(null,level,core,m)).complete();
+        h.assertTrue(limited && ContactRay.query(level,core,m).complete(),"Preview spent live tracing budget");
+        h.succeed();
+    }
+
+    @GameTest(template="combat",batch="contact_budget")
+    public static void limitedRayDoesNotCreateANewEdge(GameTestHelper h) {
+        var level = h.getLevel();
+        var c = core(h,SableLife.HEART.get(),4);
+        var filler = new VirtualModule("contact_sensor");
+        filler.anchors(List.of(ModuleAnchor.create(c,c.getBlockPos(),Direction.UP)));
+        filler.edit("contactMethod",1,"");
+        filler.edit("startDistance",0,"");
+        filler.edit("rayRange",128,"");
+        var m = sensor(c);
+        m.edit("contactMethod",1,"");
+        m.edit("rayOutput",1,"");
+        m.edit("startDistance",0,"");
+        m.edit("contactPulse",2,"");
+        m.edit("contactCooldown",2,"");
+        var p = BlockPos.containing(ContactSensorGeometry.frame(c,m).center().add(0,0,3.5));
+        var wall = BlockPos.betweenClosed(p.below(20),p);
+        for (var pos:wall) level.setBlock(pos,Blocks.STONE.defaultBlockState(),2);
+        var runtime = new ModuleContactSensor();
+        activate(h,c);
+        h.runAfterDelay(3,()->{
+            runtime.tick(c);
+            h.assertTrue(runtime.snapshot(m.id()).getBoolean("Active"),"Initial pulse missing");
+        });
+        h.runAfterDelay(8,()->{
+            runtime.tick(c);
+            var data = runtime.snapshot(m.id());
+            h.assertTrue(data.getBoolean("Contact") && !data.getBoolean("Active"),"Expected sustained contact after pulse");
+        });
+        h.runAfterDelay(9,()->{
+            for (int i=0;i<260;i++) if (!ContactRay.query(level,c,filler).complete()) break;
+            runtime.tick(c);
+            h.assertTrue(runtime.snapshot(m.id()).getBoolean("Limited"),"Expected exhausted tracing budget");
+        });
+        h.runAfterDelay(10,()->{
+            runtime.tick(c);
+            var data = runtime.snapshot(m.id());
+            h.assertTrue(data.getBoolean("Contact") && !data.getBoolean("Active"),"False rising edge after incomplete ray");
+            for (var pos:wall) level.setBlock(pos,Blocks.AIR.defaultBlockState(),2);
+        });
+        h.runAfterDelay(11,()->{
+            runtime.tick(c);
+            h.assertTrue(!runtime.snapshot(m.id()).getBoolean("Contact"),"Real release missed");
+            for (var pos:wall) level.setBlock(pos,Blocks.STONE.defaultBlockState(),2);
+        });
+        h.runAfterDelay(12,()->{
+            runtime.tick(c);
+            h.assertTrue(runtime.snapshot(m.id()).getBoolean("Active"),"Confirmed re-entry should pulse");
+            h.succeed();
+        });
+    }
+
 }

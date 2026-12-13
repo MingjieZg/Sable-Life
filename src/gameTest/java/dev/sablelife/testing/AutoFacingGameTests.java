@@ -19,6 +19,105 @@ import java.util.*;
 @GameTestHolder("sablelife_facing_tests")
 @PrefixGameTestTemplate(false)
 public final class AutoFacingGameTests {
+    @GameTest(template="combat",batch="facing_modes")
+    public static void HorizontalDefaultsOnForOldSettingsAndCanBeDisabled(GameTestHelper h) {
+        var core = fixture(h);
+        var module = core.modules().add("auto_facing");
+        var keys = ModuleFields.forType(module.type()).stream().map(ModuleFields.Field::key).toList();
+        h.assertTrue(module.value("facingHorizontal") == 1 && module.value("facingVertical") == 0
+                && keys.indexOf("facingHorizontal") + 1 == keys.indexOf("facingVertical"), "Axis defaults/order");
+        for (int vertical : new int[]{0, 1}) {
+            var old = module.save();
+            var settings = old.getCompound("Settings");
+            settings.remove("facingHorizontal");
+            settings.putDouble("facingVertical", vertical);
+            for (var restored : List.of(VirtualModule.load(old), ModulePreset.create(old))) {
+                h.assertTrue(restored.value("facingHorizontal") == 1 && restored.value("facingVertical") == vertical,
+                        "Legacy axis selection changed");
+            }
+        }
+        var player = TestActors.creative(h.getLevel());
+        player.setPos(ModuleArena.corePosition(core));
+        var menu = new HeartDashboardMenu(1, player.getInventory(), core);
+        for (double invalid : new double[]{-1, .5, 2, Double.NaN}) {
+            h.assertTrue(!menu.action(player,core.modules().revision(),module.id(),"edit","facingHorizontal",invalid,""),
+                    "Accepted invalid axis toggle");
+        }
+        int revision = core.modules().revision();
+        h.assertTrue(menu.action(player,revision,module.id(),"edit","facingHorizontal",0,"")
+                && !menu.action(player,revision,module.id(),"edit","facingHorizontal",1,"")
+                && VirtualModule.load(module.save()).value("facingHorizontal") == 0
+                && ModulePreset.create(module.save()).value("facingHorizontal") == 0, "Lost disabled horizontal axis");
+        h.succeed();
+    }
+
+    @GameTest(template="combat",batch="facing_pitch_geometry")
+    public static void PitchOnlyFollowsElevationWithoutYaw(GameTestHelper h) {
+        var up = new Vec3(0,1,0);
+        var north = new Vec3(0,0,-1);
+        for (var front : List.of(north, new Vec3(1,0,0), new Vec3(-3,0,4).normalize())) {
+            for (var desired : List.of(new Vec3(4,3,0), new Vec3(-4,-3,0), new Vec3(0,3,4))) {
+                var result = ContactBox.rotate(AutoFacingGeometry.pitchOnly(front,desired,up,0,180), front);
+                h.assertTrue(result.distanceTo(front.scale(.8).add(0,desired.y / 5,0)) < 1e-6, "Bearing changed " + result);
+            }
+        }
+        var overhead = AutoFacingGeometry.pitchOnly(north, up, up, 0, 9);
+        h.assertTrue(Math.abs(ContactBox.rotate(overhead,north).y - Math.sin(Math.toRadians(9))) < 1e-6,
+                "Pitch ignored turn speed");
+        var downFromPole = AutoFacingGeometry.pitchOnly(up, north, north, 0, 180);
+        h.assertTrue(ContactBox.rotate(downFromPole,up).distanceTo(north.scale(-1)) < 1e-6, "Vertical mark lost its plane");
+        var offset = AutoFacingGeometry.pitchOnly(north,new Vec3(5,0,0),up,1,180);
+        h.assertTrue(Math.abs(ContactBox.rotate(offset,north).y + .2) < 1e-6
+                && AutoFacingGeometry.pitchOnly(north,north,up,2,180) == null, "Incorrect aim offset");
+        h.succeed();
+    }
+
+    @GameTest(template="combat",batch="facing_pitch_only")
+    public static void VerticalAloneDoesNotFollowTargetBearing(GameTestHelper h) {
+        axes(h, true, false);
+    }
+
+    @GameTest(template="combat",batch="facing_axes_off")
+    public static void BothAxesOffLeavesTheBodyAlone(GameTestHelper h) {
+        axes(h, false, false);
+    }
+
+    @GameTest(template="combat",batch="facing_pitch_blocked")
+    public static void BlockedPitchCannotReenableHorizontalTurning(GameTestHelper h) {
+        axes(h, true, true);
+    }
+
+    private static void axes(GameTestHelper h, boolean vertical, boolean blocked) {
+        var core = fixture(h);
+        if (blocked) {
+            for (var pos : BlockPos.betweenClosed(h.absolutePos(new BlockPos(0,5,0)), h.absolutePos(new BlockPos(9,5,9))))
+                h.getLevel().setBlockAndUpdate(pos,Blocks.STONE.defaultBlockState());
+        }
+        var m = core.modules().add("auto_facing");
+        m.anchors(List.of(ModuleAnchor.create(core,core.getBlockPos(),Direction.NORTH)));
+        m.edit("target",1,"");
+        m.edit("facingHorizontal",0,"");
+        m.edit("facingVertical",vertical ? 1 : 0,"");
+        m.edit("facingCollision",blocked ? 1 : 0,"");
+        m.edit("facingOffsetLeft",.75,"");
+        var pivot = ModuleArena.corePosition(core);
+        var cow = EntityType.COW.create(h.getLevel());
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        cow.setPos(pivot.add(6,8,0));
+        h.getLevel().addFreshEntity(cow);
+        ContactSensorGameTests.activate(h,core);
+        h.runAfterDelay(10, () -> {
+            var front = ContactBox.rotate(new Quaterniond(m.anchors().getFirst().body(core).logicalPose().orientation()),
+                    new Vec3(0,0,-1));
+            h.assertTrue(Math.abs(front.x) < .01 && front.z < 0, "Horizontal tracking leaked " + front);
+            h.assertTrue(vertical && !blocked ? front.y > .3 : Math.abs(front.y) < .03,
+                    "Wrong vertical motion " + front);
+            cow.discard();
+            h.succeed();
+        });
+    }
+
     @GameTest(template="combat",batch="facing_collision_off",timeoutTicks=35)
     public static void CollisionOffForcesPitchEvenWhenGroundBlocksTurn(GameTestHelper h){
         var core=fixture(h);for(var pos:BlockPos.betweenClosed(h.absolutePos(new BlockPos(0,5,0)),h.absolutePos(new BlockPos(9,5,9))))h.getLevel().setBlockAndUpdate(pos,Blocks.STONE.defaultBlockState());

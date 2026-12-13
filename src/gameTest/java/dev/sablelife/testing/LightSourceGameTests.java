@@ -30,6 +30,72 @@ import java.util.Map;
 @GameTestHolder("sablelife_core_ui_tests")
 @PrefixGameTestTemplate(false)
 public final class LightSourceGameTests {
+    private static io.netty.channel.embedded.EmbeddedChannel connect(net.minecraft.server.level.ServerPlayer player,
+            List<LightSourceState> received, boolean extended) {
+        var transport = new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND);
+        var channel = new io.netty.channel.embedded.EmbeddedChannel(transport);
+        var channels = net.neoforged.neoforge.network.registration.ChannelAttributes.getOrCreateAdHocChannels(transport);
+        channels.add(LightSourceState.TYPE.id());
+        if (extended) channels.add(LightSourceState.Extended.TYPE.id());
+        player.connection = new net.minecraft.server.network.ServerGamePacketListenerImpl(player.serverLevel().getServer(),
+                transport, player, net.minecraft.server.network.CommonListenerCookie.createInitial(player.getGameProfile(),false)) {
+            @Override public void send(net.minecraft.network.protocol.Packet<?> packet) {
+                if (packet instanceof net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket p) {
+                    if (p.payload() instanceof LightSourceState state) received.add(state);
+                    if (p.payload() instanceof LightSourceState.Extended update) received.add(update.state());
+                }
+            }
+        };
+        return channel;
+    }
+
+    @GameTest(template="combat", batch="light_mixed_viewers")
+    public static void mixedViewersDisconnectRangeAndStop(GameTestHelper h) {
+        var level = h.getLevel();
+        var core = ContactSensorGameTests.core(h,SableLife.HEART.get(),4);
+        var mark = ModuleAnchor.create(core,core.getBlockPos(),Direction.UP);
+        var lamp = core.modules().add(VirtualModule.LIGHT_SOURCE);
+        lamp.anchors(List.of(mark));
+        lamp.edit("lightRadius",32,"");
+        ContactSensorGameTests.activate(h,core);
+        var fake = TestActors.creative(level);
+        var viewer = TestActors.creative(level);
+        var received = new java.util.ArrayList<LightSourceState>();
+        var channel = connect(viewer,received,true);
+        try {
+            var center = mark.world(core,false);
+            fake.setPos(center);
+            viewer.setPos(center);
+            level.players().add(fake);
+            level.players().add(viewer);
+            core.modules().tick(core);
+            h.assertTrue(received.size()==1 && received.getFirst().radius()==32,"Live viewer missed extended lamp");
+            viewer.setPos(center.add(80,0,0));
+            lamp.edit("lightBrightness",10,"");
+            core.modules().changed();
+            core.modules().tick(core);
+            h.assertTrue(received.size()==2 && received.getLast().brightness()==0,"No stop at range exit");
+            viewer.setPos(center);
+            lamp.edit("lightBrightness",11,"");
+            core.modules().changed();
+            core.modules().tick(core);
+            h.assertTrue(received.size()==3 && received.getLast().brightness()==11,"No update on return");
+            channel.finishAndReleaseAll();
+            core.modules().clearRuntime();
+            h.assertTrue(received.size()==3,"Stop attempted on a disconnected channel");
+            channel = connect(viewer,received,false);
+            core.modules().tick(core);
+            h.assertTrue(received.size()==4 && received.getLast().radius()==16,"Legacy viewer missed reconnect");
+            core.modules().clearRuntime();
+            h.assertTrue(received.size()==5 && received.getLast().brightness()==0,"Missing stop on reset");
+        } finally {
+            level.players().remove(fake);
+            level.players().remove(viewer);
+            channel.finishAndReleaseAll();
+        }
+        h.succeed();
+    }
+
     @GameTest(template = "combat", batch = "light_source_editing")
     public static void TimelinesRoundTripThroughNormalEditorAndPackets(GameTestHelper test) {
         var level = test.getLevel();

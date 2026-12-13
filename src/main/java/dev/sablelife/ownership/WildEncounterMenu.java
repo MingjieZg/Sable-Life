@@ -2,6 +2,7 @@ package dev.sablelife.ownership;
 
 import dev.sablelife.SableLife;
 import dev.sablelife.SableLifeServerConfig;
+import dev.sablelife.module.AuthoringLimits;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -108,6 +109,13 @@ public final class WildEncounterMenu extends AbstractContainerMenu {
             row.putString("File",file);
             for(var key:List.of("Enabled","Active","ActivateCore","Clearing"))row.putBoolean(key,full.getBoolean(key));
             row.putInt("ActiveCount",full.getInt("ActiveCount"));
+            if (full.getBoolean("WaitingForLoad")) {
+                row.putBoolean("WaitingForLoad",true);
+                if (full.contains("WaitingPosition")) {
+                    row.putLong("WaitingPosition",full.getLong("WaitingPosition"));
+                    row.putString("WaitingDimension",full.getString("WaitingDimension"));
+                }
+            }
             rules.add(row);
         }
         tag.put("Rules",rules);
@@ -124,6 +132,8 @@ public final class WildEncounterMenu extends AbstractContainerMenu {
 
     public void action(Player player, String operation, String text) {
         if (author == null || !stillValid(player) || !BlueprintSpawns.available()) return;
+        // Bound nesting before either the legacy conditions editor or the current rules parser recurses.
+        if ((operation.equals("conditions") || operation.endsWith("_rule")) && !AuthoringLimits.presetText(text)) return;
         if(java.util.Set.of("load_rule","toggle_rule","remove_rule","clear_rule","number_rule","save_rule","save_preview_rule","save_try_rule").contains(operation)){
             updateRule(operation,text);
             refresh();
@@ -166,7 +176,7 @@ public final class WildEncounterMenu extends AbstractContainerMenu {
                         if(!selected.equals(settings.getString("File")))return;
                         var rule=encounters.snapshot(dimension,selected);
                         if(settings.contains("Lifetime"))rule.putInt("Lifetime",settings.getInt("Lifetime"));
-                        apply(encounters,rule,WildEncounters.Conditions.load(settings));
+                        apply(encounters,rule,WildEncounters.Conditions.readEditor(settings));
                         status="saved";ruleRevision++;
                     }
                     case "copy" -> {
@@ -234,7 +244,7 @@ public final class WildEncounterMenu extends AbstractContainerMenu {
                 }
                 case "save_rule","save_preview_rule","save_try_rule" -> {
                     settings.putBoolean("Enabled",rule.getBoolean("Enabled"));
-                    configure(encounters,file,settings,WildEncounters.Conditions.load(settings));
+                    configure(encounters,file,settings,WildEncounters.Conditions.readEditor(settings));
                     status="saved";
                     if(!operation.equals("save_rule")){
                         boolean preview=operation.equals("save_preview_rule");

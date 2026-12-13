@@ -8,6 +8,7 @@ import dev.sablelife.compat.StructureRemovalApi;
 import dev.sablelife.compat.photomancy.PhotomancyRespawnBridge;
 import dev.sablelife.compat.photomancy.SpawnTemplateBridge;
 import dev.sablelife.compat.sable.SableBodyProbe;
+import dev.sablelife.module.AltitudeEnvironment;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
@@ -23,6 +24,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -60,28 +63,82 @@ public final class WildEncounters extends SavedData {
                     tag.contains("MaxDistance")?Math.clamp(tag.getInt("MaxDistance"),min,1024):Math.max(min,96));
         }
     }
-    public record Conditions(boolean sky, boolean ignoreBounds, boolean clearTrees, Set<ResourceLocation> biomes, int absenceSeconds,boolean clearObstacles) {
+    public enum Environment {
+        OPEN_SKY("open_sky"), SURFACE("surface"), CAVE("cave"), UNDERWATER("underwater");
+
+        public final String id;
+        Environment(String id) { this.id = id; }
+
+        private static Environment byId(String id) {
+            for (var mode : values()) if (mode.id.equals(id)) return mode;
+            return null;
+        }
+
+        public static Environment load(CompoundTag tag) {
+            var mode = byId(tag.getString("Environment"));
+            if (mode != null) return mode;
+            return !tag.contains("Sky") || tag.getBoolean("Sky") ? OPEN_SKY : SURFACE;
+        }
+
+        public Environment next() { return values()[(ordinal() + 1) % values().length]; }
+        public Environment previous() { return values()[Math.floorMod(ordinal() - 1, values().length)]; }
+    }
+
+    public record Conditions(Environment environment, boolean ignoreBounds, boolean clearTrees, Set<ResourceLocation> biomes,
+                             int absenceSeconds, boolean clearObstacles, int waterDepth) {
+        public static final int DEFAULT_WATER_DEPTH = 4;
+        public static final int MAX_WATER_DEPTH = 128;
+
+        public Conditions(boolean sky, boolean ignoreBounds, boolean clearTrees, Set<ResourceLocation> biomes,
+                          int absenceSeconds, boolean clearObstacles) {
+            this(sky ? Environment.OPEN_SKY : Environment.SURFACE, ignoreBounds, clearTrees, biomes,
+                    absenceSeconds, clearObstacles, DEFAULT_WATER_DEPTH);
+        }
+
         public Conditions(boolean sky, boolean ignoreBounds, boolean clearTrees, Set<ResourceLocation> biomes,int absenceSeconds) {
             this(sky,ignoreBounds,clearTrees,biomes,absenceSeconds,false);
         }
+
         public Conditions(boolean sky, boolean ignoreBounds, boolean clearTrees, Set<ResourceLocation> biomes) {
             this(sky,ignoreBounds,clearTrees,biomes,DEFAULT_ABSENCE_SECONDS);
         }
-        public Conditions { biomes=Set.copyOf(biomes); absenceSeconds=Math.clamp(absenceSeconds,0,86400); }
+
+        public Conditions {
+            java.util.Objects.requireNonNull(environment);
+            biomes = Set.copyOf(biomes);
+            absenceSeconds = Math.clamp(absenceSeconds, 0, 86400);
+            if (waterDepth < 0 || waterDepth > MAX_WATER_DEPTH) throw new IllegalArgumentException("Invalid water depth");
+        }
+
+        public boolean sky() { return environment == Environment.OPEN_SKY; }
+
         private CompoundTag save() {
             var tag=new CompoundTag();
-            tag.putBoolean("Sky",sky);tag.putBoolean("IgnoreBounds",ignoreBounds);tag.putBoolean("ClearTrees",clearTrees);
+            tag.putBoolean("Sky",sky());tag.putBoolean("IgnoreBounds",ignoreBounds);tag.putBoolean("ClearTrees",clearTrees);
             tag.putBoolean("ClearObstacles",clearObstacles);
+            tag.putString("Environment",environment.id);
+            tag.putInt("WaterDepth",waterDepth);
             var names=new ListTag();biomes.stream().sorted().forEach(b->names.add(net.minecraft.nbt.StringTag.valueOf(b.toString())));
             tag.put("Biomes",names);
             tag.putInt("AbsenceSeconds",absenceSeconds);
             return tag;
         }
+
+        static Conditions readEditor(CompoundTag tag) {
+            if (tag.contains("Environment") && Environment.byId(tag.getString("Environment")) == null)
+                throw new IllegalArgumentException("Invalid spawn environment");
+            if (tag.contains("WaterDepth") && (!tag.contains("WaterDepth",Tag.TAG_INT)
+                    || tag.getInt("WaterDepth") < 0 || tag.getInt("WaterDepth") > MAX_WATER_DEPTH))
+                throw new IllegalArgumentException("Invalid water depth");
+            return load(tag);
+        }
+
         public static Conditions load(CompoundTag tag) {
             var names=tag.getList("Biomes",8).stream().limit(256).map(t->ResourceLocation.tryParse(t.getAsString()))
                     .filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet());
-            return new Conditions(!tag.contains("Sky")||tag.getBoolean("Sky"),tag.getBoolean("IgnoreBounds"),tag.getBoolean("ClearTrees"),names,
-                    tag.contains("AbsenceSeconds")?tag.getInt("AbsenceSeconds"):DEFAULT_ABSENCE_SECONDS,tag.getBoolean("ClearObstacles"));
+            int depth=tag.contains("WaterDepth",Tag.TAG_INT)?Math.clamp(tag.getInt("WaterDepth"),0,MAX_WATER_DEPTH):DEFAULT_WATER_DEPTH;
+            return new Conditions(Environment.load(tag),tag.getBoolean("IgnoreBounds"),tag.getBoolean("ClearTrees"),names,
+                    tag.contains("AbsenceSeconds")?tag.getInt("AbsenceSeconds"):DEFAULT_ABSENCE_SECONDS,tag.getBoolean("ClearObstacles"),depth);
         }
     }
     private static final class Rule {
@@ -94,6 +151,8 @@ public final class WildEncounters extends SavedData {
         UUID faction = dev.sablelife.heart.FactionRegistry.WILDS;
         Conditions conditions = Conditions.load(new CompoundTag());
         long next;
+        // Recomputed during cleanup. Only expose one location at a time to the admin menu.
+        transient Encounter waitingForLoad;
         transient long retryAfter;
         transient SpawnTemplateBridge.Info template;
         transient BlueprintSpawnPlacement.Geometry geometry;
@@ -172,6 +231,14 @@ public final class WildEncounters extends SavedData {
             tag.putBoolean("Active", !rule.active.isEmpty());
             tag.putInt("ActiveCount",rule.active.size());
             tag.putBoolean("Clearing",rule.clearing);
+            var waiting = rule.waitingForLoad;
+            if (rule.clearing && waiting != null) {
+                tag.putBoolean("WaitingForLoad", true);
+                if (waiting.lastDimension != null && waiting.lastPosition != null) {
+                    tag.putString("WaitingDimension", waiting.lastDimension.toString());
+                    tag.putLong("WaitingPosition", waiting.lastPosition.asLong());
+                }
+            }
             tag.putBoolean("ReleaseAfterSpawn",rule.releaseAfterSpawn);
             tag.putInt("MaxActive",rule.maxActive);
         }
@@ -310,10 +377,12 @@ public final class WildEncounters extends SavedData {
     private static Placement aboveGround(ServerLevel level, Rule rule, int x, int z,java.util.function.Consumer<String> failure) {
         var geometry=rule.geometry;
         var conditions=rule.conditions;
-        boolean clearTrees=conditions.ignoreBounds()&&conditions.clearTrees();
-        boolean clearObstacles=conditions.clearObstacles();
-        if(conditions.ignoreBounds()&&!clearTrees&&!clearObstacles&&rule.terrain==null)rule.terrain=SpawnTemplateBridge.terrainSettings(rule.template.template());
-        boolean letCoreBreakTrees=rule.activateCore&&conditions.ignoreBounds()&&!clearTrees&&!clearObstacles&&rule.terrain.enabled();
+        boolean underwater = conditions.environment() == Environment.UNDERWATER;
+        boolean ignoreBounds = !underwater && conditions.ignoreBounds();
+        boolean clearTrees = ignoreBounds && conditions.clearTrees();
+        boolean clearObstacles = !underwater && conditions.clearObstacles();
+        if(ignoreBounds&&!clearTrees&&!clearObstacles&&rule.terrain==null)rule.terrain=SpawnTemplateBridge.terrainSettings(rule.template.template());
+        boolean letCoreBreakTrees=rule.activateCore&&ignoreBounds&&!clearTrees&&!clearObstacles&&rule.terrain.enabled();
         if(conditions.sky()&&!level.dimensionType().hasSkyLight())return rejected(failure,"sky");
         var dimension = level.dimension().location();
         var basis = geometry.bounds(new BlueprintSpawnPlacement.Destination(dimension, Vec3.ZERO, null));
@@ -330,32 +399,48 @@ public final class WildEncounters extends SavedData {
         int centerGround=ground;
         int budget=SableLifeServerConfig.wildPlacementScanVoxels();
         var cursor=new BlockPos.MutableBlockPos();
-        for (int bx = minX; bx <= maxX; bx++) {
-            for (int bz = minZ; bz <= maxZ; bz++) {
-                int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
-                while(top>level.getMinBuildHeight()){
-                    if(--budget<0)return rejected(failure,"budget");
-                    cursor.set(bx,top-1,bz);
-                    var state=level.getBlockState(cursor);
-                    // A liquid surface may be below an airborne spawn. Reject liquids only
-                    // when they overlap the final placement volumes, not while finding height.
-                    if(!state.getFluidState().isEmpty())break;
-                    if(!tree(state)&&state.isFaceSturdy(level,cursor,net.minecraft.core.Direction.UP))break;
-                    top--;
+        double bottom;
+        int biomeY;
+        if (underwater) {
+            double surface = AltitudeEnvironment.openWaterSurface(level, x, z);
+            if (!Double.isFinite(surface)) return rejected(failure,"water_surface");
+            bottom = surface - conditions.waterDepth() - basis.getYsize();
+            biomeY = (int) Math.floor(bottom + basis.getYsize() / 2);
+        } else if (conditions.environment() == Environment.CAVE) {
+            int floor = caveFloor(level, cursor, x, z, rule.gap + basis.getYsize());
+            if (floor == Integer.MIN_VALUE) return rejected(failure,"cave");
+            bottom = floor + rule.gap;
+            biomeY = floor;
+        } else {
+            for (int bx = minX; bx <= maxX; bx++) {
+                for (int bz = minZ; bz <= maxZ; bz++) {
+                    int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
+                    while(top>level.getMinBuildHeight()){
+                        if(--budget<0)return rejected(failure,"budget");
+                        cursor.set(bx,top-1,bz);
+                        var state=level.getBlockState(cursor);
+                        // A liquid surface may be below an airborne spawn. Reject liquids only
+                        // when they overlap the final placement volumes, not while finding height.
+                        if(!state.getFluidState().isEmpty())break;
+                        if(!tree(state)&&state.isFaceSturdy(level,cursor,net.minecraft.core.Direction.UP))break;
+                        top--;
+                    }
+                    if(top<=level.getMinBuildHeight())return rejected(failure,"ground");
+                    ground = Math.max(ground, top);
+                    if(bx==x&&bz==z)centerGround=top;
                 }
-                if(top<=level.getMinBuildHeight())return rejected(failure,"ground");
-                ground = Math.max(ground, top);
-                if(bx==x&&bz==z)centerGround=top;
             }
+            bottom = (clearObstacles ? centerGround : ground) + rule.gap;
+            biomeY = centerGround;
         }
-        var biome=level.getBiome(new BlockPos(x,centerGround,z));
+        var biome=level.getBiome(new BlockPos(x,biomeY,z));
         boolean allOverworld=level.dimension().equals(net.minecraft.world.level.Level.OVERWORLD)&&conditions.biomes().contains(OVERWORLD_BIOMES)
                 &&!biome.is(net.minecraft.tags.BiomeTags.IS_OCEAN);
         if(!allOverworld&&!conditions.biomes().isEmpty()&&!biome.unwrapKey()
                 .map(ResourceKey::location).filter(conditions.biomes()::contains).isPresent())return rejected(failure,"biome");
-        var origin = new Vec3(dx, (clearObstacles?centerGround:ground) + rule.gap - basis.minY, dz);
+        var origin = new Vec3(dx, bottom - basis.minY, dz);
         var bounds = basis.move(origin);
-        if (bounds.maxY > level.getMaxBuildHeight()) return rejected(failure,"height");
+        if (bounds.minY < level.getMinBuildHeight() || bounds.maxY > level.getMaxBuildHeight()) return rejected(failure,"height");
         if (!level.getWorldBorder().isWithinBounds(bounds)) return rejected(failure,"border");
         if(conditions.sky()){
             int ceiling=(int)Math.ceil(bounds.maxY);
@@ -375,9 +460,13 @@ public final class WildEncounters extends SavedData {
             var b = body.boundingBox();
             if (b != null && bounds.intersects(b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ())) return rejected(failure,"structure");
         }
+        if (underwater) {
+            String reason = checkSubmerged(level, cursor, bounds, minX, maxX, minZ, maxZ, budget);
+            return reason.isEmpty() ? new Placement(origin, bounds, geometry.fixedForward(), Map.of()) : rejected(failure, reason);
+        }
         var clearing=new LinkedHashMap<BlockPos,BlockState>();
-        if(!clearObstacles&&conditions.ignoreBounds()&&rule.occupied==null)rule.occupied=SpawnTemplateBridge.occupiedBounds(rule.template.template());
-        var volumes=!clearObstacles&&conditions.ignoreBounds()?rule.occupied:List.of(basis);
+        if(!clearObstacles&&ignoreBounds&&rule.occupied==null)rule.occupied=SpawnTemplateBridge.occupiedBounds(rule.template.template());
+        var volumes=!clearObstacles&&ignoreBounds?rule.occupied:List.of(basis);
         var ownership=BodyOwnership.get(level);
         for(var volume:volumes){
             var occupied=volume.move(origin);
@@ -405,6 +494,46 @@ public final class WildEncounters extends SavedData {
         return new Placement(origin, bounds, geometry.fixedForward(), clearing);
     }
 
+    /** Find a dry gap between a sturdy floor and a roof in a loaded column. */
+    private static int caveFloor(ServerLevel level, BlockPos.MutableBlockPos cursor, int x, int z, double height) {
+        boolean roof = false;
+        int air = 0;
+        int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+        for (int y = top - 1; y >= level.getMinBuildHeight(); y--) {
+            cursor.set(x,y,z);
+            var state = level.getBlockState(cursor);
+            if (!state.getFluidState().isEmpty()) {
+                air = 0;
+                roof = false;
+            } else if (state.getCollisionShape(level,cursor).isEmpty()) {
+                if (roof) air++;
+            } else {
+                if (air >= height && state.isFaceSturdy(level,cursor,net.minecraft.core.Direction.UP)) return y + 1;
+                air = 0;
+                roof = !tree(state);
+            }
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    private static String checkSubmerged(ServerLevel level, BlockPos.MutableBlockPos cursor, AABB bounds,
+                                         int minX, int maxX, int minZ, int maxZ, int budget) {
+        // Sample immediately below the bottom too, so a blueprint touching the floor is rejected.
+        int minY = (int) Math.floor(bounds.minY - 1e-7), maxY = (int) Math.ceil(bounds.maxY - 1e-7) - 1;
+        if (minY < level.getMinBuildHeight()) return "height";
+        long cells = (long) (maxX - minX + 1) * (maxZ - minZ + 1) * (maxY - minY + 1);
+        if (cells > budget) return "budget";
+        for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) for (int y = maxY; y >= minY; y--) {
+            cursor.set(x,y,z);
+            var state = level.getBlockState(cursor);
+            if (!state.getCollisionShape(level,cursor).isEmpty()) return "obstacle";
+            var fluid = state.getFluidState();
+            if (!fluid.is(FluidTags.WATER) || y + (double) fluid.getHeight(level,cursor) + 1e-7 < Math.min(y + 1.0, bounds.maxY))
+                return "submerged";
+        }
+        return "";
+    }
+
     public record Attempt(boolean success,String reason) {}
 
     public boolean previewOrTry(ServerPlayer player, String file, boolean preview) throws IOException {
@@ -428,8 +557,21 @@ public final class WildEncounters extends SavedData {
             if(placement==null){
                 // Read-only preview must not require loaded or safe placement terrain.
                 // When validation fails, use loaded center-column height or the viewer's height.
-                double ground=level.hasChunk(x>>4,z>>4)?level.getHeight(Heightmap.Types.MOTION_BLOCKING,x,z):SableBodyProbe.toWorld(level,player.position()).y;
-                var origin=new Vec3(x+.5-bounds.getCenter().x,ground+rule.gap-bounds.minY,z+.5-bounds.getCenter().z);
+                boolean loaded=level.hasChunk(x>>4,z>>4);
+                double reference=SableBodyProbe.toWorld(level,player.position()).y;
+                double bottom=reference;
+                switch (rule.conditions.environment()) {
+                    case UNDERWATER -> {
+                        double surface = AltitudeEnvironment.openWaterSurface(level,x,z);
+                        bottom = (Double.isFinite(surface) ? surface : reference) - rule.conditions.waterDepth() - bounds.getYsize();
+                    }
+                    case CAVE -> {
+                        int floor = loaded ? caveFloor(level,new BlockPos.MutableBlockPos(),x,z,rule.gap+bounds.getYsize()) : Integer.MIN_VALUE;
+                        if (floor != Integer.MIN_VALUE) bottom = floor + rule.gap;
+                    }
+                    default -> bottom = (loaded ? level.getHeight(Heightmap.Types.MOTION_BLOCKING,x,z) : reference) + rule.gap;
+                }
+                var origin=new Vec3(x+.5-bounds.getCenter().x,bottom-bounds.minY,z+.5-bounds.getCenter().z);
                 placement=new Placement(origin,bounds.move(origin),rule.geometry.fixedForward(),Map.of());
                 player.displayClientMessage(net.minecraft.network.chat.Component.translatable("wild.sablelife.preview_blocked",
                         net.minecraft.network.chat.Component.translatable("wild.sablelife."+failure[0])).withStyle(net.minecraft.ChatFormatting.YELLOW),false);
@@ -527,13 +669,14 @@ public final class WildEncounters extends SavedData {
         long now = server.overworld().getGameTime();
         var lifecycle = LifeLifecycle.get(server);
         for (var rule : rules.values()) {
+            rule.waitingForLoad = null;
             var entries=rule.active.entrySet().iterator();
             while(entries.hasNext()){
                 var entry=entries.next();
                 var id=entry.getKey();
                 var encounter=entry.getValue();
                 if(!encounter.bodies.isEmpty()){
-                    if(updateStructureEncounter(server,encounter,now,rule.clearing)){
+                    if(updateStructureEncounter(server,encounter,now,rule)){
                         entries.remove();
                         setDirty();
                     }
@@ -558,6 +701,7 @@ public final class WildEncounters extends SavedData {
                     if(loadedCore!=null){BlueprintSpawns.release(loadedCore);ArenaRespawns.release(loadedCore);}
                 }
                 if(encounter.expiring)continue;
+                if (rule.clearing && loadedCore == null && rule.waitingForLoad == null) rule.waitingForLoad = encounter;
                 boolean absentExpired=absenceExpired(server,encounter,loadedCore,now);
                 if(loadedCore!=null&&(rule.clearing||absentExpired||encounter.expires!=0&&now>=encounter.expires)&&loadedCore.expireWildEncounter()){
                     encounter.expiring=true;
@@ -663,7 +807,7 @@ public final class WildEncounters extends SavedData {
         return true;
     }
 
-    private boolean updateStructureEncounter(MinecraftServer server,Encounter encounter,long now,boolean clearing){
+    private boolean updateStructureEncounter(MinecraftServer server,Encounter encounter,long now,Rule rule){
         var level=server.getLevel(ResourceKey.create(Registries.DIMENSION,encounter.lastDimension));
         if(level==null||!(SubLevelContainer.getContainer(level) instanceof dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer container))return false;
         for(var id:encounter.bodies){
@@ -673,7 +817,7 @@ public final class WildEncounters extends SavedData {
                 break;
             }
         }
-        boolean expired=clearing||absenceExpired(server,encounter,null,now)||encounter.expires!=0&&now>=encounter.expires;
+        boolean expired=rule.clearing||absenceExpired(server,encounter,null,now)||encounter.expires!=0&&now>=encounter.expires;
         // A missing in-memory holding entry can already be saved and fully unloaded.
         // Only native permanent removal confirms deletion; never infer it from absence.
         // Removal hooks can update the set while StructureRemovalApi is running.
@@ -684,7 +828,10 @@ public final class WildEncounters extends SavedData {
                     LogUtils.getLogger().warn("Could not remove expired wild structure {}",id,failure);
                     continue;
                 }
-            }else continue;
+            } else {
+                if (rule.clearing && rule.waitingForLoad == null) rule.waitingForLoad = encounter;
+                continue;
+            }
             encounter.bodies.remove(id);
             setDirty();
         }

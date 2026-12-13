@@ -53,6 +53,29 @@ public final class BodyInteractionGameTests {
   h.assertTrue(s.core.editCore(admin,"survivalInteraction",0,"")&&!BodyInteraction.allowed(s.player,s.lever),"Spectator bypassed closed active body");
   s.core.resetForCreative(admin);h.assertTrue(BodyInteraction.allowed(s.player,s.lever),"Released body still treated as protected spectator interaction");h.succeed();
  }
+ @GameTest(template="combat",batch="core_wrench_protection")
+ public static void WrenchRespectsActiveBodyInteractionLock(GameTestHelper h){
+  var s=setup(h);
+  var level=h.getLevel();
+  var pos=s.core.getBlockPos();
+  var hit=new BlockHitResult(pos.getCenter(),Direction.UP,pos,false);
+  var hand=InteractionHand.MAIN_HAND;
+  s.core.setMaterial(Blocks.IRON_BLOCK.defaultBlockState());
+  s.core.setConsumedItem(new ItemStack(Items.IRON_BLOCK));
+  s.player.setItemInHand(hand,com.simibubi.create.AllItems.WRENCH.asStack());
+  for(boolean sneak:List.of(false,true)){
+   s.player.setShiftKeyDown(sneak);
+   s.player.gameMode.useItemOn(s.player,level,s.player.getMainHandItem(),hand,hit);
+   h.assertTrue(s.core.getMaterial().is(Blocks.IRON_BLOCK)&&s.player.getInventory().countItem(Items.IRON_BLOCK)==0,
+     "Protected material removed");
+  }
+  s.player.setShiftKeyDown(false);
+  s.player.setGameMode(GameType.CREATIVE);
+  s.player.gameMode.useItemOn(s.player,level,s.player.getMainHandItem(),hand,hit);
+  h.assertTrue(!s.core.hasCustomMaterial()&&s.core.operational()&&level.getBlockEntity(pos)==s.core,
+    "Author wrench changed active core or left material in place");
+  h.succeed();
+ }
  @GameTest(template="combat",batch="body_interaction_policy")
  public static void ClosedInteractionBlocksHandsToolsAndSamplesButAllowsAuthorsAndToggle(GameTestHelper h){
   var s=setup(h);var level=h.getLevel();h.assertTrue(!s.core.allowSurvivalInteraction(),"Interaction must default closed");

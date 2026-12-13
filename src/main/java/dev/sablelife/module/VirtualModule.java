@@ -18,6 +18,8 @@ public final class VirtualModule {
     public static final String DISPLAY_MODEL_OMITTED = "DisplayModelOmitted";
     public static final String ENTITY_PASS_THROUGH = "entity_pass_through";
     public static final String SENSOR_MINE = "sensor_mine";
+    public static final String STEP_ASSIST = "step_assist";
+    public static final String ALTITUDE = "altitude_control";
     public static final String LIGHT_SOURCE = "light_source";
     public static final String PASS_THROUGH_WHOLE_BODY = "passThroughWholeBody";
     public static final String ARMOR_RECTANGLE_INVALIDATED = "ArmorRectangleInvalidated";
@@ -27,12 +29,12 @@ public final class VirtualModule {
     private static final String INTERACTION_USES_STOCK = "InteractionUsesStock";
     private static final String LEGACY_SEQUENCE_RESET_SOURCE = "resetSource";
     private static final String SEQUENCE_RESET_FOLLOWS_CHANNEL = "ResetFollowsChannel";
-    public static final List<String> TYPES = List.of("move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sensor", "navigation", "arena", "armor", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", SENSOR_MINE, LIGHT_SOURCE);
+    public static final List<String> TYPES = List.of("move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sensor", "navigation", "arena", "armor", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", SENSOR_MINE, LIGHT_SOURCE, ALTITUDE, STEP_ASSIST);
     /** Stable built-in capability order. The picker groups and sorts types for display. */
     public static final List<String> AVAILABLE_TYPES = List.of(
             "move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "damage_accumulation", "sequence", "wireless_redstone", "command", "sensor", "navigation",
             "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon",
-            "arena", "armor", "health_adjustment", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", "sensor_mine", "light_source");
+            "arena", "armor", "health_adjustment", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", "sensor_mine", "light_source", "altitude_control", "step_assist");
     public record Emitter(net.minecraft.world.phys.Vec3 position,net.minecraft.world.phys.Vec3 direction,org.joml.Quaterniond rotation,UUID audioOwner){}
     private Emitter emitter;
     public Emitter emitter(){return emitter;}
@@ -140,6 +142,7 @@ public final class VirtualModule {
     public boolean coreModule() {
         var addon = ModuleTypes.find(type);
         if (addon != null) return addon.markMode() == dev.sablelife.api.module.ModuleDefinition.MarkMode.NONE;
+        if (type.equals(STEP_ASSIST)) return true;
         if (type.equals(ENTITY_PASS_THROUGH)) return value(PASS_THROUGH_WHOLE_BODY) == 1;
         return SignalRules.supported(type)||type.equals("surface_field")||type.equals("armor")&&value("armorWholeBody")==1||List.of("bgm", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "move_set", "command", "message_display").contains(type);
     }
@@ -271,6 +274,12 @@ public final class VirtualModule {
     public void imported(ModuleAnchor anchor, CompoundTag data) { source = anchor; importData = data.copy(); }
     private int trigger, channel;
     private final List<ModuleAnchor> particlePointAnchors = new ArrayList<>();
+    private final java.util.Map<UUID, String> stepNames = new java.util.HashMap<>();
+    public String stepName(UUID body) { return stepNames.getOrDefault(body, ""); }
+    void stepName(UUID body, String name) {
+        if (name.isBlank()) stepNames.remove(body);
+        else stepNames.put(body, name.strip());
+    }
     private final List<ModuleAnchor> anchors = new ArrayList<>();
     private final List<ModuleAnchor> armorRectangleAnchors = new ArrayList<>();
     private boolean armorRectangleInvalidated, armorRectangleDetached;
@@ -420,6 +429,14 @@ public final class VirtualModule {
         };
         if (values == null || index < 0 || index >= values.size()) return false;
         if (type.equals("gyroscope") && !values.get(index).bodyId().equals(anchor.bodyId())) gyroDown = null;
+        if (type.equals(STEP_ASSIST)) {
+            var old = values.get(index).bodyId();
+            if (!old.equals(anchor.bodyId())) {
+                if (values.stream().anyMatch(a -> a.bodyId().equals(anchor.bodyId()))) return false;
+                stepName(anchor.bodyId(), stepName(old));
+                stepNames.remove(old);
+            }
+        }
         values.set(index, anchor); return true;
     }
     private List<ModuleAnchor> activeAnchors() {
@@ -437,7 +454,14 @@ public final class VirtualModule {
         if (type.equals("gyroscope") && !anchors().equals(values)) gyroDown = null;
         var active = activeAnchors();
         active.clear();
-        active.addAll(type.equals("wireless_redstone") && values.size() > ModuleRedstone.MAX_OUTPUT_FACES
+        if (type.equals(STEP_ASSIST)) {
+            var seen = new java.util.HashSet<UUID>();
+            for (var anchor : values) {
+                if (active.size() == StepParts.LIMIT) break;
+                if (seen.add(anchor.bodyId())) active.add(anchor);
+            }
+            stepNames.keySet().retainAll(seen);
+        } else active.addAll(type.equals("wireless_redstone") && values.size() > ModuleRedstone.MAX_OUTPUT_FACES
                 ? values.subList(0, ModuleRedstone.MAX_OUTPUT_FACES) : values);
         if (ArmorWeakPoint.rectangle(this)) armorRectangleInvalidated = armorRectangleDetached = false;
         else invalidated = detached = false;
@@ -567,6 +591,8 @@ public final class VirtualModule {
         return changed;
     }
     public double value(String key) {
+        if (type.equals("hover_anchor") && key.equals("hoverRotation"))
+            return ModuleHoverAnchor.Locks.of(this).all() ? 1 : 0;
         if (type.equals("armor") && key.equals("armorWholeBody"))
             return settings.getDouble(ArmorWeakPoint.SCOPE) == ArmorWeakPoint.WHOLE_BODY ? 1 : 0;
         if(type.equals("health_phase")&&HealthPhaseRules.FIELDS.contains(key))return healthPhaseRules.rows().isEmpty()?0:healthPhaseRules.rows().getFirst().value(key);if(type.equals("slash")&&List.of("slashRed","slashGreen","slashBlue").contains(key))key="slashColor"+key.substring(5);
@@ -587,6 +613,22 @@ public final class VirtualModule {
 
     public boolean edit(String key, double value, String text) {
         if (!known() || !Double.isFinite(value)) return false;
+        if (value != 0 && value != 1 && switch (type) {
+            case "auto_facing" -> key.equals("facingHorizontal");
+            case "navigation" -> key.equals("horizontalTracking");
+            case "gyroscope" -> key.equals("gyroPitch") || key.equals("gyroRoll");
+            case "hover_anchor" -> key.equals("hoverRotation") || key.equals("hoverYaw")
+                    || key.equals("hoverPitch") || key.equals("hoverRoll");
+            default -> false;
+        }) return false;
+        if (type.equals("hover_anchor") && key.equals("hoverRotation")) {
+            settings.putDouble("hoverYaw", value);
+            settings.putDouble("hoverPitch", value);
+            settings.putDouble("hoverRoll", value);
+            return true;
+        }
+        if (type.equals("move_set") && key.equals("ignoreConditions")
+                && (value != Math.rint(value) || value < 0 || value > 2)) return false;
         if (type.equals(LIGHT_SOURCE) && key.equals(ModuleLightSource.TIMELINE)) {
             var timeline = LightTimeline.parse(text);
             if (timeline == null) return false;
@@ -639,6 +681,8 @@ public final class VirtualModule {
             }
             default -> {
                 var field = ModuleFields.find(type, key); if (field == null) return false;
+                if (type.equals(ALTITUDE) && key.equals("altMode")
+                        && (value != Math.rint(value) || value < field.min() || value > field.max())) return false;
                 if (ModuleFields.arenaText(key)) {
                     if (text.length() > ModuleFields.ARENA_ANNOUNCEMENT_LENGTH
                             || text.codePoints().anyMatch(Character::isISOControl)) return false;
@@ -732,6 +776,7 @@ public final class VirtualModule {
         else if (interactionDyeSample != 0) tag.putInt(INTERACTION_DYE_TAG, interactionDyeSample);
         if (interactionUsesStock) tag.putBoolean(INTERACTION_USES_STOCK, true);
         var savedSettings = settings.copy();
+        if (type.equals("hover_anchor")) savedSettings.putDouble("hoverRotation", value("hoverRotation"));
         if (type.equals("armor")) savedSettings.putDouble("armorWholeBody", value("armorWholeBody"));
         if (type.equals("sequence") && sequenceResetFollowsMode()) savedSettings.putBoolean(SEQUENCE_RESET_FOLLOWS_CHANNEL, true);
         tag.put("Settings", savedSettings); tag.put("LootSamples", lootSamples.copy());
@@ -745,6 +790,7 @@ public final class VirtualModule {
         var active = type.equals("armor") ? anchors : activeAnchors();
         for (int i = 0; i < active.size(); i++) {
             var mark = active.get(i).save();
+            if (type.equals(STEP_ASSIST)) mark.putString(StepParts.NAME_TAG, stepName(active.get(i).bodyId()));
             if (type.equals("wireless_redstone") && (invalidRedstoneFaces & (1L << i)) != 0)
                 mark.putBoolean("Invalidated", true);
             list.add(mark);
@@ -783,11 +829,24 @@ public final class VirtualModule {
         }
         if(SignalRules.supported(module.type)&&tag.contains("SignalRules"))module.signalRules().load(tag.getList("SignalRules",10));
         var saved = tag.getCompound("Settings");
+        // Old Step Assist modules always added a fixed gap above the ledge.
+        if (module.type.equals(STEP_ASSIST) && !saved.contains(ModuleFields.STEP_EXTRA, Tag.TAG_ANY_NUMERIC))
+            module.settings.putDouble(ModuleFields.STEP_EXTRA, ModuleFields.LEGACY_STEP_EXTRA);
+        // Seed all three axes from legacy saves. Explicit per-axis values below take precedence.
+        if (module.type.equals("hover_anchor") && saved.contains("hoverRotation", Tag.TAG_ANY_NUMERIC))
+            module.edit("hoverRotation", saved.getDouble("hoverRotation"), "");
+        // Hold (0) was the original default. Preserve it only on load, including sparse legacy presets.
+        if (module.type.equals(ALTITUDE) && (!saved.contains("altMode")
+                || saved.contains("altMode", Tag.TAG_ANY_NUMERIC) && saved.getDouble("altMode") == 0))
+            module.settings.putDouble("altMode", 0);
         if(module.type.equals("melee")){
             // Older melee used the core's drop preference and emitted no flying debris.
             module.legacyMeleeDrops=!saved.contains("meleeDrops",99);
             if(!saved.contains("meleeDebris",99))module.settings.putDouble("meleeDebris",0);
         }
+        // Particle saves predating the trail field filled motion gaps by default.
+        if (module.type.equals("particles") && !saved.contains("trail", Tag.TAG_ANY_NUMERIC))
+            module.settings.putDouble("trail", 1);
         // New modules default Off; old modules lacking this field historically checked collisions.
         if (module.type.equals("auto_facing") && !saved.contains("facingCollision", 99))
             module.settings.putDouble("facingCollision", 1);
@@ -936,7 +995,7 @@ public final class VirtualModule {
         else module.edit("trigger", tag.getInt("Trigger"), "");
         module.channel = Math.clamp(tag.getInt("Channel"), -1, dev.sablelife.heart.HeartWireless.CHANNELS - 1);
         var list = tag.getList("Anchors", 10);
-        int markLimit = module.type.equals("wireless_redstone") ? ModuleRedstone.MAX_OUTPUT_FACES : 2;
+        int markLimit = module.type.equals(STEP_ASSIST) ? StepParts.LIMIT : module.type.equals("wireless_redstone") ? ModuleRedstone.MAX_OUTPUT_FACES : 2;
         for (int i = 0; i < Math.min(markLimit, list.size()); i++) {
             var mark = list.getCompound(i);
             var anchor = ModuleAnchor.load(mark);
@@ -944,6 +1003,11 @@ public final class VirtualModule {
             var active = module.type.equals("armor") ? module.anchors : module.activeAnchors();
             if (module.type.equals("wireless_redstone") && mark.getBoolean("Invalidated"))
                 module.invalidRedstoneFaces |= 1L << active.size();
+            if (module.type.equals(STEP_ASSIST)) {
+                if (active.stream().anyMatch(a -> a.bodyId().equals(anchor.bodyId()))) continue;
+                String name = mark.getString(StepParts.NAME_TAG);
+                if (StepParts.validName(name)) module.stepName(anchor.bodyId(), name);
+            }
             active.add(anchor);
         }
         if (module.type.equals("armor")) {

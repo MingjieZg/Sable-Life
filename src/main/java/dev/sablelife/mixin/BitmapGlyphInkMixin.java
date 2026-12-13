@@ -6,6 +6,9 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = "net.minecraft.client.gui.font.providers.BitmapProvider$Glyph")
 public abstract class BitmapGlyphInkMixin implements ButtonLabelBounds.GlyphInk {
@@ -19,9 +22,10 @@ public abstract class BitmapGlyphInkMixin implements ButtonLabelBounds.GlyphInk 
 
     @Unique private ButtonLabelBounds sablelife$ink;
 
-    @Override
-    public ButtonLabelBounds sablelife$inkBounds() {
-        if (sablelife$ink != null) return sablelife$ink;
+    // Resource reload can close the provider's native image while a screen still holds the glyph.
+    // Only read pixels during construction, before the provider publishes it.
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void sablelife$measureInk(CallbackInfo ci) {
         int left = width, top = height, right = -1, bottom = -1;
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
@@ -34,8 +38,13 @@ public abstract class BitmapGlyphInkMixin implements ButtonLabelBounds.GlyphInk 
             }
         }
         float origin = 7 - ascent;
-        return sablelife$ink = bottom < top ? ButtonLabelBounds.EMPTY
+        sablelife$ink = bottom < top ? ButtonLabelBounds.EMPTY
                 : new ButtonLabelBounds(left * scale, origin + top * scale,
                         (right + 1) * scale, origin + (bottom + 1) * scale);
+    }
+
+    @Override
+    public ButtonLabelBounds sablelife$inkBounds() {
+        return sablelife$ink;
     }
 }

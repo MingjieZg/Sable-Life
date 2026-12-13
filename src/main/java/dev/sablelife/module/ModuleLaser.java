@@ -307,7 +307,7 @@ public final class ModuleLaser {
                 s.finishAt = s.fireAt + (long) m.value("beamHits") * (long) m.value("hitInterval");
                 s.nextHit = s.fireAt;
                 for (var beam : s.beams) { beam.casting = true; beam.fireAt = s.fireAt; beam.finishAt = s.finishAt; }
-                ModuleAudio.play(level,m,"chargeSound",origin);
+                ModuleAudio.playMarked(level, heart, m, "chargeSound", origin);
             }
             if (now >= s.finishAt) {
                 stop(m.id()); if(!external)heart.modules().hurtTriggers.completed(m); s.casting = false; s.beams = List.of(); s.ready = now + (long) m.value("interval"); continue;

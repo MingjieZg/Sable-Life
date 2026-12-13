@@ -2,6 +2,7 @@ package dev.sablelife.testing;
 
 import com.mojang.authlib.GameProfile;
 import dev.sablelife.SableLife;
+import dev.sablelife.heart.BlueprintFaction;
 import dev.sablelife.heart.FactionRegistry;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.heart.HeartSettingsMenu;
@@ -101,6 +102,49 @@ public final class ServerManagedFactionGameTests {
             if (server != null) registry.delete(admin, server);
             if (legacy != null) registry.delete(owner, legacy);
         }
+    }
+
+    @GameTest(template = "combat", batch = "blueprint_faction_creator")
+    public static void blueprintCreateAndBindUsesServerAuthority(GameTestHelper test) {
+        var core = core(test);
+        var admin = player(test, core, "BlueprintAdmin", true);
+        var guest = player(test, core, "BlueprintGuest", false);
+        var registry = FactionRegistry.get(admin.server);
+        for (var actor : java.util.List.of(admin, guest)) {
+            var source = new BlueprintFaction(UUID.randomUUID(), UUID.randomUUID(), "Source",
+                    true, false, true, false, java.util.List.of());
+            core.relations().clearBlueprintFaction();
+            core.relations().blueprintFaction(source);
+            var menu = new HeartSettingsMenu(3, actor.getInventory(), core);
+            var action = "bp_create:" + menu.snapshot().getCompound("BlueprintFactionView").getInt("Revision");
+            String name = "Imported " + UUID.randomUUID().toString().substring(0, 8);
+            test.assertTrue(send(test, menu, actor, action, name), "Create and bind failed");
+            var id = core.relations().faction();
+            try {
+                test.assertTrue(id.equals(menu.snapshot().getCompound("BlueprintFactionView").getUUID("Bound"))
+                        && !send(test, menu, actor, action, name + " duplicate"), "Stale create or missing binding");
+                var loaded = FactionRegistry.load(registry.save(new CompoundTag(), test.getLevel().registryAccess()),
+                        test.getLevel().registryAccess());
+                var row = loaded.detail(actor, id);
+                test.assertTrue(id.equals(loaded.resolveBlueprintFaction(actor, source)), "Reload lost the mapping");
+                if (actor == admin) {
+                    test.assertTrue(row.getBoolean("ServerManaged") && !row.hasUUID("Owner")
+                            && row.getString("CreatorName").isEmpty() && !row.getBoolean("Member")
+                            && loaded.overrideFaction(actor.getUUID()) == null && !loaded.toggle(guest, id),
+                            "Blueprint assigned the administrator as a player or allowed guest edits");
+                } else {
+                    test.assertTrue(!row.getBoolean("ServerManaged") && actor.getUUID().equals(row.getUUID("Owner"))
+                            && row.getString("CreatorName").equals(actor.getGameProfile().getName())
+                            && row.getBoolean("Member"), "Ordinary importer lost personal ownership");
+                    test.assertTrue(loaded.bindBlueprintFaction(admin, source, id)
+                            && actor.getUUID().equals(loaded.detail(admin, id).getUUID("Owner")),
+                            "Admin binding changed ownership of an existing player faction");
+                }
+            } finally {
+                registry.delete(actor, id);
+            }
+        }
+        test.succeed();
     }
 
     private static HeartBlockEntity core(GameTestHelper test) {

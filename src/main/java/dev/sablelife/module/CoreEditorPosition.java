@@ -7,7 +7,11 @@ import java.util.*;
 public final class CoreEditorPosition {
     public enum Section { MODULES, SETTINGS, WIRELESS, LOOT }
     public record Position(Section section,int page) {}
-    public record PreviewReturn(HeartDashboardMenu.ConditionReturn conditions, UUID footArea, boolean footAreaEditor) {
+    public record PreviewReturn(HeartDashboardMenu.ConditionReturn conditions, UUID footArea, boolean footAreaEditor,
+                                HeartDashboardMenu.StepReturn step) {
+        public PreviewReturn(HeartDashboardMenu.ConditionReturn conditions, UUID footArea, boolean footAreaEditor) {
+            this(conditions, footArea, footAreaEditor, null);
+        }
         public PreviewReturn(HeartDashboardMenu.ConditionReturn conditions, UUID footArea) {
             this(conditions, footArea, false);
         }

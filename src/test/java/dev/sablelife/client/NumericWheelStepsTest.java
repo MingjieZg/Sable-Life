@@ -4,6 +4,11 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NumericWheelStepsTest {
+    @Test void stepLiftCanBeTunedMoreFinelyThanTheStepLimit() {
+        assertEquals(.05, NumericWheelSteps.module("step_assist", "stepExtra", 1, 0));
+        assertEquals(.25, NumericWheelSteps.module("step_assist", "stepHeight", 1, .25));
+    }
+
     @Test void ExplicitUserStepsStayProtected(){
         assertEquals(1,NumericWheelSteps.module("wireless_redstone","redstoneBufferTime",20,0));
         assertEquals(.1,NumericWheelSteps.module("auto_facing","facingOffsetLeft",1,-64));

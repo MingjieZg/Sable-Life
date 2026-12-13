@@ -107,10 +107,10 @@ public final class SightMemory {
     public static boolean configurable(VirtualModule module) {
         return enabled(module) && applicable(module)
                 && !(module.value("facingSource") == 1
-                    && (module.type().equals("navigation") || module.type().equals("auto_facing")));
+                    && (module.type().equals("navigation") || module.type().equals("auto_facing") || module.type().equals(VirtualModule.ALTITUDE)));
     }
 
     public static boolean sensorSource(String type) {
-        return type.equals("auto_facing") || type.equals("navigation") || type.equals("move_set");
+        return type.equals(VirtualModule.ALTITUDE) || type.equals("auto_facing") || type.equals("navigation") || type.equals("move_set");
     }
 }

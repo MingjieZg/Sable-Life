@@ -16,6 +16,11 @@ public final class NumericWheelSteps {
         if (type.equals("armor") && Set.of(ArmorWeakPoint.RADIUS, ArmorWeakPoint.OFFSET_U, ArmorWeakPoint.OFFSET_V).contains(key)) return .05;
         if(type.equals("auto_facing")&&(key.equals("facingOffsetLeft")||key.equals("facingOffsetUp")))return .1;
         if(type.equals("wireless_redstone")&&key.equals("redstoneBufferTime"))return 1;
+        if (type.equals(VirtualModule.STEP_ASSIST)) return scale == 20 || key.equals(ModuleFields.STEP_EXTRA) ? .05 : .25;
+        if (type.equals("altitude_control")) return switch (key) {
+            case "altPeriod", "altTolerance", "altAmplitude", "altRise", "altFall", "altAccel" -> .1;
+            default -> 1;
+        };
         if(type.equals("contact_sensor")){if(key.equals("contactPulse")||key.equals("contactCooldown"))return .05;if(key.equals("sensorChannel"))return 1;}
         if(type.equals("propulsion")){if(key.equals("propStrength"))return 1;if(key.equals("propMaxSpeed"))return 1;if(key.equals("propDuration")||key.equals("interval"))return .1;}
         if(dev.sablelife.module.ModuleColors.parent(type,key)!=null)return 1;
@@ -43,6 +48,7 @@ public final class NumericWheelSteps {
         if(key.equals("turnSpeed")||key.equals("turnMinYaw")||key.equals("turnMaxYaw"))return 5;
         if(type.equals("laser")&&Set.of("sweepSpeed","verticalSweepSpeed").contains(key))return 5;
         if(type.equals("laser")&&key.equals("laserParticleSpacing"))return .25;
+        if(key.equals("hoverAngle"))return 1;
         if(key.equals("hoverStrength"))return 5;
         if(key.equals("shockZoom")||key.equals("shockRadius")||key.equals("shockRange"))return 1;
         if(Set.of("shockDistortion","shockBlur","shockShake").contains(key))return .05;

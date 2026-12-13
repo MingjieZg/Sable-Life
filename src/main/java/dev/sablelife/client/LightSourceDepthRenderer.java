@@ -1,5 +1,6 @@
 package dev.sablelife.client;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -10,7 +11,6 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.logging.LogUtils;
 import dev.sablelife.SableLife;
-import dev.sablelife.compat.OptionalMod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
@@ -30,11 +30,9 @@ import org.lwjgl.opengl.GL30;
 import java.io.IOException;
 import java.util.List;
 
-/** Depth-based lighting after Iris composites the level, when Veil's dynamic buffers are unavailable. */
+/** Depth-based lighting on the main framebuffer after the level is composited. */
 @EventBusSubscriber(modid = SableLife.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
 public final class LightSourceDepthRenderer {
-    private static final String VEIL_WITH_IRIS_BUFFER_GUARD = "4.3.2";
-    private static final String TESTED_IRIS = "1.8.14-beta.1+mc1.21.1";
     private static final VertexFormat FORMAT = DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP;
     private static final ScreenRect FULL_SCREEN = new ScreenRect(-1, -1, 1, 1);
     // Keep the encoded radius within signed UV2 shorts, matching light_source_depth.vsh.
@@ -45,25 +43,27 @@ public final class LightSourceDepthRenderer {
 
     private LightSourceDepthRenderer() {}
 
-    private static final class Profile {
-        static final boolean SUPPORTED = VEIL_WITH_IRIS_BUFFER_GUARD.equals(OptionalMod.version("veil"))
-                && TESTED_IRIS.equals(OptionalMod.version("iris"));
+    static boolean useFallback() {
+        // Keep this path available with Iris installed even while the player has shaders turned off.
+        return shader != null && !failed && ShaderParticleCompat.packStateAvailable()
+                && usableDepth(Minecraft.getInstance().getMainRenderTarget());
     }
 
-    static boolean useFallback() {
-        return Profile.SUPPORTED && ShaderParticleCompat.packStateAvailable();
+    private static boolean usableDepth(RenderTarget target) {
+        return target != null && target.getDepthTextureId() > 0 && target.width > 0 && target.height > 0;
     }
 
     @SubscribeEvent
     public static void registerShader(RegisterShadersEvent event) {
-        if (!Profile.SUPPORTED) return;
+        shader = null;
+        if (!ShaderParticleCompat.reload()) return;
         try {
             var id = ResourceLocation.fromNamespaceAndPath(SableLife.MOD_ID, "light_source_depth");
             event.registerShader(new ShaderInstance(event.getResourceProvider(), id, FORMAT), loaded -> {
                 shader = loaded;
                 failed = false;
             });
-        } catch (IOException | RuntimeException unavailable) {
+        } catch (IOException | RuntimeException | LinkageError unavailable) {
             shader = null;
             LogUtils.getLogger().warn("Sable Life light source depth shader could not load", unavailable);
         }
@@ -95,7 +95,7 @@ public final class LightSourceDepthRenderer {
     static void render(RenderLevelStageEvent event, List<LightSourceClient.VisibleLight> visible, int count, double time) {
         if (shader == null || failed || count == 0) return;
         var target = Minecraft.getInstance().getMainRenderTarget();
-        if (target.getDepthTextureId() <= 0 || target.width <= 0 || target.height <= 0
+        if (!usableDepth(target)
                 || GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING) != target.frameBufferId) return;
 
         var camera = event.getCamera().getPosition();
@@ -149,13 +149,19 @@ public final class LightSourceDepthRenderer {
             shader.safeGetUniform("InverseViewport").set(1F / target.width, 1F / target.height);
             RenderSystem.setShader(() -> shader);
             BufferUploader.drawWithShader(mesh);
-        } catch (RuntimeException unsupported) {
-            failed = true;
-            destroyCopy();
-            LogUtils.getLogger().warn("Sable Life light source depth pass could not render", unsupported);
         } finally {
             old.restore();
         }
+    }
+
+    static void disable(Throwable failure) {
+        failed = true;
+        try {
+            release();
+        } catch (RuntimeException | LinkageError cleanupFailure) {
+            if (cleanupFailure != failure) failure.addSuppressed(cleanupFailure);
+        }
+        LogUtils.getLogger().warn("Sable Life light source depth pass could not render", failure);
     }
 
     private static void vertex(VertexConsumer batch, Vector4f center, int rgb, int brightness, int radius, float x, float y) {

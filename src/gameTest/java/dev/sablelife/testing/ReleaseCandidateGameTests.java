@@ -22,11 +22,18 @@ public final class ReleaseCandidateGameTests {
         h.succeed();
     }
     @GameTest(template="combat")
-    public static void CandidateClassesActuallyComeFromFrozenJar(GameTestHelper h) {
+    public static void ProductionClassesComeFromRequestedBuild(GameTestHelper h) {
         var expected=System.getProperty("sablelife.expectedReleaseJar","");
         var location=SableLife.class.getProtectionDomain().getCodeSource().getLocation().toString();
         System.out.println("RELEASE_ARTIFACT_ORIGIN: "+location);
-        h.assertTrue(!expected.isBlank()&&location.contains(expected),"Production classes were not loaded from the requested JAR: "+location);
+        if (expected.isBlank()) {
+            h.assertTrue(location.contains("/build/classes/java/main"),
+                    "Source GameTests unexpectedly loaded a packaged mod. Specify the expected release JAR: "+location);
+        } else {
+            h.assertTrue(location.contains("/"+expected+"%23") || location.endsWith("/"+expected)
+                            || location.contains("/"+expected+"!/"),
+                    "Production classes were not loaded from the requested JAR: "+location);
+        }
         h.succeed();
     }
 

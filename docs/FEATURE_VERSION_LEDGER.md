@@ -356,3 +356,34 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 180. 0.1.500。Java 附属可注册 Move Set 条件，按招式独立启用，服务端判定并支持优先打断。保存使用稳定的附属 ID。 / Java addons can register Move Set conditions with per-move toggles and server-side evaluation for selection and Priority interruption. Enabled conditions are saved by stable addon ID.
 
 第 173 项的界面调整。脚底保护区自动保存设置，编辑页预览后打开核心可回到同一保护区的编辑页。手册修订 317。 / UI adjustment to entry 173. Foot protection areas save automatically. Previewing from the editor returns to that area's editor when the core is reopened. Manual revision 317.
+
+181. 0.1.502。高度控制模块，默认离地 10 格，支持跟随目标、水下潜深、介质限制、提前侦测和自然浮动。 / 0.1.502. Altitude Control defaults to 10 blocks of ground clearance and supports target following, dive depth, medium restrictions, look ahead and natural bobbing.
+
+182. 0.1.502。信号接触传感器增加射线测距、液面检测、距离强度输出及命中预览。手册修订 318。 / 0.1.502. Signal Contact Sensor adds ray distance, liquid surface detection, distance strength and a hit preview. Manual revision 318.
+
+183. 0.1.502。内置模块开关容量扩展到 256 种，保留原有顺序和低 64 位查询接口。每核心的安装数量限制独立配置。 / 0.1.502. Built-in availability tracking supports 256 types, retaining existing order and the first 64-bit query. Per-core installation limits remain separate.
+184. 0.1.502。招式表可单独忽略目标与生命阶段，保留地形、移动、无线频道、上一招结果、伤害与附属条件。 / 0.1.502. Move sets can skip target and HP phase checks while retaining terrain, motion, channel, previous result, damage and addon conditions.
+185. 0.1.502。自动朝向支持独立开关水平和垂直追踪，可保持航向只调整俯仰。 / 0.1.502. Auto facing supports independent horizontal and vertical tracking, including pitch-only tracking.
+186. 0.1.502。目标对准可单独关闭左右修正，保留前后对准强度。 / 0.1.502. Target alignment can disable horizontal corrections independently of forward and backward signals.
+187. 0.1.502。陀螺仪可分别控制俯仰稳定和侧倾稳定，并预览单轴倾角范围。 / 0.1.502. Gyroscope offers independent pitch and roll stabilization and a single-axis tilt preview.
+188. 0.1.502。悬停锚点独立锁定偏航、俯仰和侧倾，转向与扶正可使用未锁定的轴。 / 0.1.502. Hover anchor can lock yaw, pitch and roll independently while steering and stabilization use free axes.
+
+189. 0.1.512。自然生成支持露天、地表、洞穴和水下环境。水下深度按蓝图顶端计算，完整蓝图须沉入水面以下并避开水底。手册修订 321。 / 0.1.512. Natural spawning supports Open sky, Surface, Cave and Underwater. Underwater depth is measured to the top of the blueprint, and the whole volume must fit below the surface with clearance above the bottom. Manual revision 321.
+190. 0.1.512。跨阶辅助支持自动判定或最多 32 个自选子结构，可独立导入脚底保护区。手册修订 322。 / 0.1.512. Step Assist supports automatic detection or up to 32 selected substructures and independent import from foot protection. Manual revision 322.
+191. 0.1.512。招式条件显示数值上限，地形障碍检测最远 64 格，远处标记后可返回原条件页。 / 0.1.512. Move Set conditions show input limits, support terrain checks up to 64 blocks and restore the conditions page after distant marking.
+
+192. 0.1.512。自然生成管理页显示等待加载的清理任务，可查看一个待清理对象最后记录的维度与位置。 / 0.1.512. Natural spawn managers can see when cleanup is waiting for a load and check the last known dimension and position of one pending object.
+
+193. 0.1.518。跨阶辅助增加物理抬升，向接触台阶的部件施加向上的力。整体抬升仍为默认方式。手册修订 323。额外抬升高度可独立调节，手册修订 326。直线移动可沿锚点未锁定的位置轴移动，并可配合独立跨阶辅助，手册修订 327。 / 0.1.518. Step Assist can apply an upward impulse to parts that meet a step. Whole-body lift remains the default. Manual revision 323. Extra lift height is adjustable independently of the step limit in manual revision 326. Linear movement supports unlocked anchor axes and independent Step Assist in manual revision 327.
+
+194. 0.1.518。悬停锚点的弹性固定支持每轴 0–90° 的旋转偏移和回正，默认 0° 保留原旋转锁。手册修订 324。 / 0.1.518. Hover Anchor supports elastic return with 0–90° of travel per locked rotation axis. The default 0° retains rigid rotation locks. Manual revision 324.
+
+195. 0.1.518。招式目标要求新增「无需目标」和「仅无目标时」，默认显示当前判定，优先招式可按目标有无打断。手册修订 325。 / 0.1.518. Per-move target requirements now include Ignore target and No target only. Default displays the effective requirement. Priority moves can interrupt on target presence or absence. Manual revision 325.
+
+196. 0.1.518。直线移动关闭重力后，陀螺仪仍能在行进中扶正机身。 / 0.1.518. Gyroscope can level the body during Travel with gravity off.
+
+197. 0.1.518。水平行进可同时由高度控制调节升降，支持强制移动。 / 0.1.518. Altitude control can adjust height during horizontal Travel, including forced movement.
+
+198. 0.1.518。陀螺仪扶正期间，自动朝向可继续水平追踪。仅纠正侧倾时也能垂直追踪。手册修订 328。 / 0.1.518. Auto facing can track horizontally during gyroscope recovery and vertically during roll-only correction. Manual revision 328.
+
+199. 0.1.518。标记音效跟随部件移动和旋转，延迟音层按起播时的位置播放，兼容旧蓝图。 / 0.1.518. Marked sounds follow moving and rotating parts. Delayed layers use the current position, including on existing blueprints.

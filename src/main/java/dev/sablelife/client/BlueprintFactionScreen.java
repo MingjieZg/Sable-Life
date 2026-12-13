@@ -219,6 +219,8 @@ final class BlueprintFactionScreen extends Screen {
         create = button(tr("bp_create_confirm"), left + 10, actionTop(), actionWidth, () -> createFaction(revision));
         create.active = canCreate && !name.isBlank();
         if (!canCreate && editable) create.setTooltip(Tooltip.create(tr("bp_use_mapping")));
+        else if (canCreate && menu.snapshot().getBoolean("CreatesServerFaction"))
+            create.setTooltip(Tooltip.create(tr("create_server_help")));
         if (pending) addSkip(revision, actionWidth);
     }
 

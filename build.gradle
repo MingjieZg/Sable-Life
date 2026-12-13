@@ -380,7 +380,9 @@ neoForge {
             client()
             sourceSet = sourceSets.gameTest
             loadedMods = [mods.sablelife, mods.sablelife_tests]
-            gameDirectory = file('runs/adaptive-dashboard-preview')
+            def altitudePreview = providers.gradleProperty('altitudePreview').getOrElse('false')
+            gameDirectory = file(altitudePreview == 'true' ? 'runs/altitude-dashboard-preview' : 'runs/adaptive-dashboard-preview')
+            systemProperty 'sablelife.altitudePreview', altitudePreview
             systemProperty 'sablelife.adaptiveDashboardPreview', 'true'
             systemProperty 'sablelife.signalDashboardPreview', providers.gradleProperty('signalDashboardPreview').getOrElse('false')
             systemProperty 'sablelife.surfaceImpactPreview', providers.gradleProperty('surfaceImpactPreview').getOrElse('false')
@@ -638,7 +640,9 @@ neoForge {
                 'sablelife_particle_tests', 'sablelife_quake_tests', 'sablelife_redstone_core_tests',
                 'sablelife_sound_tests', 'sablelife_plot_read_tests', 'sablelife_sensor_facing_tests',
                 'sablelife_priority_tests', 'sablelife_owner_tests', 'sablelife_terrain_melee_tests',
-                'sablelife_release_candidate_tests', 'sablelife_sight_lifecycle_tests', 'sablelife_weapon_sight_tests',
+                'sablelife_release_candidate_tests',
+                'sablelife_altitude_tests', 'sablelife_contact_tests', 'sablelife_physical_motion_tests',
+                'sablelife_module_policy_tests', 'sablelife_sight_lifecycle_tests', 'sablelife_weapon_sight_tests',
                 'sablelife_plot_cache_tests', 'sablelife_editor_revision_tests',
             ].join(','))
         }
@@ -658,7 +662,7 @@ def exampleAddonJar = tasks.register('exampleAddonJar', Jar) {
 tasks.register('apiDemoAddonJar', Jar) {
     from sourceSets.apiDemoAddon.output
     archiveBaseName = 'sablelife-api-demo-addon'
-    archiveVersion = '1.0.1'
+    archiveVersion = '1.0.2'
 }
 
 dependencies {

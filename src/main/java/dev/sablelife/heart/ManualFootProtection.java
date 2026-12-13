@@ -314,22 +314,31 @@ public final class ManualFootProtection {
                 return false;
             var body = area.first.body(heart);
             if (body == null || body.isRemoved()) return false;
-            var box = previewBounds(area, body);
-            if (box == null) return false;
-            var eye = SableBodyProbe.toWorld(viewer.level(), viewer.getEyePosition());
-            var pose = body.logicalPose();
-            var localEye = pose.transformPositionInverse(eye);
-            var nearest = new Vec3(Math.clamp(localEye.x, box.minX, box.maxX), Math.clamp(localEye.y, box.minY, box.maxY),
-                    Math.clamp(localEye.z, box.minZ, box.maxZ));
-            if (eye.distanceToSqr(pose.transformPosition(nearest)) > MarkingSessions.PREVIEW_RANGE * MarkingSessions.PREVIEW_RANGE)
-                return false;
-            MarkOutline.send(viewer, MarkOutline.Kind.VOLUME, 0x6BEEC0, MarkOutline.box(
-                    new Vec3(box.minX, box.minY, box.minZ), new Vec3(box.maxX, box.maxY, box.maxZ),
-                    pose::transformPosition));
-            return true;
+            return drawBounds(viewer, body, previewBounds(area, body));
         });
         if (shown) dev.sablelife.module.CoreEditorPosition.rememberPreview(heart, player.getUUID(),
                 new dev.sablelife.module.CoreEditorPosition.PreviewReturn(null, id, returnToEditor));
         return shown;
+    }
+
+    public static boolean previewPart(ServerPlayer viewer, SubLevel body) {
+        var box = body.getPlot().getBoundingBox();
+        return box != null && drawBounds(viewer, body,
+                new AABB(box.minX(), box.minY(), box.minZ(), box.maxX()+1., box.maxY()+1., box.maxZ()+1.));
+    }
+
+    private static boolean drawBounds(ServerPlayer viewer, SubLevel body, AABB box) {
+        if (box == null) return false;
+        var eye = SableBodyProbe.toWorld(viewer.level(), viewer.getEyePosition());
+        var pose = body.logicalPose();
+        var localEye = pose.transformPositionInverse(eye);
+        var nearest = new Vec3(Math.clamp(localEye.x, box.minX, box.maxX), Math.clamp(localEye.y, box.minY, box.maxY),
+                Math.clamp(localEye.z, box.minZ, box.maxZ));
+        if (eye.distanceToSqr(pose.transformPosition(nearest)) > MarkingSessions.PREVIEW_RANGE * MarkingSessions.PREVIEW_RANGE)
+            return false;
+        MarkOutline.send(viewer, MarkOutline.Kind.VOLUME, 0x6BEEC0, MarkOutline.box(
+                new Vec3(box.minX, box.minY, box.minZ), new Vec3(box.maxX, box.maxY, box.maxZ),
+                pose::transformPosition));
+        return true;
     }
 }

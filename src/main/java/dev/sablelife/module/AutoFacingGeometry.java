@@ -35,6 +35,26 @@ public final class AutoFacingGeometry {
         double angle=2*Math.acos(Math.min(1,Math.abs(delta.w)));
         return angle<1e-9?new Quaterniond():new Quaterniond().slerp(delta,Math.min(1,Math.toRadians(maximumDegrees)/angle));
     }
+    /** Match elevation around a horizontal axis perpendicular to the marked heading. */
+    public static Quaterniond pitchOnly(Vec3 front, Vec3 desired, Vec3 markedUp, double upOffset, double maximumDegrees) {
+        double distance = desired.length();
+        if (distance < 1e-5) return null;
+        double flat = front.horizontalDistance();
+        // A vertical face has no azimuth. Use its own up direction to choose the plane, never the target's bearing.
+        var heading = flat < 1e-8
+                ? new Vec3(markedUp.x, 0, markedUp.z).normalize().scale(front.y > 0 ? -1 : 1)
+                : new Vec3(front.x / flat, 0, front.z / flat);
+        var pitchUp = heading.scale(-front.y).add(0, flat, 0);
+        double offset = upOffset * markedUp.dot(pitchUp);
+        if (Math.abs(offset) >= distance) return null;
+        double elevation = Math.atan2(desired.y, desired.horizontalDistance()) - Math.asin(offset / distance);
+        // Retain a horizontal projection straight above/below so the next step can recover the same heading.
+        double limit = Math.PI / 2 - 1e-6;
+        double delta = Math.clamp(elevation, -limit, limit) - Math.atan2(front.y, flat);
+        double step = Math.toRadians(maximumDegrees);
+        return new Quaterniond().rotateAxis(Math.clamp(delta, -step, step), -heading.z, 0, heading.x);
+    }
+
     public static AABB rotatedBox(AABB box,Vec3 pivot,Quaterniond rotation){
         AABB result=null;
         for(int x=0;x<2;x++)for(int y=0;y<2;y++)for(int z=0;z<2;z++){

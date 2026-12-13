@@ -167,8 +167,21 @@ public final class PhysicalMotionGameTests {
         for(var m:List.of(p,d)){table.moveSet().edit("action_add",0,"0|"+m.id(),f.core.modules());m.edit("enabled",1,"");}
         d.edit("dampDown",100,"");table.moveSet().edit("action_duration",.5,"0|0",f.core.modules());table.moveSet().edit("action_duration",.5,"0|1",f.core.modules());
         table.moveSet().edit("dispatchRest",200,"0",f.core.modules());
-        h.runAfterDelay(4,()->{p.edit("propStrength",f.mass()*2,"");table.edit("enabled",1,"");});
-        h.runAfterDelay(16,()->{h.assertTrue(f.velocity().x>0,"Move Set never activated propulsion");h.assertTrue(f.core.modules().moveActivation(p.id())!=0,"Move Set did not record activation");p.edit("enabled",0,"");d.edit("enabled",0,"");table.edit("enabled",0,"");h.succeed();});
+        h.runAfterDelay(4,()->{
+            p.edit("propStrength",f.mass()*2,"");
+            table.edit("enabled",1,"");
+            f.core.modules().changed(); // The normal editor invalidates the compiled Move Set order.
+        });
+        h.runAfterDelay(9,()->{
+            h.assertTrue(f.velocity().x>0,"Move Set never activated propulsion");
+            for (var m:List.of(p,d)) h.assertTrue(HeartModules.triggered(m,f.core),"Action missing during active window");
+        });
+        h.runAfterDelay(16,()->{
+            for (var m:List.of(p,d)) h.assertTrue(!HeartModules.triggered(m,f.core),"Action still powered after its duration");
+            p.edit("enabled",0,"");d.edit("enabled",0,"");table.edit("enabled",0,"");
+            f.core.modules().changed();
+            h.succeed();
+        });
     }
     @GameTest(template="combat",batch="physical_editor") public static void EditorRejectsUnauthorizedStaleAndOversizedRequests(GameTestHelper h){
         var f=fixture(h,0,false);var m=add(f,"propulsion",Direction.NORTH);var player=TestActors.creative(h.getLevel());

@@ -337,6 +337,33 @@ public final class RedstonePreviewGameTests {
 
  private static VirtualModule navigation(HeartBlockEntity c){var m=c.modules().add("navigation");m.anchors(List.of(ModuleAnchor.create(c,c.getBlockPos(),Direction.NORTH)));m.edit("target",1,"");m.edit("lineOfSight",1,"");m.edit("deadZone",0,"");m.edit("pitchDeadZone",0,"");for(int i=0;i<TargetNavigation.DIRECTIONS.size();i++)m.edit("navigation"+TargetNavigation.DIRECTIONS.get(i)+"Channel",i+1,"");return m;}
  private static void channels(HeartBlockEntity c){for(int i=0;i<6;i++){int n=c.wireless().add();c.wireless().channel(n).set(0,1);c.wireless().channel(n).set(6,3);}}
+ @GameTest(template="combat",batch="alignment_axis_control")
+ public static void HorizontalSwitchOnlyWithdrawsOwnLeftRightCorrections(GameTestHelper h) {
+  var c=fixture(h);channels(c);var m=navigation(c);
+  var player=TestActors.creative(h.getLevel());c.tryActivate(player);
+  var center=m.anchors().getFirst().world(c,false);
+  var cow=net.minecraft.world.entity.EntityType.COW.create(h.getLevel());
+  cow.setNoAi(true);cow.setNoGravity(true);cow.setPos(center.add(-6,4,-6));h.getLevel().addFreshEntity(cow);
+  try {
+   c.modules().events().tick(c);
+   int left=c.wireless().output(0),up=c.wireless().output(2),forward=c.wireless().output(4);
+   h.assertTrue(left>3&&up>0&&forward>0&&m.value("horizontalTracking")==1,"Missing original output");
+   c.wireless().programOutputs("shared",Map.of(0,3));
+   h.assertTrue(!m.edit("horizontalTracking",2,"")&&m.edit("horizontalTracking",0,""),"Horizontal toggle validation");
+   h.assertTrue(ModulePreset.create(m.save()).value("horizontalTracking")==0,"Preset lost switch");
+   c.modules().events().tick(c);
+   h.assertTrue(c.wireless().output(0)==3&&c.wireless().output(1)==0&&c.wireless().output(2)==up
+           &&c.wireless().output(4)==forward,"Switch lost other outputs");
+   h.assertTrue(h.getLevel().getSignal(c.getBlockPos(),Direction.EAST)==0,"Left face remained on");
+   m.edit("navigationInvert",1,"");c.modules().events().tick(c);
+   h.assertTrue(c.wireless().output(1)==0&&c.wireless().output(3)==up&&c.wireless().output(5)==forward,"Inverted output");
+   m.edit("verticalTracking",0,"");c.modules().events().tick(c);
+   h.assertTrue(c.wireless().output(3)==0&&c.wireless().output(5)==forward,"Bearing lost with both axes off");
+   m.edit("horizontalTracking",1,"");c.modules().events().tick(c);
+   h.assertTrue(c.wireless().output(1)==left,"Horizontal output failed to resume");
+   h.succeed();
+  } finally {cow.discard();c.modules().events().clear();}
+ }
  @GameTest(template="combat",batch="alignment_channels")
  public static void DirectionChannelsPreserveAnalogStrengthReverseAndFeedSignalTurning(GameTestHelper h){
   var c=fixture(h);channels(c);var m=navigation(c);var turn=c.modules().add("signal_turn");turn.anchors(m.anchors());for(int i=0;i<4;i++)turn.edit(ModuleSignalTurn.DIRECTIONS.get(i)+"Channel",i+1,"");var player=TestActors.creative(h.getLevel());c.tryActivate(player);var center=m.anchors().getFirst().world(c,false);var cow=net.minecraft.world.entity.EntityType.COW.create(h.getLevel());cow.setNoAi(true);cow.setNoGravity(true);h.getLevel().addFreshEntity(cow);int previous=16;

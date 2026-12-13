@@ -332,6 +332,14 @@ public final class BodyCombatGameTests {
         helper.assertTrue(player.keys.contains("message.sablelife.status"), "Normal right click did not inspect");
         player.keys.clear();
         player.setShiftKeyDown(true);
+        // A mod may route a wrench click to the default block interaction even while sneaking.
+        for (var hand : InteractionHand.values()) {
+            player.setItemInHand(hand, com.simibubi.create.AllItems.WRENCH.asStack());
+            var result = heart.getBlockState().useWithoutItem(helper.getLevel(), player, hit);
+            helper.assertTrue(!result.consumesAction() && !heart.operational() && player.keys.isEmpty(),
+                    "Sneaking with a wrench activated the core: " + hand);
+            player.setItemInHand(hand, net.minecraft.world.item.ItemStack.EMPTY);
+        }
         heart.getBlockState().useWithoutItem(helper.getLevel(), player, hit);
         helper.assertTrue(player.keys.contains("message.sablelife.activated"), "Sneak right click did not activate");
         heart.damage(20);

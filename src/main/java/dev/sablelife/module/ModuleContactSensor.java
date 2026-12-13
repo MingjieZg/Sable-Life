@@ -50,7 +50,19 @@ public final class ModuleContactSensor {
             state.revision = heart.modules().revision();
             if(state.failed) { data.putBoolean("Error",true); continue; }
             ContactSensorQuery.Result result;
-            try { result = ContactSensorQuery.query(level, heart, module); }
+            boolean ray = module.value("contactMethod") == 1;
+            int mode = (int)module.value(ray ? "rayOutput" : "contactOutputMode");
+            int strength = (int)module.value("sensorPower");
+            try {
+                if (ray) {
+                    var hit = ContactRay.query(level, heart, module);
+                    result = new ContactSensorQuery.Result(hit.detected(), Set.of(), hit.complete());
+                    if (hit.detected()) {
+                        data.putDouble("RayDistance", hit.distance());
+                        if (mode == 2) strength = ModuleEvents.distanceStrength(hit.distance(), 0, module.value("rayRange"));
+                    }
+                } else result = ContactSensorQuery.query(level, heart, module);
+            }
             catch(RuntimeException failure) {
                 state.failed=true; state.until=0; data.putBoolean("Error",true);
                 com.mojang.logging.LogUtils.getLogger().warn("Contact Sensor {} stopped after a query error; toggle or edit this sensor to retry",module.id(),failure);
@@ -58,6 +70,7 @@ public final class ModuleContactSensor {
             }
             data.putBoolean("Limited", !result.complete());
             boolean contact = result.touching() || !result.projectiles().isEmpty();
+            // An incomplete sample is not a release. Keep the last confirmed edge and pulse deadline.
             if (result.complete()) {
                 var previousProjectiles = state.projectiles;
                 boolean entered = result.touching() && !state.touching || result.projectiles().stream().anyMatch(id -> !previousProjectiles.contains(id));
@@ -67,11 +80,11 @@ public final class ModuleContactSensor {
                 }
                 state.touching = result.touching(); state.projectiles = result.projectiles();
             }
-            boolean active = module.value("contactOutputMode") == 0 ? result.complete() && contact : now < state.until;
+            boolean active = mode != 1 ? result.complete() && contact : now < state.until;
             data.putBoolean("Contact", contact); data.putBoolean("Active", active);
             data.putInt("Remaining", (int)Math.max(0, state.until - now));
             if (active) {
-                int selected = (int)module.value("sensorChannel") - 1, power = (int)module.value("sensorPower");
+                int selected = (int)module.value("sensorChannel") - 1, power = strength;
                 outputs.merge(selected, power, Math::max); ChannelDiagnostics.record(trace, module.id(), selected, power);
             }
         }

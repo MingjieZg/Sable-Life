@@ -92,7 +92,9 @@ final class InspectionGeometry {
             }
             case "contact_sensor" -> {
                 var frame = ContactSensorGeometry.frame(heart,module);
-                out.add(atWorld(heart,mark,BOX,frame.center(),frame.half(),frame.rotation(),false));
+                if (module.value("contactMethod") == 1)
+                    out.add(atWorld(heart,mark,ARROW,frame.center(),uniformly(module.value("rayRange")),aim(ContactRay.direction(module,frame)),false));
+                else out.add(atWorld(heart,mark,BOX,frame.center(),frame.half(),frame.rotation(),false));
             }
             case "sensor" -> {
                 double radius = module.value("radius");
@@ -143,7 +145,8 @@ final class InspectionGeometry {
             case "navigation" -> {
                 var front = TargetNavigation.front(module);
                 for (var direction : List.of(front, front.getClockWise(), front.getCounterClockWise(), front.getOpposite(), Direction.UP, Direction.DOWN))
-                    arrow(out, mark, Vec3.ZERO, Vec3.atLowerCornerOf(direction.getNormal()), direction == front ? 3 : 2.4);
+                    if (TargetNavigation.previewDirection(module, direction))
+                        arrow(out, mark, Vec3.ZERO, Vec3.atLowerCornerOf(direction.getNormal()), direction == front ? 3 : 2.4);
                 if (!TargetNavigation.worldPoint(module)) {
                     sphere(out, mark, Vec3.ZERO, module.value("radius"));
                     sphere(out, mark, Vec3.ZERO, module.value("innerRadius"));
@@ -154,8 +157,15 @@ final class InspectionGeometry {
                 out.add(make(ARROW, mark, null, true, Vec3.ZERO, uniformly(2.6), aim(down)));
                 if (module.gyroDown() != null) arrow(out, mark, Vec3.ZERO, module.gyroDown(), 2.2);
                 double angle = Math.toRadians(module.value("gyroTilt"));
-                out.add(atWorld(heart, mark, RING, origin.add(0, -2 * Math.cos(angle), 0),
-                        uniformly(2 * Math.sin(angle)), aim(UP), true));
+                var mode = ModuleGyroscope.mode(module);
+                if (mode == ModuleGyroscope.Mode.BOTH) {
+                    out.add(atWorld(heart, mark, RING, origin.add(0, -2 * Math.cos(angle), 0),
+                            uniformly(2 * Math.sin(angle)), aim(UP), true));
+                } else {
+                    var alignment = ModuleGyroscope.alignment(heart, module, mode);
+                    if (alignment != null) for (int sign : new int[]{-1, 1})
+                        out.add(atWorld(heart, mark, ARROW, origin, uniformly(2), aim(alignment.boundary(sign * angle)), true));
+                }
             }
             case "propulsion" -> {
                 var frame=PhysicsModuleSupport.frame(heart,module);

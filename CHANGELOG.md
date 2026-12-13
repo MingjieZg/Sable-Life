@@ -1,3 +1,16 @@
+## 0.1.518
+
+Changes since the 0.1.500 stable release.
+
+- Move Sets support patrol and combat in the same set with per-move target requirements. Terrain checks reach 64 blocks.
+- Step Assist offers whole-body and physical lifts. Altitude control, contact sensing and independent rotation controls support flying and swimming builds.
+- Natural spawn rules support cave and underwater placement. Existing rules keep their placement behavior.
+- Moving sounds follow their marked parts, including delayed layers. Impacts and explosions stay at their original location.
+- Blueprint faction assignment restores the normal controls. New admin-created blueprint factions show the server as creator.
+- Fixed a crash when switching languages repeatedly. Updated Light Source and Walker Remote compatibility checks. API Demo 1.0.2 supports later Sable Life builds.
+
+[English update list by feature](docs/UPDATE_0.1.320_TO_CURRENT_EN.md#01518) · [中文分类更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md#01518)
+
 ## 0.1.500
 
 Changes since the 0.1.440 stable release.

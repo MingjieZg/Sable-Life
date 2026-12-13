@@ -14,7 +14,14 @@ public final class MobFreezeGameTests {
     private static PlayerFreeze.Source source(){return new PlayerFreeze.Source(UUID.randomUUID(),UUID.randomUUID());}
     @GameTest(template="combat") public static void SelectorAndTargetOriginRespectMobsAndExcludeLives(GameTestHelper h){
         var c=SlashGuardGameTests.core(h);var m=c.modules().add("freeze");var at=TargetCastOrigin.searchOrigin(c,m).add(7,5,0);var p=pig(h,at,false);var player=new SlashGuardGameTests.Defender(h.getLevel());
-        h.assertTrue(m.value("freezeTarget")==0&&!ModuleFreeze.matches(p,m)&&ModuleFreeze.matches(player,m),"Old player default changed");m.edit("freezeTarget",1,"");m.edit("releasePosition",1,"");h.assertTrue(ModuleFreeze.matches(p,m)&&!ModuleFreeze.matches(player,m)&&TargetCastOrigin.points(c,m).getFirst().distanceTo(p.getBoundingBox().getCenter())<1e-8,"Mob-only target cast failed");m.edit("freezeTarget",2,"");h.assertTrue(VirtualModule.load(m.save()).value("freezeTarget")==2&&ModulePreset.create(m.save()).value("freezeTarget")==2,"Target filter lost in save/preset");
+        h.assertTrue(m.value("freezeTarget")==2 && ModuleFreeze.matches(player,m) && ModuleFreeze.matches(p,m),
+                "New module should allow both target categories");
+        var saved = m.save();
+        saved.getCompound("Settings").remove("freezeTarget");
+        var legacy = VirtualModule.load(saved);
+        h.assertTrue(legacy.value("freezeTarget")==0 && ModuleFreeze.matches(player,legacy) && !ModuleFreeze.matches(p,legacy),
+                "Missing legacy setting must retain player-only targeting");
+        m.edit("freezeTarget",1,"");m.edit("releasePosition",1,"");h.assertTrue(ModuleFreeze.matches(p,m)&&!ModuleFreeze.matches(player,m)&&TargetCastOrigin.points(c,m).getFirst().distanceTo(p.getBoundingBox().getCenter())<1e-8,"Mob-only target cast failed");m.edit("freezeTarget",2,"");h.assertTrue(VirtualModule.load(m.save()).value("freezeTarget")==2&&ModulePreset.create(m.save()).value("freezeTarget")==2,"Target filter lost in save/preset");
         c.tryActivate(TestActors.creative(h.getLevel()));var proxy=ModuleTargets.query(h.getLevel(),UUID.randomUUID(),dev.sablelife.ownership.LoadedCoreIndex.bounds(c).inflate(1),e->e.getUUID().equals(c.creatureId())).stream().filter(e->e instanceof ModuleTargets.LifeTarget).findFirst().orElseThrow();h.assertTrue(!ModuleFreeze.matches(proxy,m),"Mechanical life admitted");p.discard();h.succeed();
     }
     @GameTest(template="combat") public static void ActualCylinderAndRectangleFreezeMobVolumes(GameTestHelper h){

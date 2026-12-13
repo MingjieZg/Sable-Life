@@ -26,8 +26,23 @@ public final class ContactSensorGeometry {
     public static void preview(ServerPlayer player, HeartBlockEntity heart, VirtualModule module) {
         if (!java.util.List.of("valid", "disabled").contains(HeartModules.status(module, heart))) return;
         var f = frame(heart, module);
+        if (module.value("contactMethod") == 1) {
+            var dir = ContactRay.direction(module, f);
+            double length = module.value("rayRange");
+            MarkOutline.send(player, MarkOutline.Kind.DETAIL, 0xAD75DF, PhysicsModuleSupport.arrow(f.center,dir,length));
+            dot(player,f.center,0xAD75DF);
+            dot(player,f.center.add(dir.scale(length)),0xAD75DF);
+            var hit = ContactRay.preview(player.serverLevel(),heart,module);
+            if (hit.detected()) dot(player,f.center.add(dir.scale(hit.distance())),0xFFCA45);
+            return;
+        }
         MarkOutline.send(player, MarkOutline.Kind.DETAIL, 0xAD75DF, MarkOutline.box(f.half.scale(-1), f.half,
                 point -> f.center.add(ContactBox.rotate(f.rotation, point))));
+    }
+
+    static void dot(ServerPlayer player, Vec3 center, int color) {
+        var half = new Vec3(.12,.12,.12);
+        MarkOutline.send(player,MarkOutline.Kind.DETAIL,color,MarkOutline.box(half.scale(-1),half,center::add));
     }
 
     private ContactSensorGeometry() {}

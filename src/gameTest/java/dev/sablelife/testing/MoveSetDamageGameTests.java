@@ -10,6 +10,8 @@ import dev.sablelife.module.HeartDashboardMenu;
 import dev.sablelife.module.HeartModules;
 import dev.sablelife.module.MarkingSessions;
 import dev.sablelife.module.ModuleAnchor;
+import dev.sablelife.module.ModuleArena;
+import dev.sablelife.module.ModuleMoveSet;
 import dev.sablelife.module.ModuleCombat;
 import dev.sablelife.module.ModuleNetworking;
 import dev.sablelife.module.MoveRules;
@@ -50,8 +52,17 @@ public final class MoveSetDamageGameTests {
 
     @GameTest(template = "combat", batch = "moveset_addon_condition", timeoutTicks = 35)
     public static void AddonConditionEnablesPriorityInterruptionOnlyForTheConfiguredMove(GameTestHelper h) {
+        checkAddonInterrupt(h, false);
+    }
+
+    @GameTest(template = "combat", batch = "moveset_addon_condition", timeoutTicks = 35)
+    public static void RoamingAddonCanInterruptWithoutATarget(GameTestHelper h) {
+        checkAddonInterrupt(h, true);
+    }
+
+    private static void checkAddonInterrupt(GameTestHelper h, boolean roaming) {
         var f = fixture(h);
-        var id = ResourceLocation.fromNamespaceAndPath("sablelife_test", "a".repeat(49));
+        var id = ResourceLocation.fromNamespaceAndPath("sablelife_test", (roaming ? "r" : "a").repeat(49));
         h.assertTrue(id.toString().length() == MoveSetConditionRegistry.MAX_ID_LENGTH, "Incorrect boundary fixture");
         var approved = new AtomicBoolean();
         var seen = new AtomicBoolean();
@@ -66,6 +77,10 @@ public final class MoveSetDamageGameTests {
                     seen.set(true);
                     return approved.get();
                 }));
+        if (roaming) {
+            h.assertTrue(f.table().edit("ignoreConditions", 2, ""), "Could not enable roaming");
+            f.core().modules().changed();
+        }
         edit(h, f, MoveRules.ADDON_CONDITION, 1, "0|" + id);
         h.assertTrue(!request(h, f, MoveRules.ADDON_CONDITION, 1, "0|" + id + "a")
                         && !request(h, f, MoveRules.ADDON_CONDITION, 2, "0|" + id),
@@ -84,7 +99,8 @@ public final class MoveSetDamageGameTests {
         edit(h, f, "selection_mode", 1, "0");
         edit(h, f, INTERRUPT, 1, "0");
         var normal = f.core().modules().add("wireless_redstone");
-        normalMove(h, f, 1, normal, 3, 0);
+        if (roaming) add(h, f, 1, normal, 3, 0);
+        else normalMove(h, f, 1, normal, 3, 0);
         h.assertTrue(!f.table().moveSet().get(1).config().addonConditionEnabled(id), "Condition leaked to a different move");
         start(h, f);
         h.runAfterDelay(4, () -> {
@@ -92,6 +108,68 @@ public final class MoveSetDamageGameTests {
             approved.set(true);
             f.tick();
             h.assertTrue(!f.powered(normal) && f.powered(reaction), "True condition did not interrupt the active move");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "combat", batch = "moveset_addon_isolation")
+    public static void MissingAddonMethodDoesNotStopFallbackOrRunDuringSnapshots(GameTestHelper h) {
+        var f = fixture(h);
+        var bad = f.core().modules().add("wireless_redstone");
+        var good = f.core().modules().add("wireless_redstone");
+        add(h, f, 0, bad, 1, 1);
+        add(h, f, 1, good, 1, 1);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var broken = ResourceLocation.fromNamespaceAndPath("sablelife_test", "unlinked");
+        var healthy = ResourceLocation.fromNamespaceAndPath("sablelife_test", "healthy");
+        MoveSetConditionRegistry.register(new MoveSetConditionRegistry.Definition(broken, "test.broken", "",
+                Set.of(Core.HEART), context -> {
+                    calls.incrementAndGet();
+                    throw new NoSuchMethodError("Synthetic missing addon interface");
+                }));
+        MoveSetConditionRegistry.register(new MoveSetConditionRegistry.Definition(healthy, "test.healthy", "",
+                Set.of(Core.HEART), context -> true));
+        edit(h, f, MoveRules.ADDON_CONDITION, 1, "0|" + broken);
+        edit(h, f, MoveRules.ADDON_CONDITION, 1, "1|" + healthy);
+        edit(h, f, "selection_mode", 1, "0");
+        edit(h, f, INTERRUPT, 1, "0");
+        h.assertTrue(row(f,0).getString("Status").equals("conditions") && calls.get() == 0, "Editor ran the condition");
+        start(h,f);
+        h.runAfterDelay(5, () -> {
+            h.assertTrue(f.powered(good) && !f.powered(bad) && row(f,0).getString("Status").equals("conditions")
+                    && row(f,1).getString("Status").equals("ready"), "Broken condition blocked an unrelated addon or looked ready");
+            h.assertTrue(calls.get()==1 && f.table().moveSet().get(0).config().addonConditionEnabled(broken),
+                    "Broken condition was retried every tick or removed");
+            f.core().modules().changed();
+            f.tick();
+            h.assertTrue(calls.get()==2, "Condition was never retried after editing");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "combat", batch = "moveset_addon_recovery")
+    public static void TemporaryFailureAndFalsePredicateShowBlockedWithoutExtraCalls(GameTestHelper h) {
+        var f = fixture(h);
+        var out = f.core().modules().add("wireless_redstone");
+        add(h, f, 0, out, 1, 1);
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var enabled = new AtomicBoolean();
+        var id = ResourceLocation.fromNamespaceAndPath("sablelife_test", "temporary");
+        MoveSetConditionRegistry.register(new MoveSetConditionRegistry.Definition(id, "test.temporary", "",
+                Set.of(Core.HEART), context -> {
+                    if (calls.incrementAndGet() == 1) throw new IllegalStateException("Synthetic temporary addon failure");
+                    return enabled.get();
+                }));
+        edit(h, f, MoveRules.ADDON_CONDITION, 1, "0|" + id);
+        start(h, f);
+        h.runAfterDelay(3, () -> {
+            int before = calls.get();
+            h.assertTrue(before > 1 && row(f,0).getString("Status").equals("conditions")
+                    && calls.get()==before && !f.powered(out), "False predicate looked ready or snapshot ran its callback");
+            enabled.set(true);
+        });
+        h.runAfterDelay(6, () -> {
+            h.assertTrue(f.powered(out) && row(f,0).getString("Status").equals("ready"), "Condition never recovered");
             h.succeed();
         });
     }
@@ -121,6 +199,12 @@ public final class MoveSetDamageGameTests {
         f.core().modules().changed();
         start(h, f);
         h.assertTrue(!f.powered(output), "A move with a missing condition was allowed");
+        f.table().edit("ignoreConditions", 2, "");
+        f.core().modules().changed();
+        f.tick();
+        h.assertTrue(!f.powered(output) && row(f,0).getString("Status").equals("conditions")
+                        && f.table().moveSet().get(0).config().addonConditionEnabled(id),
+                "Roaming bypassed a missing addon or discarded its saved condition");
         f.table().edit("ignoreConditions", 1, "");
         f.core().modules().changed();
         f.tick();
@@ -358,6 +442,176 @@ public final class MoveSetDamageGameTests {
         level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
         f.tick();
         h.assertTrue(f.powered(stagger), "Both enabled conditions matched without starting the move");
+        h.succeed();
+    }
+
+    @GameTest(template = "combat", batch = "move_target_patrol", timeoutTicks = 65)
+    public static void PatrolYieldsToAnAttackAndResumesWithoutAChannel(GameTestHelper h) {
+        var f = fixture(h);
+        var core = f.core();
+        var patrol = core.modules().add("linear_movement");
+        patrol.anchors(List.of(ModuleAnchor.create(core,core.getBlockPos(),Direction.EAST)));
+        patrol.edit("linearMode",1,"");
+        patrol.edit("chargeTime",0,"");
+        patrol.edit("travelSpeed",1,"");
+        patrol.edit("interval",0,"");
+        var attack = core.modules().add("flame");
+        attack.anchors(List.of(ModuleAnchor.create(core,core.getBlockPos().east(),Direction.EAST)));
+        attack.edit("range",5,"");
+        attack.edit("flameSpeed",4,"");
+        attack.edit("damage",2,"");
+        attack.edit("burn",0,"");
+        add(h,f,0,attack,1,1);
+        add(h,f,1,patrol,4,1);
+        for (String row : List.of("0","1")) {
+            edit(h,f,"target",1,row);
+            edit(h,f,"dispatchFar",8,row);
+            edit(h,f,"dispatchCooldown",0,row);
+            edit(h,f,"dispatchRepeat",1,row);
+        }
+        edit(h,f,"dispatchTargetGate",3,"1");
+        edit(h,f,"dispatchTargetGate",1,"0");
+        edit(h,f,"selection_mode",1,"0");
+        edit(h,f,INTERRUPT,1,"0");
+        var target = new Cow[1];
+        var initial = ModuleArena.corePosition(core);
+        start(h,f);
+        h.runAtTickTime(6,()->{
+            h.assertTrue(f.powered(patrol) && !f.powered(attack),"Patrol never started");
+            h.assertTrue(ModuleArena.corePosition(core).subtract(initial).horizontalDistance()>.05,
+                    "Patrol did not move");
+            target[0] = cow(h,f,attack);
+        });
+        h.runAtTickTime(15,()->{
+            h.assertTrue(f.powered(attack) && !f.powered(patrol) && target[0].getHealth()<20,
+                    "Priority attack did not interrupt patrol and hit the new target");
+            h.assertTrue(row(f,1).getString("Status").equals("conditions"),"Patrol still eligible in combat");
+            target[0].discard();
+        });
+        h.runAtTickTime(34,()->{
+            h.assertTrue(f.powered(patrol) && !f.powered(attack),"Patrol did not resume after combat");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "combat", batch = "move_target_gate")
+    public static void TargetModesValidatePacketsAndRetainFiltersAndPhase(GameTestHelper h) {
+        var f = fixture(h);
+        var out = f.core().modules().add("wireless_redstone");
+        add(h,f,0,out,1,1);
+        var rule = f.table().moveSet().get(0).config();
+        for (double bad : new double[]{-1,.5,4}) {
+            h.assertTrue(!request(h,f,"dispatchTargetGate",bad,"0") && rule.value("dispatchTargetGate")==0,
+                    "Accepted invalid mode "+bad);
+        }
+        edit(h,f,"dispatchTargetGate",3,"0");
+        edit(h,f,"dispatchFar",7,"0");
+        h.assertTrue(!request(h,f,"inheritMoveTarget",1,"0"),"Patrol inherited an absent target");
+        edit(h,f,"dispatchTargetGate",2,"0");
+        h.assertTrue(!request(h,f,"dispatchFar",9,"0"),"Ignored filters still editable");
+        edit(h,f,"phaseUpper",80,"0");
+        for(int mode : new int[]{0,1,2,3}) {
+            edit(h,f,"dispatchTargetGate",mode,"0");
+            var restored = VirtualModule.load(f.table().save()).moveSet().get(0).config();
+            h.assertTrue(restored.value("dispatchTargetGate")==mode && restored.value("dispatchFar")==7
+                    && restored.value("phaseUpper")==80 && restored.value("inheritMoveTarget")==1,"Lost settings "+mode);
+        }
+        start(h,f);
+        for(int mode : new int[]{3,2}) {
+            rule.edit("dispatchTargetGate",mode,"");
+            h.assertTrue(row(f,0).getString("Status").equals("conditions"),"Target mode bypassed HP check");
+        }
+        h.assertTrue(f.core().adjustOwnHealth(-300,false),"Could not enter HP phase");
+        f.tick();
+        h.assertTrue(f.powered(out),"Ignore target still searched for a target");
+        h.succeed();
+    }
+
+    @GameTest(template = "combat", batch = "move_patrol_sight", timeoutTicks = 140)
+    public static void PatrolWaitsForItsOwnSightMemoryAndReacquires(GameTestHelper h) {
+        var f = fixture(h);
+        var out = f.core().modules().add("wireless_redstone");
+        add(h,f,0,out,3,1);
+        edit(h,f,"dispatchTargetGate",3,"0");
+        edit(h,f,"target",1,"0");
+        edit(h,f,"lineOfSight",1,"0");
+        edit(h,f,"sightMemory",100,"0");
+        var cow = EntityType.COW.create(h.getLevel());
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        cow.setPos(f.world().getCenter().add(0,0,-4));
+        h.getLevel().addFreshEntity(cow);
+        start(h,f);
+        var rule = f.table().moveSet().get(0).config();
+        h.runAtTickTime(5, () -> {
+            h.assertTrue(rule.targetPresent(f.core()) && !f.powered(out), "Patrol ignored a visible target");
+            patrolWall(h, f, true);
+        });
+        h.runAtTickTime(9, () -> {
+            h.assertTrue(!rule.targetPresent(f.core()) && !f.powered(out)
+                    && row(f,0).getString("Status").equals("conditions"), "Obscured target was forgotten immediately");
+            patrolWall(h, f, false);
+        });
+        h.runAtTickTime(15, () -> {
+            h.assertTrue(rule.targetPresent(f.core()), "Target was not visible after removing the wall");
+            patrolWall(h, f, true);
+        });
+        h.runAtTickTime(110, () -> h.assertTrue(!f.powered(out), "Reacquisition did not reset the patrol timer"));
+        h.runAtTickTime(120, () -> {
+            h.assertTrue(f.powered(out) && f.core().modules().moveTarget(out.id()) == null,
+                    "Patrol remained blocked after expiry or inherited an absent target");
+            cow.discard();
+            h.succeed();
+        });
+    }
+
+    private static void patrolWall(GameTestHelper h, Fixture f, boolean present) {
+        for (int x=-1;x<=1;x++) for (int y=-1;y<=3;y++)
+            h.getLevel().setBlockAndUpdate(f.world().offset(x,y,-2), (present ? Blocks.STONE : Blocks.AIR).defaultBlockState());
+    }
+
+    @GameTest(template = "combat", batch = "move_target_filters")
+    public static void NoTargetUsesValidFiltersAndOldInactiveInterruptStaysInactive(GameTestHelper h) {
+        var f = fixture(h);
+        var out = f.core().modules().add("wireless_redstone");
+        add(h,f,0,out,1,1);
+        edit(h,f,"dispatchTargetGate",1,"0");
+        edit(h,f,"selection_mode",1,"0");
+        edit(h,f,INTERRUPT,1,"0");
+        var rule = f.table().moveSet().get(0).config();
+        var old = rule.save();
+        h.assertTrue(MoveRules.load(old).value(INTERRUPT)==1,"New target interrupt lost on reload");
+        old.remove("TargetInterrupt");
+        var dormant = MoveRules.load(old);
+        h.assertTrue(dormant.value(INTERRUPT)==0 && MoveRules.load(dormant.save()).value(INTERRUPT)==0,
+                "Activated an old interrupt without a reaction");
+        dormant.edit("dispatchDamage",1,"");
+        h.assertTrue(dormant.value(INTERRUPT)==1,"Forgot original interrupt with reaction restored");
+        old.getCompound("Settings").remove("dispatchTargetGate");
+        h.assertTrue(MoveRules.load(old).requiresTarget(),"Older move lost its default target check");
+
+        edit(h,f,"dispatchTargetGate",3,"0");
+        edit(h,f,"target",1,"0");
+        edit(h,f,"dispatchFar",8,"0");
+        var c = EntityType.COW.create(h.getLevel());
+        c.setNoGravity(true);
+        c.setNoAi(true);
+        c.setPos(f.world().getCenter().add(0,0,-4));
+        h.getLevel().addFreshEntity(c);
+        start(h,f);
+        h.assertTrue(!f.powered(out),"No-target move ran near a valid target");
+        rule.edit("dispatchFar",2,"");
+        h.assertTrue(row(f,0).getString("Status").equals("ready"),"Out-of-range target blocked patrol");
+        rule.edit("dispatchNear",5,"");
+        h.assertTrue(row(f,0).getString("Status").equals("conditions"),"Invalid range allowed patrol");
+        rule.edit("dispatchNear",0,"");
+        f.table().edit("facingSource",1,"");
+        h.assertTrue(row(f,0).getString("Status").equals("conditions"),"Missing sensor counted as a clear area");
+        f.table().edit("ignoreConditions",2,"");
+        h.assertTrue(row(f,0).getString("Status").equals("ready")
+                && ModuleMoveSet.ruleLocked(f.table(),f.table().moveSet().get(0),INTERRUPT,false),
+                "Outer override left a target-only interrupt enabled");
+        c.discard();
         h.succeed();
     }
 

@@ -17,6 +17,28 @@ import java.util.*;
 @GameTestHolder("sablelife_module_policy_tests")
 @PrefixGameTestTemplate(false)
 public final class ModuleAvailabilityGameTests {
+    @GameTest(template="combat",batch="built_in_ids")
+    public static void registeredTypesKeepTheirPublishedSlots(GameTestHelper h) {
+        var published = List.of(
+                "move_set", "signal_logic", "combat_event", "health_phase", "hit_counter",
+                "damage_accumulation", "sequence", "wireless_redstone", "command", "sensor",
+                "navigation", "melee", "flame", "arrow", "gun",
+                "mortar", "homing", "laser", "sphere_blast", "slash",
+                "ground_strike", "quake", "pull", "freeze", "grab",
+                "pulse", "surface_field", "summoned_weapon", "arena", "armor",
+                "health_adjustment", "linear_movement", "auto_facing", "signal_turn", "gyroscope",
+                "hover_anchor", "visual_shockwave", "distortion_trail", "particles", "health_bar",
+                "item_display", "trigger_sound", "sound", "bgm", "loot",
+                "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display",
+                "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", "sensor_mine",
+                "light_source", "altitude_control", "step_assist");
+        var types = VirtualModule.AVAILABLE_TYPES;
+        h.assertTrue(types.size() <= ModuleAvailability.BUILTIN_CAPACITY && types.size() == new HashSet<>(types).size(),
+                "Duplicate built-in ID or policy capacity exceeded");
+        h.assertTrue(types.size() >= published.size() && types.subList(0,published.size()).equals(published), "Published module slots were reassigned");
+        h.succeed();
+    }
+
     private static ModConfigSpec.BooleanValue setting(boolean redstone,String type){
         return (ModConfigSpec.BooleanValue)SableLifeServerConfig.SPEC.getValues().get(List.of("modules",redstone?"redstoneCore":"heartCore",type));
     }
@@ -434,10 +456,11 @@ public final class ModuleAvailabilityGameTests {
         author.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);author.setPos(SableBodyProbe.toWorld(h.getLevel(),core.getBlockPos().getCenter()));
         var menu=new HeartDashboardMenu(1,author.getInventory(),core);var previous=new HashMap<String,Boolean>();
         try{
-            h.assertTrue(RedstoneCorePolicy.TYPES.size() == 22
-                            && RedstoneCorePolicy.TYPES.containsAll(List.of("propulsion", "motion_damping",
-                            "contact_sensor", VirtualModule.ENTITY_PASS_THROUGH, VirtualModule.LIGHT_SOURCE)),
-                    "Expected 22 built-in Redstone Core modules including Light Source");
+            h.assertTrue(RedstoneCorePolicy.TYPES.containsAll(List.of("propulsion", "motion_damping",
+                            "contact_sensor", VirtualModule.ENTITY_PASS_THROUGH, VirtualModule.LIGHT_SOURCE,
+                            VirtualModule.ALTITUDE, VirtualModule.STEP_ASSIST))
+                            && !RedstoneCorePolicy.supports("command") && !RedstoneCorePolicy.supports("laser"),
+                    "Missing supported Redstone Core module or granted an unsupported capability");
             for(String type:RedstoneCorePolicy.OPTIONAL_TYPES){
                 var option=setting(true,type);previous.put(type,option.get());
                 h.assertTrue(option.get()&&offered(core,type),"Presentation module disabled by default: "+type);
@@ -558,5 +581,26 @@ public final class ModuleAvailabilityGameTests {
             h.assertTrue(core.deathExperience()==100 && core.terrainSettings().enabled(), "Revocation erased authored settings");
             h.succeed();
         } finally { setting.set(previous); }
+    }
+    @GameTest(template="combat",batch="light_fake_viewer")
+    public static void lightSkipsPlayerWithoutChannel(GameTestHelper h) {
+        var level = h.getLevel();
+        var core = ContactSensorGameTests.core(h,SableLife.HEART.get(),4);
+        var mark = ModuleAnchor.create(core,core.getBlockPos(),Direction.UP);
+        var light = core.modules().add(VirtualModule.LIGHT_SOURCE);
+        light.anchors(List.of(mark));
+        var player = TestActors.creative(level);
+        player.setPos(mark.world(core,false));
+        ContactSensorGameTests.activate(h,core);
+        h.assertTrue(player.connection!=null && player.connection.getConnection().channel()==null,"Expected a channel-less listener");
+        level.addNewPlayer(player);
+        try {
+            h.assertTrue(HeartModules.triggered(light,core),"Inactive light");
+            core.modules().tick(core);
+            core.modules().clearRuntime();
+        } finally {
+            player.discard();
+        }
+        h.succeed();
     }
 }

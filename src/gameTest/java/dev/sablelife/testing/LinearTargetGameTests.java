@@ -29,29 +29,34 @@ public final class LinearTargetGameTests {
     public static void commandWandCraftsFromThreeDiagonalIngredients(GameTestHelper h) {
         var level = h.getLevel();
         var table = h.absolutePos(new BlockPos(3, 2, 3));
-        level.setBlockAndUpdate(table, Blocks.CRAFTING_TABLE.defaultBlockState());
-        var player = TestActors.creative(level);
-        player.setGameMode(GameType.SURVIVAL);
-        var menu = level.getBlockState(table).getMenuProvider(level, table).createMenu(1, player.getInventory(), player);
+        var original = level.getBlockState(table);
+        try {
+            level.setBlockAndUpdate(table, Blocks.CRAFTING_TABLE.defaultBlockState());
+            var player = TestActors.creative(level);
+            player.setGameMode(GameType.SURVIVAL);
+            var menu = level.getBlockState(table).getMenuProvider(level, table).createMenu(1, player.getInventory(), player);
 
-        menu.getSlot(3).set(new ItemStack(Items.REDSTONE));
-        menu.getSlot(5).set(new ItemStack(Items.AMETHYST_SHARD));
-        h.assertTrue(menu.getSlot(0).getItem().isEmpty(), "The recipe worked without the stick");
-        menu.getSlot(7).set(new ItemStack(Items.STICK));
-        menu.clicked(0, 0, ClickType.PICKUP, player);
+            menu.getSlot(3).set(new ItemStack(Items.REDSTONE));
+            menu.getSlot(5).set(new ItemStack(Items.AMETHYST_SHARD));
+            h.assertTrue(menu.getSlot(0).getItem().isEmpty(), "The recipe worked without the stick");
+            menu.getSlot(7).set(new ItemStack(Items.STICK));
+            menu.clicked(0, 0, ClickType.PICKUP, player);
 
-        var result = menu.getCarried();
-        h.assertTrue(result.is(SableLife.COMMAND_WAND.get()) && result.getCount() == 1,
-                "The diagonal recipe did not craft one Command Wand");
-        for (var fresh : List.of(result, SableLife.COMMAND_WAND.get().getDefaultInstance())) {
-            h.assertTrue(CommandWandItem.enabledModulesMask(fresh) == CommandTarget.SUPPORTED_MODULES,
-                    "A newly crafted or issued wand did not enable weapon follow");
-            var reloaded = ItemStack.parse(level.registryAccess(), fresh.save(level.registryAccess())).orElseThrow();
-            h.assertTrue(CommandWandItem.enabledModulesMask(reloaded) == CommandTarget.SUPPORTED_MODULES,
-                    "The new default did not survive a save and reload");
+            var result = menu.getCarried();
+            h.assertTrue(result.is(SableLife.COMMAND_WAND.get()) && result.getCount() == 1,
+                    "The diagonal recipe did not craft one Command Wand");
+            for (var fresh : List.of(result, SableLife.COMMAND_WAND.get().getDefaultInstance())) {
+                h.assertTrue(CommandWandItem.enabledModulesMask(fresh) == CommandTarget.SUPPORTED_MODULES,
+                        "A newly crafted or issued wand did not enable weapon follow");
+                var reloaded = ItemStack.parse(level.registryAccess(), fresh.save(level.registryAccess())).orElseThrow();
+                h.assertTrue(CommandWandItem.enabledModulesMask(reloaded) == CommandTarget.SUPPORTED_MODULES,
+                        "The new default did not survive a save and reload");
+            }
+            h.assertTrue(menu.getSlot(3).getItem().isEmpty() && menu.getSlot(5).getItem().isEmpty()
+                    && menu.getSlot(7).getItem().isEmpty(), "Crafting did not consume the three ingredients");
+        } finally {
+            level.setBlockAndUpdate(table, original);
         }
-        h.assertTrue(menu.getSlot(3).getItem().isEmpty() && menu.getSlot(5).getItem().isEmpty()
-                && menu.getSlot(7).getItem().isEmpty(), "Crafting did not consume the three ingredients");
         h.succeed();
     }
 

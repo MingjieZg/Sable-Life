@@ -39,6 +39,8 @@ final class ModulePropertyHelp {
         String helpKey = key.equals("visualSpeed") && SurfaceFieldSettings.isDeployableShield(module)
                 ? "visualShieldSpeed" : presentationKey(module, key);
         if (key.equals("redstoneBufferTime") && ModuleRedstone.releaseRampEnabled(module)) helpKey = "redstoneBufferRampRelease";
+        if (module.type().equals(VirtualModule.ALTITUDE) && module.value("altMode") == 0
+                && (key.equals("altMode") || key.equals("altOffset"))) helpKey = key + "Legacy";
         String shared=prefix+(dev.sablelife.module.ArenaBattleTitle.isTemplate(key) ? "arenaBattleTitle" : helpKey);
         Component detail;
         if(I18n.exists(specific))detail=Component.translatable(specific);

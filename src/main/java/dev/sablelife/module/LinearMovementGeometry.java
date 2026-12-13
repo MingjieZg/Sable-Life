@@ -1,6 +1,7 @@
 package dev.sablelife.module;
 
 import dev.sablelife.heart.HeartBlockEntity;
+import dev.sablelife.attack.AttackVolume;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.SubLevelHelper;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
@@ -43,6 +44,14 @@ public final class LinearMovementGeometry {
     }
     public static boolean connected(HeartBlockEntity heart,List<Body> bodies){var current=capture(heart);var own=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<ServerSubLevel,Boolean>());bodies.forEach(b->own.add(b.body()));return current.size()==bodies.size()&&current.stream().allMatch(b->own.contains(b.body()));}
     public static boolean clear(ServerLevel level,List<Body> bodies,Vec3 from,Vec3 to,boolean swept){
+        return clear(level, bodies, from, to, swept, false);
+    }
+    /** Sweep every occupied shoulder of a stepped or hollow body, not just its highest face. */
+    static boolean clearLift(ServerLevel level, List<Body> bodies, double rise) {
+        return Double.isFinite(rise) && rise > 0
+                && clear(level, bodies, Vec3.ZERO, new Vec3(0, rise, 0), true, true);
+    }
+    private static boolean clear(ServerLevel level,List<Body> bodies,Vec3 from,Vec3 to,boolean swept,boolean lift){
         var budget=CollisionWorkBudget.begin(level);
         if(bodies.isEmpty())return false;
         var boxes=new ArrayList<AABB>();AABB total=null;long checked=0;
@@ -65,30 +74,56 @@ public final class LinearMovementGeometry {
             if(box.intersects(total))blockers.add(other);
         }
         int[] bodyVisits={0};
-        for(var box:boxes){
+        for(int i=0;i<boxes.size();i++){
+            var box = boxes.get(i);
+            var moving = lift ? bodies.get(i).body() : null;
             int x0=(int)Math.floor(box.minX),x1=(int)Math.floor(box.maxX),y0=(int)Math.floor(box.minY),y1=(int)Math.floor(box.maxY),z0=(int)Math.floor(box.minZ),z1=(int)Math.floor(box.maxZ);
             int volume=(x1-x0+1)*(y1-y0+1)*(z1-z0+1),visited=0;
             if(!budget.spend(volume))return false;
             try{
                 for(var pos:BlockPos.betweenClosed(x0,y0,z0,x1,y1,z1)){
                     visited++;var state=level.getBlockState(pos);if(state.isAir())continue;
-                    for(var shape:state.getCollisionShape(level,pos).toAabbs())if(shape.move(pos).intersects(box))return false;
+                    for(var shape:state.getCollisionShape(level,pos).toAabbs()) {
+                        var hit = shape.move(pos);
+                        if (!hit.intersects(box)) continue;
+                        if (!lift) return false;
+                        // Sweep the stationary voxel back through the current pose. A small contact
+                        // skin keeps a resting sole or a flush riser from obstructing upward travel.
+                        var inset = hit.deflate(Math.min(.02,hit.getXsize()*.2),
+                                Math.min(.02,hit.getYsize()*.2),Math.min(.02,hit.getZsize()*.2));
+                        var obstacle = new AttackVolume(inset.getCenter(), new Vec3(inset.getXsize()/2,0,0),
+                                new Vec3(0,inset.getYsize()/2,0),new Vec3(0,0,inset.getZsize()/2));
+                        if(liftContact(level,moving,obstacle,to,budget,bodyVisits)!=ShapeCheck.CLEAR)return false;
+                    }
                 }
             }finally{budget.refund(volume-visited);}
-            for(var other:blockers)if(!clearBodyShapes(level,other,box,budget,bodyVisits))return false;
+            for(var other:blockers) {
+                var result = bodyShapeCheck(level, other, box, budget, bodyVisits, lift
+                        ? obstacle -> liftContact(level,moving,obstacle,to,budget,bodyVisits)
+                        : null);
+                if (result != ShapeCheck.CLEAR) return false;
+            }
         }
         return true;
     }
     /** Other bodies' enclosing boxes only select candidates; their air is never a collider. */
-    private static boolean clearBodyShapes(ServerLevel level,dev.ryanhcode.sable.sublevel.SubLevel other,AABB target,
-            CollisionWorkBudget.Budget budget,int[] visits){
-        return bodyShapeCheck(level,other,target,budget,visits)==ShapeCheck.CLEAR;
-    }
-
     enum ShapeCheck { CLEAR, OVERLAP, INCOMPLETE }
+
+    // Test each pair independently. An existing side or sole contact may separate during
+    // the lift, but another voxel of the very same stepped body can still hit a shelf.
+    private static ShapeCheck liftContact(ServerLevel level, ServerSubLevel moving, AttackVolume obstacle,
+                                          Vec3 step, CollisionWorkBudget.Budget budget, int[] visits) {
+        return bodyShapeCheck(level, moving, obstacle.bounds().expandTowards(0,-step.y,0), budget, visits,
+                voxel -> !voxel.intersects(obstacle) && voxel.intersectsWhileMoving(obstacle, step)
+                        ? ShapeCheck.OVERLAP : ShapeCheck.CLEAR);
+    }
 
     static ShapeCheck bodyShapeCheck(ServerLevel level,dev.ryanhcode.sable.sublevel.SubLevel other,AABB target,
             CollisionWorkBudget.Budget budget,int[] visits){
+        return bodyShapeCheck(level, other, target, budget, visits, null);
+    }
+    private static ShapeCheck bodyShapeCheck(ServerLevel level,dev.ryanhcode.sable.sublevel.SubLevel other,AABB target,
+            CollisionWorkBudget.Budget budget,int[] visits,java.util.function.Function<AttackVolume, ShapeCheck> narrowPhase){
         var worldBounds=other.boundingBox();
         if(!new AABB(worldBounds.minX(),worldBounds.minY(),worldBounds.minZ(),worldBounds.maxX(),worldBounds.maxY(),worldBounds.maxZ()).intersects(target))return ShapeCheck.CLEAR;
         var plot=other.getPlot().getBoundingBox();if(plot==null)return ShapeCheck.CLEAR;
@@ -107,7 +142,7 @@ public final class LinearMovementGeometry {
         if(dx>limit||dy>limit||dz>limit||dx>limit/dy||dx*dy>limit/dz)return ShapeCheck.INCOMPLETE;
         int count=(int)(dx*dy*dz);if(!budget.spend(count))return ShapeCheck.INCOMPLETE;
         visits[0]+=count;int checked=0;
-        var area=new dev.sablelife.attack.AttackVolume(target.getCenter(),new Vec3(target.getXsize()/2,0,0),new Vec3(0,target.getYsize()/2,0),new Vec3(0,0,target.getZsize()/2));
+        var area=new AttackVolume(target.getCenter(),new Vec3(target.getXsize()/2,0,0),new Vec3(0,target.getYsize()/2,0),new Vec3(0,0,target.getZsize()/2));
         try{
             for(var pos:BlockPos.betweenClosed(x0,y0,z0,x1,y1,z1)){
                 checked++;if(!level.hasChunkAt(pos))return ShapeCheck.INCOMPLETE;
@@ -116,11 +151,14 @@ public final class LinearMovementGeometry {
                     if(!budget.spend(1))return ShapeCheck.INCOMPLETE;
                     var local=shape.getCenter().add(pos.getX(),pos.getY(),pos.getZ());var center=pose.transformPosition(local);
                     // Transform each half-axis as well: rotated or scaled bodies retain their actual shape.
-                    var voxel=new dev.sablelife.attack.AttackVolume(center,
+                    var voxel=new AttackVolume(center,
                             pose.transformPosition(local.add(shape.getXsize()/2,0,0)).subtract(center),
                             pose.transformPosition(local.add(0,shape.getYsize()/2,0)).subtract(center),
                             pose.transformPosition(local.add(0,0,shape.getZsize()/2)).subtract(center));
-                    if(area.intersects(voxel))return ShapeCheck.OVERLAP;
+                    if (!area.intersects(voxel)) continue;
+                    if (narrowPhase == null) return ShapeCheck.OVERLAP;
+                    var result = narrowPhase.apply(voxel);
+                    if (result != ShapeCheck.CLEAR) return result;
                 }
             }
         }finally{budget.refund(count-checked);}
@@ -137,10 +175,34 @@ public final class LinearMovementGeometry {
         }return true;
     }
     public static List<Body> forcedDestination(List<Body> start,List<Body> current,Vec3 offset){
-        var result=new ArrayList<Body>();for(var now:current){var original=start.stream().filter(b->b.body()==now.body()).findFirst().orElse(null);if(original==null)return List.of();var pos=new Vector3d(original.position()).add(offset.x,offset.y,offset.z);var delta=new Vec3(pos.x-now.position().x,pos.y-now.position().y,pos.z-now.position().z);result.add(new Body(now.body(),pos,now.rotation(),now.box().move(delta)));}return List.copyOf(result);
+        return forcedDestination(start,current,offset,false);
+    }
+    static List<Body> forcedDestination(List<Body> start,List<Body> current,Vec3 offset,boolean freeY){
+        var result=new ArrayList<Body>();
+        for(var now:current){
+            var original=start.stream().filter(b->b.body()==now.body()).findFirst().orElse(null);
+            if(original==null)return List.of();
+            var pos=new Vector3d(original.position()).add(offset.x,offset.y,offset.z);
+            if(freeY)pos.y=now.position().y;
+            var delta=new Vec3(pos.x-now.position().x,pos.y-now.position().y,pos.z-now.position().z);
+            result.add(new Body(now.body(),pos,now.rotation(),now.box().move(delta)));
+        }
+        return List.copyOf(result);
     }
     public static boolean move(ServerLevel level,List<Body> bodies,Vec3 delta){
-        var system=SubLevelPhysicsSystem.get(level);if(system==null||bodies.isEmpty()||bodies.stream().anyMatch(b->b.body().isRemoved()))return false;
-        for(var b:bodies){system.getPipeline().resetVelocity(b.body());system.getPipeline().teleport(b.body(),new Vector3d(b.position()).add(delta.x,delta.y,delta.z),new Quaterniond(b.rotation()));}dev.sablelife.ownership.LoadedCoreIndex.geometryChanged(level);return true;
+        return move(level,bodies,delta,false);
+    }
+    static boolean move(ServerLevel level,List<Body> bodies,Vec3 delta,boolean freeY){
+        var system=SubLevelPhysicsSystem.get(level);
+        if(system==null||bodies.isEmpty()||bodies.stream().anyMatch(b->b.body().isRemoved()))return false;
+        var pipeline=system.getPipeline();
+        for(var b:bodies){
+            double vy=freeY ? pipeline.getLinearVelocity(b.body(),new Vector3d()).y : 0;
+            pipeline.resetVelocity(b.body());
+            pipeline.teleport(b.body(),new Vector3d(b.position()).add(delta.x,delta.y,delta.z),new Quaterniond(b.rotation()));
+            if(vy!=0 && Double.isFinite(vy))pipeline.addLinearAndAngularVelocity(b.body(),new Vector3d(0,vy,0),new Vector3d());
+        }
+        dev.sablelife.ownership.LoadedCoreIndex.geometryChanged(level);
+        return true;
     }
 }

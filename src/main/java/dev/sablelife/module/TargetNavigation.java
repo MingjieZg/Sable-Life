@@ -40,6 +40,10 @@ public final class TargetNavigation {
     public int right(UUID id) { var state = states.get(id); return state == null ? 0 : state.right; }
     public int up(UUID id) { var state = states.get(id); return state == null ? 0 : state.up; }
     public int down(UUID id) { var state = states.get(id); return state == null ? 0 : state.down; }
+    static boolean previewDirection(VirtualModule module, Direction direction) {
+        if (direction.getAxis().isVertical()) return module.value("verticalTracking") == 1;
+        return direction.getAxis() == front(module).getAxis() || module.value("horizontalTracking") == 1;
+    }
     public static boolean worldPoint(VirtualModule module) {
         return module.type().equals("navigation") && module.value("facingSource") == 2;
     }
@@ -249,7 +253,7 @@ public final class TargetNavigation {
         double forwardDot = planar.dot(Vec3.atLowerCornerOf(front.getNormal()));
         double rightDot = planar.dot(Vec3.atLowerCornerOf(right.getNormal()));
         int forward = bearing(forwardDot), backward = bearing(-forwardDot);
-        if (planar.lengthSqr() > .0001) {
+        if (module.value("horizontalTracking") == 1 && planar.lengthSqr() > .0001) {
             double angle = Math.toDegrees(Math.atan2(rightDot, forwardDot));
             // Keep the chosen turn while the target crosses directly behind the construct.
             if (Math.abs(angle) > 170) angle = state.lastTurn * Math.abs(angle);

@@ -19,7 +19,7 @@ public final class GravityTravel {
     public static Vec3 horizontal(Vec3 v){return new Vec3(v.x,0,v.z);}
     public static Vector3d driveDelta(Vector3d velocity,Vec3 direction,double speed){return new Vector3d(direction.x*speed-velocity.x,0,direction.z*speed-velocity.z);}
     /** Null means the bounded probe could not finish; never interpret it as a collision. */
-    private static List<AABB> shapes(ServerLevel level,AABB area,CollisionWorkBudget.Budget budget){
+    static List<AABB> shapes(ServerLevel level,AABB area,CollisionWorkBudget.Budget budget){
         int x0=(int)Math.floor(area.minX),x1=(int)Math.floor(area.maxX),y0=(int)Math.floor(area.minY),y1=(int)Math.floor(area.maxY),z0=(int)Math.floor(area.minZ),z1=(int)Math.floor(area.maxZ);
         long volume=((long)x1-x0+1)*((long)y1-y0+1)*((long)z1-z0+1);
         if(volume<1||volume>4096||!budget.spend((int)volume))return null;
@@ -78,14 +78,29 @@ public final class GravityTravel {
             raised=LinearMovementGeometry.forcedDestination(bodies,bodies,new Vec3(0,lift,0));
             if(!LinearMovementGeometry.loadedDestination(level,raised)||checkHeadroom&&!LinearMovementGeometry.clear(level,bodies,Vec3.ZERO,new Vec3(0,lift,0),true))return new StepResult(false,0);
         }
-        if(lift>0)for(var body:raised){
-            physics.getPipeline().teleport(body.body(),body.position(),body.rotation());
-            physics.getPipeline().addLinearAndAngularVelocity(body.body(),new Vector3d(0,-physics.getPipeline().getLinearVelocity(body.body(),new Vector3d()).y,0),new Vector3d());
+        if (lift > 0) {
+            applyLift(level, physics, raised);
+            contact.remaining = Math.max(0, contact.remaining - lift);
+            contact.ticks--;
         }
-        if(lift>0){contact.remaining=Math.max(0,contact.remaining-lift);contact.ticks--;dev.sablelife.ownership.LoadedCoreIndex.geometryChanged(level);}
         return new StepResult(true,lift);
     }
+    /** All destinations must have passed the caller's loaded-world and clearance checks together. */
+    static void applyLift(ServerLevel level, SubLevelPhysicsSystem physics, List<LinearMovementGeometry.Body> raised) {
+        var pipeline = physics.getPipeline();
+        for (var body : raised) {
+            pipeline.teleport(body.body(), body.position(), body.rotation());
+            double vertical = pipeline.getLinearVelocity(body.body(), new Vector3d()).y;
+            pipeline.addLinearAndAngularVelocity(body.body(), new Vector3d(0, -vertical, 0), new Vector3d());
+        }
+        dev.sablelife.ownership.LoadedCoreIndex.geometryChanged(level);
+    }
+
     public static boolean drive(ServerLevel level,HeartBlockEntity heart,VirtualModule m,List<LinearMovementGeometry.Body> bodies,Vec3 direction,double speed,Session session){
+        return drive(level,heart,m,bodies,direction,speed,session,true);
+    }
+    static boolean drive(ServerLevel level,HeartBlockEntity heart,VirtualModule m,List<LinearMovementGeometry.Body> bodies,
+                         Vec3 direction,double speed,Session session,boolean allowStep){
         var physics=SubLevelPhysicsSystem.get(level);if(physics==null||!level.getServer().isRunning()||bodies.isEmpty())return false;
         if(!LinearMovementGeometry.loadedDestination(level,LinearMovementGeometry.forcedDestination(bodies,bodies,direction.scale(speed/20))))return false;
         var root=dev.ryanhcode.sable.Sable.HELPER.getContaining(level,heart.getBlockPos());
@@ -93,7 +108,7 @@ public final class GravityTravel {
         var common=driveDelta(new Vector3d(reference.body().latestLinearVelocity),direction,speed);
         boolean clearing=heart.terrainBreaker().advance(heart,bodies,direction.scale(speed/20));
         if(heart.terrainBreaker().brokeThisTick(level.getGameTime()))session.clear();
-        if(!clearing&&!step(level,heart.isControlCore(),m,bodies,direction,speed,session).valid())return false;
+        if(allowStep&&!clearing&&!step(level,heart.isControlCore(),m,bodies,direction,speed,session).valid())return false;
         for(var body:bodies)physics.getPipeline().addLinearAndAngularVelocity(body.body(),common,new Vector3d());
         return true;
     }

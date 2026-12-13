@@ -179,6 +179,10 @@ public final class ModuleEvents {
             near = inner;
             far = outer;
         }
+        return distanceStrength(distance, near, far);
+    }
+
+    public static int distanceStrength(double distance, double near, double far) {
         return 1 + (int) Math.round(14 * Math.clamp((far - distance) / (far - near), 0, 1));
     }
 
@@ -273,7 +277,8 @@ public final class ModuleEvents {
         if (!module.hasSound(key)) return;
         var point = module.anchors().getFirst().world(heart, false);
         heart.modules().registerAudio(level,module.id());
-        ModuleAudio.play(level,module,key,point);
+        if ("contactSound".equals(key)) ModuleAudio.play(level, module, key, point);
+        else ModuleAudio.playMarked(level, heart, module, key, point);
         emitted++;
     }
     public static boolean withinShape(HeartBlockEntity heart, VirtualModule module, Vec3 delta) {
