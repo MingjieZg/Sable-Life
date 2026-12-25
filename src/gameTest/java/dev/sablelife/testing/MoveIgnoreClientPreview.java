@@ -21,6 +21,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 /** Exercises the real selector, timing and condition screens with a local menu snapshot. */
 @EventBusSubscriber(modid = "sablelife_tests", value = Dist.CLIENT)
 public final class MoveIgnoreClientPreview {
+    private static final boolean CONTROL = Boolean.getBoolean("sablelife.moveIgnoreRedstone");
     private static final String[] GATES = {"move_auto_ignore","move_require","move_ignore","move_absent"};
     private static final String[] MODES = {"move_all_checks", "move_no_checks", "move_reactions"};
     private static final String[] PAGES = {"selector", "timing", "phaseUpper", "dispatchTargetGate", "ground_tools", "obstacle_tools"};
@@ -71,6 +72,7 @@ public final class MoveIgnoreClientPreview {
         var rows = data.getList("Modules", Tag.TAG_COMPOUND);
         for (int i = 0; i < rows.size(); i++) rows.getCompound(i).putString("Status", "valid");
         data.putBoolean("Ready", true);
+        data.putBoolean("ControlCore", CONTROL);
         data.putBoolean("Editable", true);
         data.putUUID("Selected", table.id());
         var inv = new Inventory(null);
@@ -107,7 +109,7 @@ public final class MoveIgnoreClientPreview {
             Button button = choices.get(row);
             if (!button.visible || button.active != (selector || mode() != 1)) throw new AssertionError(key);
             if (selector) {
-                String expected = Component.translatable("dashboard.sablelife.choice_" + MODES[mode()]).getString();
+                String expected = Component.translatable("dashboard.sablelife.choice_" + (CONTROL && mode()==2 ? "move_ignore" : MODES[mode()])).getString();
                 if (expected.startsWith("dashboard.") || !button.getMessage().getString().contains(expected))
                     throw new AssertionError(button.getMessage().getString() + " expected " + expected);
             }
@@ -132,12 +134,13 @@ public final class MoveIgnoreClientPreview {
                             enabled = auto || group()==1 || group()==3 && !key.equals("inheritMoveTarget");
                         }
                     }
+                    if (CONTROL && (key.startsWith("phase") || key.equals("dispatchStageLimit") || key.equals("dispatchDamage"))) enabled = false;
                     if (control.active != enabled) throw new AssertionError(key);
                     found = true;
                 }
             }
             for (var row : (List<?>) field(panel, "markRows")) {
-                if (((Button) field(row, "mark")).active != editable) throw new AssertionError(field(row, "kind"));
+                if (((Button) field(row, "mark")).active != (editable && !(CONTROL && field(row, "kind").equals("damage")))) throw new AssertionError(field(row, "kind"));
                 found = true;
             }
             if (!found) throw new AssertionError("Missing page " + page());

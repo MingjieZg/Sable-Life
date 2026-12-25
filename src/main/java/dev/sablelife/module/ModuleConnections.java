@@ -16,6 +16,7 @@ public final class ModuleConnections {
   var result=new ArrayList<Link>();
   for(var m:modules){
    for(int i=0;i<m.moveSet().moves().size();i++){var move=m.moveSet().get(i);for(var action:move.actions())result.add(new Link(m.id(),action.module(),"move",move.config().name(),i));}
+   if(m.usesSound())add(result,m,m.soundLinkId(),"sound");
    add(result,m,m.summonAttackId(),"summon");add(result,m,m.impactFieldId(),"impact");add(result,m,m.hitSourceId(),"hit");
    int row=0;for(var rule:m.signalRules().rows()){row++;if(rule.source()!=null)result.add(new Link(m.id(),rule.source(),"event",Integer.toString(row),-1));}
   }return List.copyOf(result);
@@ -24,8 +25,10 @@ public final class ModuleConnections {
  public static List<Endpoint> endpoints(List<VirtualModule> modules){
   var result=new ArrayList<Endpoint>();for(var m:modules){
    int trigger=(int)m.value("trigger");if(trigger==2||trigger==3)endpoint(result,m,(int)m.value("channel")+1,trigger==3,false,"trigger");
-   String key=switch(m.type()){case "wireless_redstone"->"redstoneChannel";case "sensor","contact_sensor"->"sensorChannel";case "signal_logic"->"logicChannel";case "hit_counter"->"hitChannel";case "damage_accumulation"->"accumChannel";default->"";};
+   String key=switch(m.type()){case "wireless_redstone"->"redstoneChannel";case "target_state_sensor"->"watchChannel";case "sensor","contact_sensor","velocity_sensor","sound_sensor"->"sensorChannel";case "signal_logic"->"logicChannel";case "hit_counter"->"hitChannel";case "damage_accumulation"->"accumChannel";default->"";};
    if(!key.isEmpty())endpoint(result,m,(int)m.value(key),false,true,key);
+   if(m.type().equals("chat_sensor"))for(var r:m.chatRules().rows())endpoint(result,m,r.channel(),false,true,"chat");
+   if(m.type().equals("change_owner"))for(var ownerKey:List.of("ownerSuccess","ownerFailure"))endpoint(result,m,(int)m.value(ownerKey),false,true,"owner");
    if(m.type().equals("health_phase"))for(var r:m.healthPhaseRules().rows())endpoint(result,m,(int)r.value("phaseChannel"),false,true,"phase");
    if(m.type().equals("navigation"))for(String d:TargetNavigation.DIRECTIONS)endpoint(result,m,(int)m.value("navigation"+d+"Channel"),false,true,"navigation"+d+"Channel");
    if(m.type().equals("sequence")){

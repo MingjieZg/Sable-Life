@@ -12,6 +12,7 @@ import java.util.stream.Stream;
 /** Core capabilities are a hard boundary; server switches may only narrow them. */
 public final class ModuleAvailability {
     public static boolean enabled(boolean redstoneCore,String type){
+        type=TargetHealthSensor.canonical(type);
         if (!compatible(type)) return false;
         var addon = ModuleTypes.find(type);
         if (addon != null) {
@@ -22,6 +23,7 @@ public final class ModuleAvailability {
                 &&SableLifeServerConfig.moduleEnabled(redstoneCore,type);
     }
     public static boolean enabled(HeartBlockEntity heart,String type){
+        type=TargetHealthSensor.canonical(type);
         if (!heart.isSurvivalCore()) return enabled(heart.isControlCore(), type);
         if (!compatible(type)) return false;
         var addon = ModuleTypes.find(type);

@@ -62,6 +62,38 @@ class PhotomancyApiContractTest {
         assertFalse(PhotomancyApiContract.diagnosticHook("dev.sablelife.mixin.BlueprintToolFailureDiagnosticsMixin",api::get,PhotomancyApiContractTest::own));
     }
 
+    @Test void missingScaleEventDoesNotDisableOtherBlueprintFeatures() throws Exception {
+        var api = provider();
+        String bridge = "dev.sablelife.compat.photomancy.PocketBlueprintScale";
+        var names = new String[]{bridge, bridge + "$1"};
+        var present = PhotomancyApiContract.inspectOptionalBridge(PhotomancyApiContractTest::own, api::get, names);
+        assertTrue(present.compatible(), present.reason());
+        change(api, PhotomancyApiContract.API + "api/blueprint/SableBlueprintEvent", node ->
+                node.methods.removeIf(method -> method.name.equals("onPlaceAfterBlocks")));
+        assertFalse(PhotomancyApiContract.inspectOptionalBridge(PhotomancyApiContractTest::own, api::get, names).compatible());
+        assertTrue(check(api).compatible(), check(api).reason());
+    }
+
+    @Test void scaleHooksOnlyAttachToKnownPlacementAndPreviewCalls() throws Exception {
+        for (String hook : java.util.List.of("PocketBlueprintToolMixin", "PocketBlueprintPreviewMixin")) {
+            var api = provider();
+            var mixin = "dev.sablelife.mixin." + hook;
+            assertTrue(PhotomancyApiContract.diagnosticHook(mixin, api::get, PhotomancyApiContractTest::own), hook);
+            boolean preview = hook.contains("Preview");
+            String owner = preview ? "tool/client/preview/stored/BlueprintToolStoredPreviewRenderer" : "blueprint/tool/BlueprintToolService";
+            change(api, PhotomancyApiContract.API + owner, node -> {
+                for (var method : node.methods) {
+                    for (var insn : method.instructions) {
+                        if (insn instanceof MethodInsnNode call && call.name.equals(preview ? "createEntries" : "forLookTarget"))
+                            call.name = "changed";
+                    }
+                }
+            });
+            assertFalse(PhotomancyApiContract.diagnosticHook(mixin, api::get, PhotomancyApiContractTest::own));
+            assertTrue(check(api).compatible(), check(api).reason());
+        }
+    }
+
     @Test void fileLoadDiagnosticRequiresTheNativeExceptionMessageCall() throws Exception {
         var api = provider();
         var mixin = "dev.sablelife.mixin.BlueprintFileLoadDiagnosticsMixin";

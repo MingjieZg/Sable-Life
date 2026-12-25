@@ -34,7 +34,9 @@ public final class LightSourceClient {
     private static final int EXPIRY_TICKS = 60;
     private static final double RENDER_DISTANCE = 64;
     private static final int BLINK = 1;
-    private static final int GRADIENT = 2;
+    // MarkingSessions refreshes a preview every five ticks. A lost refresh must not leave a lamp behind.
+    private static final int PREVIEW_EXPIRY_TICKS = 7;
+    private static TrackedLight editorPreview;
     private static final Map<UUID, TrackedLight> TRACKED = new LinkedHashMap<>(16, 0.75F, true);
     private static final ArrayList<VisibleLight> VISIBLE = new ArrayList<>();
     private static final Comparator<VisibleLight> DISTANCE_ORDER = Comparator.comparingDouble(VisibleLight::distanceSquared)
@@ -52,7 +54,7 @@ public final class LightSourceClient {
         }
 
         int color(double time) {
-            return state.mode() == GRADIENT ? state.timeline().colorAt(age(time), state.loop()) : state.color();
+            return state.colorAt(time);
         }
 
         float brightness(double time) {
@@ -60,6 +62,16 @@ public final class LightSourceClient {
             if (state.mode() == BLINK && age(time) % period >= period / 2.0) return 0;
             return state.brightness() / 15F;
         }
+    }
+
+    public static void preview(LightSourceState state) {
+        var level = syncWorld();
+        if (level == null || !level.dimension().location().equals(state.dimension())) return;
+        editorPreview = state.brightness() == 0 ? null : new TrackedLight(state, level.getGameTime());
+    }
+
+    private static boolean empty() {
+        return editorPreview == null && TRACKED.isEmpty();
     }
 
     public static void receive(LightSourceState state) {
@@ -76,8 +88,9 @@ public final class LightSourceClient {
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
         var level = syncWorld();
-        if (level == null || TRACKED.isEmpty()) return;
+        if (level == null || empty()) return;
         long tick = level.getGameTime();
+        if (editorPreview != null && tick - editorPreview.lastSeen() >= PREVIEW_EXPIRY_TICKS) editorPreview = null;
         TRACKED.values().removeIf(light -> tick - light.lastSeen() > EXPIRY_TICKS);
     }
 
@@ -93,15 +106,15 @@ public final class LightSourceClient {
         if (stage != RenderLevelStageEvent.Stage.AFTER_ENTITIES
                 && stage != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
         var level = syncWorld();
-        if (level == null || (TRACKED.isEmpty() && lights == null && !LightSourceDepthRenderer.hasDepthCopy())) return;
+        if (level == null || (empty() && lights == null && !LightSourceDepthRenderer.hasDepthCopy())) return;
         try {
             if (renderingAlternateView()) return;
             boolean depthFallback = LightSourceDepthRenderer.useFallback();
             if (stage != (depthFallback ? RenderLevelStageEvent.Stage.AFTER_LEVEL
                     : RenderLevelStageEvent.Stage.AFTER_ENTITIES)) return;
             if (!depthFallback) LightSourceDepthRenderer.release();
-            if (depthFallback || TRACKED.isEmpty()) releaseVeilLights();
-            if (TRACKED.isEmpty()) {
+            if (depthFallback || empty()) releaseVeilLights();
+            if (empty()) {
                 LightSourceDepthRenderer.release();
                 return;
             }
@@ -111,17 +124,11 @@ public final class LightSourceClient {
             float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
             var container = SubLevelContainer.getContainer(level);
             VISIBLE.clear();
+            // Keep the live state up to date in the background without lighting the same lamp twice.
+            if (editorPreview != null) addVisible(editorPreview.state(), container, partial, camera);
             for (var tracked : TRACKED.values()) {
-                var state = tracked.state();
-                Vec3 position = state.position();
-                if (state.bodyId() != null) {
-                    if (container == null || !(container.getSubLevel(state.bodyId()) instanceof ClientSubLevel body)
-                            || body.isRemoved()) continue;
-                    position = body.renderPose(partial).transformPosition(position);
-                }
-                double distanceSquared = camera.distanceToSqr(position);
-                double range = RENDER_DISTANCE + state.radius();
-                if (distanceSquared <= range * range) VISIBLE.add(new VisibleLight(state, position, distanceSquared));
+                if (editorPreview != null && editorPreview.state().id().equals(tracked.state().id())) continue;
+                addVisible(tracked.state(), container, partial, camera);
             }
             if (VISIBLE.size() > MAX_RENDERED_LIGHTS) VISIBLE.sort(DISTANCE_ORDER);
             double time = level.getGameTime() + (double) partial;
@@ -143,6 +150,18 @@ public final class LightSourceClient {
         }
     }
 
+    private static void addVisible(LightSourceState state, SubLevelContainer container, float partial, Vec3 camera) {
+        Vec3 position = state.position();
+        if (state.bodyId() != null) {
+            if (container == null || !(container.getSubLevel(state.bodyId()) instanceof ClientSubLevel body)
+                    || body.isRemoved()) return;
+            position = body.renderPose(partial).transformPosition(position);
+        }
+        double distanceSquared = camera.distanceToSqr(position);
+        double range = RENDER_DISTANCE + state.radius();
+        if (distanceSquared <= range * range) VISIBLE.add(new VisibleLight(state, position, distanceSquared));
+    }
+
     private static ClientLevel syncWorld() {
         var level = Minecraft.getInstance().level;
         if (world != level) {
@@ -153,6 +172,7 @@ public final class LightSourceClient {
     }
 
     private static void clear() {
+        editorPreview = null;
         TRACKED.clear();
         VISIBLE.clear();
         LightSourceDepthRenderer.release();

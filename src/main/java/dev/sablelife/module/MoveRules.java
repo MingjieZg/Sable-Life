@@ -70,25 +70,27 @@ public final class MoveRules {
     int motion() { return (int) value(MOTION); }
     int stageLimit() { return (int) value(STAGE_LIMIT); }
     private int targetMode() { return (int) value(TARGET_GATE); }
-    public boolean requiresTarget() {
+    public boolean requiresTarget() { return requiresTarget(false); }
+    public boolean requiresTarget(boolean controlCore) {
         return switch (targetMode()) {
-            case DEFAULT -> !reactionEnabled();
+            case DEFAULT -> !reactionEnabled(controlCore, controlCore);
             case IGNORE, ABSENT -> false;
             default -> true;
         };
     }
     boolean requiresAbsence() { return targetMode() == ABSENT; }
-    boolean targetFieldLocked(String key) {
+    boolean targetFieldLocked(String key, boolean controlCore) {
         if (!targetCondition(key)) return false;
-        return requiresAbsence() ? key.equals("inheritMoveTarget") : !requiresTarget();
+        return requiresAbsence() ? key.equals("inheritMoveTarget") : !requiresTarget(controlCore);
     }
-    boolean canInterrupt(boolean skipTargetAndPhase) {
-        return reactionEnabled(skipTargetAndPhase) || !skipTargetAndPhase
+    boolean canInterrupt(boolean skipTarget) { return canInterrupt(skipTarget, false); }
+    boolean canInterrupt(boolean skipTarget, boolean controlCore) {
+        return reactionEnabled(skipTarget || controlCore, controlCore) || !skipTarget
                 && (targetMode() == REQUIRED || requiresAbsence());
     }
-    boolean reactionEnabled() { return reactionEnabled(false); }
-    boolean reactionEnabled(boolean ignorePhase) {
-        return obstacleEnabled() || damageEnabled() || signalChannel() >= 0 || outcome() != 0 || motion() != 0
+    boolean reactionEnabled() { return reactionEnabled(false, false); }
+    private boolean reactionEnabled(boolean ignorePhase, boolean controlCore) {
+        return obstacleEnabled() || (!controlCore && damageEnabled()) || signalChannel() >= 0 || outcome() != 0 || motion() != 0
                 || (!ignorePhase && stageLimit() > 0) || hasAddonConditions();
     }
     boolean hasAddonConditions() { return !addonConditions.isEmpty(); }

@@ -118,6 +118,12 @@ public final class CommandTarget {
         return current != null && (current.enabledModulesMask() & moduleMask) != 0 ? current : null;
     }
 
+    // Travel polls for new coordinates only. Do not resolve an unrelated Life
+    // or entity target every tick while the structure is moving.
+    Order movementDestination(ServerLevel level) {
+        return order == null || order.destination() == null ? null : current(level, LINEAR_MOVEMENT);
+    }
+
     public UUID weaponTarget(ServerLevel level) {
         var current = order;
         if (current == null || (current.enabledModulesMask() & WEAPON_TARGETING) == 0 || !valid(level, current)) return null;

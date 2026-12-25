@@ -12,6 +12,22 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 @GameTestHolder("sablelife_core_ui_tests") @PrefixGameTestTemplate(false)
 public final class ServerConfigGameTests {
+    @GameTest(template="combat",batch="survival_explosion_config")
+    public static void explosionSettingsRoundTrip(GameTestHelper h) {
+        String key = "survivalHeartCoreExplosionProtection";
+        for (var input : java.util.List.of("", "PLAYER_CHOICE", "FORCE_ENABLED", "FORCE_DISABLED", "invalid")) {
+            var config = new TomlParser().parse("maximumModulesPerCreature = 128\n"
+                    + (input.isEmpty() ? "" : key + " = \"" + input + "\"\n"));
+            SableLifeServerConfig.LOADER_SPEC.correct(config);
+            String expected = input.isEmpty() || input.equals("invalid") ? "PLAYER_CHOICE" : input;
+            var saved = new com.electronwill.nightconfig.toml.TomlWriter().writeToString(config);
+            var reloaded = new TomlParser().parse(saved);
+            SableLifeServerConfig.LOADER_SPEC.correct(reloaded);
+            h.assertTrue(expected.equals(reloaded.get(key)) && reloaded.getInt("maximumModulesPerCreature")==128
+                    && config.valueMap().equals(reloaded.valueMap()),"Unexpected explosion config for "+input);
+        }
+        h.succeed();
+    }
     @GameTest(template = "combat", batch = "server_module_switch_defaults")
     public static void NewModuleSwitchesPreserveExistingConfig(GameTestHelper h) {
         var config = new TomlParser().parse("""

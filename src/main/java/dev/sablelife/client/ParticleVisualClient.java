@@ -14,7 +14,13 @@ public final class ParticleVisualClient {
         var entry=new ModuleParticles.Entry(packet.id(),packet.life(),packet.size(),packet.color());var type=ModuleParticles.options(entry);var from=packet.from();var to=packet.to();
         if(type==null||!Double.isFinite(from.x+from.y+from.z+to.x+to.y+to.z)||from.distanceToSqr(to)>128*128+.001||mc.player.position().distanceToSqr(from)>512*512)return;
         var particle=mc.particleEngine.createParticle(type,from.x,from.y,from.z,0,0,0);
-        if(particle!=null){color(particle,entry);particle.scale(Float.isFinite(packet.size())?Math.clamp(packet.size(),.1F,4F):1);((ParticleTravel)particle).sablelife$travel(from,to,packet.ticks(),packet.life());}
+        if(particle!=null){
+            color(particle,entry);
+            particle.scale(Float.isFinite(packet.size())?Math.clamp(packet.size(),.1F,4F):1);
+            var travel = (ParticleTravel)particle;
+            travel.sablelife$travel(from,to,packet.ticks(),packet.life());
+            travel.sablelife$spread(packet.spreadSettings());
+        }
     }
     public static void receive(ModuleNetworking.ParticleVisual packet) {
         var mc = Minecraft.getInstance(); if (mc.level == null || mc.player == null) return;

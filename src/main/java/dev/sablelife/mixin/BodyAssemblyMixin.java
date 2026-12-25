@@ -25,6 +25,15 @@ public abstract class BodyAssemblyMixin {
             if (owner != null) moving.put(pos.immutable(), owner);
             if (source.part(pos) != null) movingParts.put(pos.immutable(), source.part(pos));
         }
+        // Sable retains the larger plot, which can leave the marked limb in place
+        // and move the core. Its new block entity need not be indexed until next tick.
+        var movedHearts = new HashMap<UUID, BlockPos>();
+        var owners = new java.util.HashSet<>(moving.values());
+        if (destination == source) for (var owner : owners) {
+            var heart = source.loadedHeart(level,owner);
+            if (heart != null && owner.equals(moving.get(heart.getBlockPos())))
+                movedHearts.put(owner,heart.getBlockPos());
+        }
         // Protect destination before neighbour callbacks; keep source protected until all removals finish.
         // Sable reuses storage plots: an unowned incoming block must clear the previous occupant too.
         for (var pos : blocks) destination.forget(transform.apply(pos));
@@ -39,6 +48,18 @@ public abstract class BodyAssemblyMixin {
         moving.forEach((pos, owner) -> {
             if (level.getBlockState(pos).isAir()) source.forget(pos);
         });
+        if (destination == source && !moving.isEmpty()) {
+            for (var owner : owners) {
+                var old = movedHearts.get(owner);
+                var heart = source.loadedHeart(level,owner);
+                if (old != null && level.getBlockEntity(transform.apply(old)) instanceof dev.sablelife.heart.HeartBlockEntity moved
+                        && owner.equals(moved.creatureId()) && owner.equals(source.owner(moved.getBlockPos()))) {
+                    heart = moved;
+                    heart.limbCleanup().coreTransferred(heart,level,old,moving);
+                }
+                if (heart != null) heart.limbCleanup().transferred(heart,level,moving,transform);
+            }
+        }
         anchors.finish(transform);
         dev.sablelife.compat.sable.SableBodyProbe.invalidate(level);
         dev.sablelife.compat.sable.SableBodyProbe.invalidate(transform.getLevel());

@@ -47,7 +47,10 @@ public final class HitboxHurtWindowGameTests {
     }
     @GameTest(template="combat",batch="hitbox_window_stronger",timeoutTicks=30)
     public static void StrongerContactOnlyAddsTheRawDifferenceBeforePartArmor(GameTestHelper h){
-        var core=core(h);var armor=core.modules().add("armor");armor.anchors(core.modules().all().getFirst().anchors());var rule=armor.armorRules().add();var armorChannel=core.wireless().add();core.wireless().channel(armorChannel).set(0,0);rule.edit("channel",armorChannel+1);rule.edit("when",1);rule.edit("modifier",-50);
+        var core=core(h);
+        // Isolate native hurt windows and phase deduplication from the core's separate two-tick timer.
+        h.assertTrue(core.editCore(TestActors.creative(h.getLevel()),"immuneMelee",0,""),"Cannot isolate native melee timing");
+        var armor=core.modules().add("armor");armor.anchors(core.modules().all().getFirst().anchors());var rule=armor.armorRules().add();var armorChannel=core.wireless().add();core.wireless().channel(armorChannel).set(0,0);rule.edit("channel",armorChannel+1);rule.edit("when",1);rule.edit("modifier",-50);
         var source=h.getLevel().damageSources().mobAttack(EntityType.ZOMBIE.create(h.getLevel()));hit(core,source,20);hp(h,core,990);
         h.runAfterDelay(1,()->{hit(core,source,30);hp(h,core,985);});
         h.runAfterDelay(2,()->{hit(core,source,30);hp(h,core,985);h.succeed();});
@@ -69,7 +72,10 @@ public final class HitboxHurtWindowGameTests {
     }
     @GameTest(template="combat",batch="hitbox_window_override",timeoutTicks=30)
     public static void IncomingDamageEventCanDisableTheNativeHurtWindow(GameTestHelper h){
-        var core=core(h);var source=h.getLevel().damageSources().mobAttack(EntityType.ZOMBIE.create(h.getLevel()));
+        var core=core(h);
+        // Isolate native hurt windows and phase deduplication from the core's separate two-tick timer.
+        h.assertTrue(core.editCore(TestActors.creative(h.getLevel()),"immuneMelee",0,""),"Cannot isolate native melee timing");
+        var source=h.getLevel().damageSources().mobAttack(EntityType.ZOMBIE.create(h.getLevel()));
         java.util.function.Consumer<net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent> listener=e->{if(e.getEntity() instanceof EntityHitbox box&&box.core()==core)e.getContainer().setPostAttackInvulnerabilityTicks(0);};
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(listener);
         try{hit(core,source,14);}catch(Throwable e){net.neoforged.neoforge.common.NeoForge.EVENT_BUS.unregister(listener);throw e;}

@@ -80,7 +80,7 @@ public final class BodyCombat {
 
         long now = player.level().getGameTime();
         Long previous = LAST_MELEE_TICK.get(player);
-        if (previous != null && now >= previous && now - previous < 4) return;
+        if (previous != null && now == previous) return;
         float strength = player.getAttackStrengthScale(0.5F);
         float baseDamage = (float) player.getAttributeValue(Attributes.ATTACK_DAMAGE);
         float enchantedDamage = EnchantmentHelper.modifyDamage((ServerLevel) player.level(), player.getWeaponItem(), player,
@@ -156,6 +156,25 @@ public final class BodyCombat {
 
     public static void onProjectileImpact(ProjectileImpactEvent event) {
         if (event.isCanceled()) return;
+        var shot = event.getProjectile();
+        boolean thrown = shot instanceof net.minecraft.world.entity.projectile.Snowball
+                || shot instanceof net.minecraft.world.entity.projectile.ThrownEgg;
+        if ((shot instanceof AbstractArrow || thrown) && shot.level() instanceof ServerLevel server) {
+            if (event.getRayTraceResult() instanceof net.minecraft.world.phys.EntityHitResult entity
+                    && entity.getEntity() instanceof EntityHitbox receiver && receiver.isAlive()) {
+                var target = receiver.core();
+                if (target != null && target.modules().damageBoxes.active(target, receiver.moduleId()) != null
+                        && target.modules().dodgeImpact(target, shot, false)) event.setCanceled(true);
+                return;
+            }
+            if (thrown && event.getRayTraceResult() instanceof BlockHitResult block && block.getType() == HitResult.Type.BLOCK) {
+                var target = findDamageHeart(server, block.getBlockPos());
+                if (target != null && target.modules().dodgeImpact(target, shot, true)) {
+                    event.setCanceled(true);
+                    return;
+                }
+            }
+        }
         if (!(event.getProjectile() instanceof AbstractArrow arrow)) {
             if (event.getRayTraceResult() instanceof BlockHitResult hit) {
                 BodyDamageBridge.nativeProjectileImpact(event.getProjectile(), hit);
@@ -172,6 +191,10 @@ public final class BodyCombat {
         String creature = heart.creatureId().toString();
         // Persist on the arrow so a stuck/reloaded/released arrow cannot damage the same creature again.
         if (hits.getBoolean(creature) || hits.getAllKeys().size() >= 64) return;
+        if (heart.modules().dodgeImpact(heart, arrow, true)) {
+            event.setCanceled(true);
+            return;
+        }
         float damage = arrow instanceof BodyDamageBridge.ProjectileProfile profile
                 ? profile.sablelife$projectileDamage()
                 : Float.NaN;

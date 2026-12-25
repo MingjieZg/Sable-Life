@@ -14,7 +14,11 @@ public final class SignalTurnGeometry {
     }
     public static double rate(int positive,int negative,double speed){return (Math.clamp(positive,0,15)-Math.clamp(negative,0,15))*speed/15.;}
     public static Quaterniond turn(Frame f,double yaw,double pitch,double roll,double scale){
-        var velocity=f.up.scale(yaw).add(f.right.scale(pitch)).add(f.front.scale(roll));double magnitude=velocity.length();
+        var velocity=f.up.scale(yaw).add(f.right.scale(pitch)).add(f.front.scale(roll));
+        return rotation(velocity,scale);
+    }
+    static Quaterniond rotation(Vec3 velocity,double scale){
+        double magnitude=velocity.length();
         return magnitude<1e-9?new Quaterniond():new Quaterniond().rotationAxis(Math.toRadians(magnitude*scale/20),velocity.x/magnitude,velocity.y/magnitude,velocity.z/magnitude);
     }
     private SignalTurnGeometry(){}

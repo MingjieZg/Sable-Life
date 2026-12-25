@@ -1,6 +1,7 @@
 package dev.sablelife;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
+import dev.sablelife.module.MessageLimits;
 import dev.sablelife.api.module.ModuleDefinition.Core;
 
 /** Resource limits and module switches are server-owned. Saved configurations are retained. */
@@ -31,6 +32,15 @@ public final class SableLifeServerConfig {
     private static final java.util.Map<Core, ModConfigSpec.ConfigValue<java.util.List<String>>> DISABLED_CORE_ADDONS = new java.util.EnumMap<>(Core.class);
     private static final ModConfigSpec.BooleanValue SURVIVAL_LIFE_CORE_EDITING, WILD_ENCOUNTERS, UNSUPPORTED_REMOTE_CLAIMS;
     private static final ModConfigSpec.BooleanValue SURVIVAL_TERRAIN_BREAKING;
+    public enum ExplosionProtection {
+        PLAYER_CHOICE, FORCE_ENABLED, FORCE_DISABLED;
+
+        public boolean allowsDestruction(boolean playerChoice) {
+            return this == PLAYER_CHOICE ? playerChoice : this == FORCE_DISABLED;
+        }
+    }
+    static final String EXPLOSION_PROTECTION_KEY = "survivalHeartCoreExplosionProtection";
+    private static final ModConfigSpec.EnumValue<ExplosionProtection> SURVIVAL_EXPLOSION_PROTECTION;
     private static final ModConfigSpec.BooleanValue BLOCK_INTERACTION_PLACEMENT;
     private static final ModConfigSpec.IntValue CHANNELS, PARTICLES, CLEANUP, MODULES;
     private static final ModConfigSpec.IntValue FACTIONS_PER_PLAYER, REDSTONE_OUTPUT_FACES;
@@ -43,6 +53,33 @@ public final class SableLifeServerConfig {
     private static final ModConfigSpec.IntValue WILD_WORKBENCH_RADIUS;
     private static final ModConfigSpec.IntValue WILD_BLOCKS,WILD_PARTS,WILD_BYTES,WILD_SIZE,WILD_SCAN,WILD_CLEAR;
     private static final ModConfigSpec.IntValue COLLISION, ARENA_CAPTURE_SCAN, ARENA_BLOCKS, ARENA_BLOCK_ENTITIES, ARENA_TEMPLATE_BYTES, ARENA_WORLD_BYTES;
+    private static final MessageSettings SURVIVAL_MESSAGES, REDSTONE_MESSAGES;
+
+    private record MessageSettings(ModConfigSpec.BooleanValue global, ModConfigSpec.IntValue range,
+                                   ModConfigSpec.DoubleValue interval, ModConfigSpec.BooleanValue shared,
+                                   ModConfigSpec.BooleanValue title) {
+        static MessageSettings define(ModConfigSpec.Builder builder) {
+            builder.comment("Limits for message_display on this core type. Disabled features retain their saved values.").push("messageDisplay");
+            var settings = new MessageSettings(
+                    builder.comment("Allow global messages across dimensions.").define("allowGlobalBroadcast", false),
+                    builder.comment("Maximum local recipient distance in blocks.").defineInRange("maxRange", 64, 1, 256),
+                    builder.comment("Minimum seconds between sends, rounded up to a tick. Zero removes the server cooldown.")
+                            .defineInRange("minIntervalSeconds", 1.0, 0.0, 60.0),
+                    builder.comment("Share the cooldown across Message Display modules on one core.").define("sharedCooldown", true),
+                    builder.comment("Allow titles and subtitles. When disabled, title rows are skipped.").define("allowTitle", true));
+            builder.pop();
+            return settings;
+        }
+    }
+
+    public static MessageLimits messageLimits(boolean control, boolean survival) {
+        if (!control && !survival) return MessageLimits.UNRESTRICTED;
+        if (!SPEC.isLoaded()) return MessageLimits.DEFAULT;
+        var settings = control ? REDSTONE_MESSAGES : SURVIVAL_MESSAGES;
+        return new MessageLimits(settings.global.get(), settings.range.get(),
+                (int)Math.ceil(settings.interval.get() * 20), settings.shared.get(), settings.title.get());
+    }
+
     static {
         var builder = new ModConfigSpec.Builder();
         CHANNELS = builder.comment("Maximum newly authored wireless channels per core. Existing saves keep their channels.")
@@ -86,6 +123,13 @@ public final class SableLifeServerConfig {
                 "Set false to disable melee, laser and blast terrain damage while retaining attacks and module settings.")
                 .translation("config.sablelife.survival_terrain_breaking")
                 .define("allowSurvivalHeartCoreTerrainBreaking", true);
+        SURVIVAL_EXPLOSION_PROTECTION = builder.comment(
+                "Explosion protection for Survival Heart Core blocks only. Does not change core HP damage.",
+                "PLAYER_CHOICE uses the core's own setting (default).",
+                "FORCE_ENABLED protects structure blocks from explosions.",
+                "FORCE_DISABLED allows explosions to destroy structure blocks.")
+                .translation("config.sablelife.survival_explosion_protection")
+                .defineEnum(EXPLOSION_PROTECTION_KEY, ExplosionProtection.PLAYER_CHOICE);
         UNSUPPORTED_REMOTE_CLAIMS = builder.comment(
                 "Allow Core Remote use when a detected claim mod has no supported permission integration. Default true.",
                 "Set false to reject remote access when a claim integration is unavailable. Existing saved values are retained.",
@@ -125,13 +169,15 @@ public final class SableLifeServerConfig {
         builder.pop();
         builder.comment("Only supported control modules are configurable here; this table cannot grant Heart Core capabilities.").push("redstoneCore");
         for(String type:dev.sablelife.heart.RedstoneCorePolicy.TYPES)REDSTONE_MODULES.put(type,builder.define(type,dev.sablelife.heart.RedstoneCorePolicy.defaultEnabled(type)));
+        REDSTONE_MESSAGES = MessageSettings.define(builder);
         defineCoreAddonSwitches(builder, Core.REDSTONE);
         builder.pop();
         builder.comment("Skill switches for the Survival Heart Core. Unsupported skills stay unavailable.").push("survivalHeartCore");
         for(String type:dev.sablelife.heart.SurvivalLifeCorePolicy.TYPES) {
-            if (type.equals("message_display")) builder.comment("Allow Message Display on Survival Heart Cores. Recipients must be in range and in the same dimension.");
+            if (type.equals("message_display")) builder.comment("Allow Message Display on Survival Heart Cores. See messageDisplay for audience and cooldown limits.");
             SURVIVAL_MODULES.put(type,builder.define(type,survivalModuleDefault(type)));
         }
+        SURVIVAL_MESSAGES = MessageSettings.define(builder);
         defineCoreAddonSwitches(builder, Core.SURVIVAL);
         builder.pop();
         DISABLED_ADDON_MODULES = builder.comment("Addon module IDs disabled on all cores, as namespace:path. Saved module settings are retained.")
@@ -192,6 +238,9 @@ public final class SableLifeServerConfig {
     }
     public static boolean allowSurvivalLifeCoreEditing() {
         return SPEC.isLoaded() && SURVIVAL_LIFE_CORE_EDITING.get();
+    }
+    public static ExplosionProtection survivalHeartCoreExplosionProtection() {
+        return SPEC.isLoaded() ? SURVIVAL_EXPLOSION_PROTECTION.get() : ExplosionProtection.PLAYER_CHOICE;
     }
     public static boolean allowSurvivalHeartCoreTerrainBreaking() {
         return !SPEC.isLoaded() || SURVIVAL_TERRAIN_BREAKING.get();

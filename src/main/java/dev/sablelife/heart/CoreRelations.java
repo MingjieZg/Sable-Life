@@ -1,5 +1,6 @@
 package dev.sablelife.heart;
 
+import dev.sablelife.api.core.OwnerIdentity;
 import java.util.*;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerLevel;
@@ -50,10 +51,45 @@ public final class CoreRelations {
     private boolean targetDamagePriority;
     private int targetDamageDuration = DEFAULT_TARGET_DAMAGE_SECONDS;
     private int targetDamageCooldown = DEFAULT_TARGET_DAMAGE_SECONDS;
-    private String ownerName="";
-    public String ownerName(){return ownerName;}
-    public boolean ownerName(String value){if(value==null)return false;value=value.strip();if(!value.isEmpty()&&!value.matches("[A-Za-z0-9_]{1,16}"))return false;ownerName=value;return true;}
-    public boolean isOwner(LivingEntity target){return target instanceof Player p&&!ownerName.isEmpty()&&ownerName.equalsIgnoreCase(p.getGameProfile().getName());}
+    private OwnerIdentity owner = OwnerIdentity.EMPTY;
+    // Retain malformed UUID data for repair and never silently downgrade it to a name grant.
+    private Tag invalidOwnerId;
+
+    public OwnerIdentity owner() { return owner; }
+    public String ownerName() { return owner.name(); }
+    public UUID ownerUuid() { return owner.uuid(); }
+    static boolean validOwnerName(String value) {
+        return value != null && (value.isEmpty() || value.matches("[A-Za-z0-9_]{1,16}"));
+    }
+
+    /** Legacy configuration setter. Live actions go through OwnershipService. */
+    public boolean ownerName(String value) {
+        if (value == null || !validOwnerName(value.strip())) return false;
+        var name = value.strip();
+        if (!name.equalsIgnoreCase(owner.name())) {
+            owner(new OwnerIdentity(name, null));
+        } else if (!name.equals(owner.name()) && !malformedOwner()) {
+            owner(new OwnerIdentity(name, owner.uuid()));
+        }
+        return true;
+    }
+
+    boolean malformedOwner() { return invalidOwnerId != null; }
+    void owner(OwnerIdentity identity) {
+        owner = identity;
+        invalidOwnerId = null;
+    }
+
+    /** A damaged owner record must not grant access to a non-owner chat rule. */
+    public boolean isNonOwner(Player player) {
+        return player != null && !malformedOwner() && !isOwner(player);
+    }
+
+    public boolean isOwner(LivingEntity target) {
+        if (!(target instanceof Player player) || !owner.present() || invalidOwnerId != null) return false;
+        return owner.resolved() ? owner.uuid().equals(player.getUUID())
+                : owner.name().equalsIgnoreCase(player.getGameProfile().getName());
+    }
     public int priority(){return priority;}
     public void priority(int value){priority=Math.clamp(value,0,3);}
     public boolean targetDamagePriority() { return targetDamagePriority; }
@@ -183,7 +219,9 @@ public final class CoreRelations {
         if (targetDamagePriority) tag.putBoolean("TargetDamagePriority", true);
         if (targetDamageDuration != DEFAULT_TARGET_DAMAGE_SECONDS) tag.putInt("TargetDamageDuration", targetDamageDuration);
         if (targetDamageCooldown != DEFAULT_TARGET_DAMAGE_SECONDS) tag.putInt("TargetDamageCooldown", targetDamageCooldown);
-        tag.putString("OwnerName", ownerName);
+        tag.putString("OwnerName", owner.name());
+        if (owner.resolved()) tag.putUUID("OwnerUUID", owner.uuid());
+        else if (invalidOwnerId != null) tag.put("OwnerUUID", invalidOwnerId.copy());
         if (faction != null) tag.putUUID("Faction", faction);
         if (blueprintFaction != null) tag.put(BlueprintFaction.TAG, blueprintFaction.save());
         var players = new ListTag();
@@ -196,8 +234,15 @@ public final class CoreRelations {
 
     public void load(CompoundTag tag) {
         excluded.clear();
-        ownerName = "";
-        ownerName(tag.getString("OwnerName"));
+        String savedName = tag.getString("OwnerName");
+        // The old setter stripped surrounding spaces. Keep custom labels that don't fit player syntax.
+        if (validOwnerName(savedName.strip())) savedName = savedName.strip();
+        owner(new OwnerIdentity(savedName, !savedName.isEmpty() && tag.hasUUID("OwnerUUID")
+                ? tag.getUUID("OwnerUUID") : null));
+        if (tag.contains("OwnerUUID") && !owner.resolved()) {
+            invalidOwnerId = tag.get("OwnerUUID").copy();
+            com.mojang.logging.LogUtils.getLogger().warn("Invalid OwnerUUID retained. Reassign owner to repair.");
+        }
         priority(tag.getInt("TargetPriority"));
         targetDamagePriority = tag.contains("TargetDamagePriority", Tag.TAG_BYTE)
                 && tag.getByte("TargetDamagePriority") == 1;

@@ -77,6 +77,23 @@ public final class FactionRegistry extends SavedData {
         return owned != null ? owned : multipleMemberships ? null : joined;
     }
 
+    /** Automated assignment may only inherit one unambiguous public membership. */
+    @Nullable UUID inheritableFaction(ServerPlayer player) {
+        UUID match = null;
+        for (var group : factions.values()) {
+            if (!group.members.containsKey(player.getUUID())) continue;
+            if (match != null || group.privateFaction || !canAssign(player, group.id)) return null;
+            match = group.id;
+        }
+        return match;
+    }
+
+    boolean allowsAutomaticRemoval(UUID faction) {
+        if (faction == null || WILDS.equals(faction)) return true;
+        var previous = factions.get(faction);
+        return previous != null && !previous.privateFaction;
+    }
+
     boolean alliedPlayer(UUID faction, UUID player) {
         var group = factions.get(faction);
         if (group == null) return false;

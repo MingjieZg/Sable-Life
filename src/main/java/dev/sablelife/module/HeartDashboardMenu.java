@@ -42,7 +42,10 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
     }
     private net.minecraft.nbt.ListTag blueprintFiles=new net.minecraft.nbt.ListTag();
     private int inspectedChannel,connectionsRevision=Integer.MIN_VALUE;
+    private long nextGraphTick;
+    public int graphRevision() { return snapshotData().getUnsafe().getInt("Revision"); }
     private String priorityStatus = "";
+    private UUID inspectedChatSensor;
     private java.util.List<ModuleConnections.Link> connections=java.util.List.of();
     private java.util.List<ModuleConnections.Endpoint> endpoints=java.util.List.of();
     private final SimpleContainer snapshot = new SimpleContainer(1);
@@ -80,13 +83,16 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         var modules = heart.modules().all();
         var selected = DashboardSelection.get(heart, viewer.getUUID());
         if (!modules.isEmpty() && heart.modules().find(selected) == null) selected = modules.getFirst().id();
-        var tag = heart.modules().snapshot(heart, heart.canEdit(viewer), selected, modules.size() > COMPACT_MODULE_THRESHOLD);
+        var tag = heart.modules().snapshot(heart, heart.canEdit(viewer), selected, modules.size() > COMPACT_MODULE_THRESHOLD
+                || modules.stream().filter(m->m.type().equals("move_set")).mapToInt(m->m.moveSet().actionCount()).sum()>2048);
         tag.putBoolean("Ready", true); tag.putBoolean("CommandEditable", viewer.canUseGameMasterBlocks()); tag.putBoolean("CommandAllowed", heart.getLevel().getServer().isCommandBlockEnabled());tag.putBoolean("RespawnAllowed",viewer.isCreative()&&viewer.canUseGameMasterBlocks());
         tag.putBoolean("MessageEditable", canConfigureMessages(viewer));
+        if (heart.isControlCore() || heart.isSurvivalCore()) MessageLimits.of(heart).write(tag);
         tag.putBoolean("GroupTools", true);
         tag.putInt("OutputFaceLimit",dev.sablelife.SableLifeServerConfig.maximumRedstoneOutputFaces());
         tag.putBoolean("GroupMemberEditing", true);
         var selectedModule = heart.modules().find(selected);
+        if (tag.getBoolean("Editable")) ChatAuthoring.snapshot(tag, heart, selectedModule, inspectedChatSensor);
         if (selectedModule != null && selectedModule.type().equals("move_set")) {
             var ids = new ListTag();
             for (var condition : MoveSetConditionRegistry.conditions(ModuleMoveSet.conditionCoreType(heart)))
@@ -116,18 +122,31 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         tag.put("References",ModuleConnections.references(connections,selected));
         inspectedChannel=Math.clamp(inspectedChannel,0,Math.max(0,heart.wireless().size()-1));tag.put("ChannelDiagnostics",ChannelDiagnostics.snapshot(heart,inspectedChannel,endpoints));
         tag.put("BlueprintFiles", blueprintFiles.copy());
+        for(var value:tag.getList("Modules",10)){
+            var row=(CompoundTag)value;
+            if(row.getString("Type").equals("move_set"))MoveSet.compactDashboard(row);
+        }
         // Leave room in the slot packet for the selected module and diagnostics.
         if(tag.sizeInBytes()>SNAPSHOT_BYTE_BUDGET){
             var list=tag.getList("Modules",10);var detailed=selected;
             for(var value:list){var module=(CompoundTag)value;if(detailed==null||!module.hasUUID("Id")||!module.getUUID("Id").equals(detailed))compactHeader(module);}
             tag.putBoolean("PartialAuthoring",true);
+            if(tag.sizeInBytes()>SNAPSHOT_BYTE_BUDGET){
+                // A broken move can contain one diagnostic per action. Keep every reason and
+                // action number, recovering the UUID from the action already sent above.
+                for(var value:list){
+                    var runtime=((CompoundTag)value).getCompound("MoveSetRuntime");
+                    for(var row:runtime.getList("Rows",10))
+                        for(var issue:((CompoundTag)row).getList("Problems",10))((CompoundTag)issue).remove("Module");
+                }
+            }
             if(tag.sizeInBytes()>SNAPSHOT_BYTE_BUDGET){for(var value:list)compactHeader((CompoundTag)value);tag.putBoolean("Editable",false);tag.putBoolean("AuthoringOversized",true);}
         }
         var stack = new ItemStack(Items.PAPER); stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
         snapshot.setItem(0, stack);
     }
     private static void compactHeader(CompoundTag module){
-        var keep=java.util.Set.of("Version","Id","Type","Name","Group","Enabled","Status");
+        var keep=java.util.Set.of("Version","Id","Type","Name","Group","FolderPos","Enabled","Status");
         for(var key:java.util.Set.copyOf(module.getAllKeys()))if(!keep.contains(key))module.remove(key);
     }
     @Override public void broadcastChanges() { if (heart != null && heart.getLevel().getGameTime() % 5 == 0) refresh(); super.broadcastChanges(); }
@@ -153,12 +172,34 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         if (heart == null || !stillValid(player)) return false;
         if (heart.isControlCore() && operation.equals("core")) return editPriorityTargets(player, key, text);
         if(operation.equals("blueprint_spawn")&&key.equals("list")){if(!(player instanceof net.minecraft.server.level.ServerPlayer sp)||!sp.canUseGameMasterBlocks())return false;blueprintFiles=new net.minecraft.nbt.ListTag();for(var name:dev.sablelife.ownership.BlueprintSpawns.files(sp))blueprintFiles.add(net.minecraft.nbt.StringTag.valueOf(name));refresh();sendAllDataToRemote();return true;}
+        if(operation.equals("graph")){
+            if(!(player instanceof net.minecraft.server.level.ServerPlayer viewer) || viewer.containerMenu!=this
+                    || heart.getLevel().getGameTime()<nextGraphTick) return false;
+            nextGraphTick=heart.getLevel().getGameTime()+10;
+            if(revision!=heart.modules().revision() || connectionsRevision!=revision){
+                refresh();
+                super.broadcastChanges();
+                return false;
+            }
+            var wireless=heart.wireless();
+            var pages=ModuleGraphPacket.pages(containerId,revision,heart.modules().all(),connections,endpoints,
+                    channel->channel>=0 && channel<wireless.size() && wireless.channel(channel).receiving());
+            for(var packet:pages) net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(viewer,packet);
+            return true;
+        }
         if(operation.equals("inspect")){
             if(!Double.isFinite(value)||value!=Math.rint(value)||value<0||value>=heart.wireless().size())return false;
             inspectedChannel=(int)value;refresh();broadcastChanges();return true;
         }
+        if(operation.equals("folder")){
+            if(!heart.canEdit(player) || revision!=heart.modules().revision() || !snapshotData().getUnsafe().getBoolean("Editable")){
+                refresh();sendAllDataToRemote();return false;
+            }
+            if(!heart.modules().folderEdit(id,key,value,text))return false;
+            heart.setChanged();refresh();broadcastChanges();return true;
+        }
         if(operation.equals("group")){
-            var target=heart.modules().find(id);if(!heart.canEdit(player)||revision!=heart.modules().revision()||target==null||!target.group(text))return false;
+            var target=heart.modules().find(id);if(!heart.canEdit(player)||revision!=heart.modules().revision()||target==null||!heart.modules().folders.accepts(heart.modules().all(),text)||!target.group(text))return false;
             heart.modules().changed();heart.setChanged();refresh();broadcastChanges();return true;
         }
         boolean replaceGroup = operation.equals(ModuleNetworking.Action.GROUP_MEMBERS);
@@ -175,7 +216,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             var target=heart.modules().find(id);if(target!=null&&!ModuleAvailability.enabled(heart,target))return false;if(target!=null&&target.type().equals("blueprint_spawn")&&!player.canUseGameMasterBlocks())return false;
         }
         if(heart.isControlCore()&&!operation.equals("settings")){
-            if(!java.util.Set.of("add","add_preset","select","wireless","sequence","frequency","preview","mark","step_parts","face_remove","edit","remove","reorder","copy","signal_rules","move_set","effects","projectile","sound_editor",BlockInteractionItemMenu.OPEN).contains(operation))return false;
+            if(!java.util.Set.of("add","add_preset","select","wireless","sequence","frequency","preview","mark","step_parts","face_remove","edit","remove","reorder","copy","signal_rules","msg_row",ChatAuthoring.ACTION,"move_set","effects","projectile","sound_editor",BlockInteractionItemMenu.OPEN).contains(operation))return false;
             if((operation.equals("add")||operation.equals("add_preset"))&&!dev.sablelife.heart.RedstoneCorePolicy.supports(key))return false;
             var existing=heart.modules().find(id);if(!java.util.Set.of("add","add_preset","wireless","select","remove","reorder").contains(operation)&&(existing==null||!dev.sablelife.heart.RedstoneCorePolicy.supports(existing.type())))return false;
             if(operation.equals("edit")&&(key.startsWith("hurt")||existing!=null&&dev.sablelife.heart.RedstoneCorePolicy.disabledField(existing,key)||key.equals("trigger")&&(value<0||value>dev.sablelife.heart.RedstoneCorePolicy.maxTrigger(existing.type()))))return false;
@@ -264,6 +305,22 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
                 && (!player.isCreative() || !player.canUseGameMasterBlocks())) return false;
         if (!heart.canEdit(player) || revision != heart.modules().revision()) { refresh(); sendAllDataToRemote(); return false; }
         var module = heart.modules().find(id); boolean result;
+        if (operation.equals(ChatAuthoring.ACTION)) {
+            if (value != 0 || module == null || !snapshotData().getUnsafe().getBoolean("Editable")) return false;
+            if (key.equals("pick")) {
+                var target = ChatAuthoring.id(text);
+                if (!module.type().equals("change_owner") || !ChatControl.visible(module, "chatBinding")
+                        || ChatAuthoring.sensor(heart, target) == null) return false;
+                inspectedChatSensor = target;
+            } else {
+                if (!ChatAuthoring.apply(heart, module, key, text)) return false;
+                heart.modules().changed();
+                heart.setChanged();
+            }
+            refresh();
+            broadcastChanges();
+            return true;
+        }
         if (operation.equals("step_parts")) {
             if (!snapshot().getBoolean("Editable") || !StepParts.edit(heart, player, module, key, value, text)) return false;
             if (player.containerMenu == this) { refresh(); broadcastChanges(); }
@@ -284,6 +341,15 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             boolean changed=module.meleeProtection(heart).edit(key,value,text);
             if(changed){heart.modules().changed();heart.setChanged();}refresh();broadcastChanges();return changed;
         }
+        if (operation.equals("edit") && key.equals("soundLink")) {
+            if (module == null || !module.usesSound() || !Double.isFinite(value) || value != Math.rint(value)
+                    || value < 0 || value > heart.modules().all().size() || !text.isEmpty()) return false;
+            var sensor = value == 0 ? null : heart.modules().all().get((int)value - 1);
+            if (sensor != null && !SoundSensor.TYPE.equals(sensor.type())) return false;
+            module.soundLink(sensor == null ? null : sensor.id());
+            heart.modules().changed(); heart.setChanged(); refresh(); broadcastChanges();
+            return true;
+        }
         if (operation.equals("edit") && key.equals("facingSensor")) {
             if (module == null || !SightMemory.sensorSource(module.type()) || !Double.isFinite(value)
                     || value != Math.rint(value) || value < 0 || value > heart.modules().all().size() || !text.isEmpty()) return false;
@@ -296,8 +362,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         boolean adding = operation.equals("add") || operation.equals("add_preset");
         String editedType = adding ? key : module == null ? "" : module.type();
         if (editedType.equals("message_display") && !canConfigureMessages(player)) return false;
-        if (editedType.equals("message_display") && heart.isSurvivalCore() && operation.equals("edit")
-                && key.equals("messageGlobal") && value != 0) return false;
+        if (editedType.equals("message_display") && !MessageLimits.of(heart).accepts(operation, key, value, text)) return false;
         if (operation.equals("edit") && key.equals("spawnActivate") && module != null && module.type().equals("blueprint_spawn")) {
             if (!dev.sablelife.ownership.BlueprintSpawns.available() || (value != 0 && value != 1)
                     || value == 1 && !dev.sablelife.ownership.BlueprintSpawns.canEnableCoreActivation(heart, module)) return false;
@@ -308,13 +373,15 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
                 try {
                     var tag=net.minecraft.nbt.TagParser.parseTag(text);if(!AuthoringLimits.compound(tag,AuthoringLimits.MAX_PRESET_BYTES)||!tag.getString("Type").equals(key)||tag.getInt("Version")>1)return false;
                     if(heart.isControlCore()&&tag.getInt("Trigger")>dev.sablelife.heart.RedstoneCorePolicy.maxTrigger(key))tag.putInt("Trigger",0);
+                    if(!heart.modules().folders.accepts(heart.modules().all(),tag.getString("Group")))return false;
                     var added=heart.modules().addPreset(tag);result=added!=null;if(added!=null){if(heart.isSurvivalCore())dev.sablelife.heart.SurvivalLifeCorePolicy.constrain(added);if(heart.isControlCore())dev.sablelife.heart.RedstoneCorePolicy.constrainMovement(added);DashboardSelection.set(heart,player.getUUID(),added.id());}
                     if (added != null && AuthoringLimits.requiresOperator(added.type())) added.approveCommands();
                 }catch(com.mojang.brigadier.exceptions.CommandSyntaxException|IllegalArgumentException e){return false;}
             }
             case "add" -> {
+                if(!text.isEmpty() && (!ModuleFolders.valid(text) || !heart.modules().folders.names(heart.modules().all()).contains(text)))return false;
                 if(key.equals("command")&&!player.canUseGameMasterBlocks()||!ModuleAvailability.authorable(key))return false;
-                var added=heart.modules().add(key);result=added!=null;if(added!=null){if(heart.isControlCore())dev.sablelife.heart.RedstoneCorePolicy.constrainMovement(added);DashboardSelection.set(heart,player.getUUID(),added.id());}
+                var added=heart.modules().add(key);if(added!=null)added.group(text);result=added!=null;if(added!=null){if(heart.isControlCore())dev.sablelife.heart.RedstoneCorePolicy.constrainMovement(added);DashboardSelection.set(heart,player.getUUID(),added.id());}
             }
             case "copy" -> {
                 if(module==null||module.type().equals("command")&&!player.canUseGameMasterBlocks())return false;
@@ -340,7 +407,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             }
             case "move_set" -> {
                 if(ModuleMoveSet.ruleLocked(module,key,heart.isControlCore()))return false;
-                if (key.equals(MoveRules.INTERRUPT) && value == 1 && ModuleMoveSet.ignoresTargetAndPhase(module, heart.isControlCore())) {
+                if (key.equals(MoveRules.INTERRUPT) && value == 1 && (heart.isControlCore() || ModuleMoveSet.ignoresTarget(module))) {
                     if (!text.matches("[0-9]{1,2}")) return false;
                     var move = module.moveSet().get(Integer.parseInt(text));
                     if (ModuleMoveSet.ruleLocked(module, move, key, heart.isControlCore())) return false;
@@ -361,7 +428,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
                     catch (IllegalArgumentException | IndexOutOfBoundsException e) { return false; }
                 }
                 result = module != null && module.type().equals("move_set") && (key.equals(MoveRules.ADDON_CONDITION)
-                        ? editAddonCondition(module, value, text) : module.moveSet().edit(key, value, text, heart.modules()));
+                        ? editAddonCondition(module, value, text) : module.moveSet().edit(key, value, text, heart.modules(), heart.isControlCore()));
                 if (result) heart.modules().changed();
             }
             case "gyro_calibrate" -> { result=ModuleGyroscope.calibrate(heart,module); if(result)heart.modules().changed(); }
@@ -517,7 +584,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
     }
 
     private boolean canConfigureMessages(Player player) {
-        return !heart.isControlCore() && (heart.isSurvivalCore() || player.isCreative() && player.canUseGameMasterBlocks());
+        return heart.isControlCore() || heart.isSurvivalCore() || player.isCreative() && player.canUseGameMasterBlocks();
     }
     @Override public void clicked(int slot, int button, ClickType type, Player player) {}
     @Override public ItemStack quickMoveStack(Player player, int slot) { return ItemStack.EMPTY; }

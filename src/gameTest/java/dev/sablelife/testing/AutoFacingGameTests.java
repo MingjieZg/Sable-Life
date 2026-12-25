@@ -143,7 +143,8 @@ public final class AutoFacingGameTests {
         h.assertTrue(ModuleAutoFacing.selectTarget(level,heart,module,pivot)==near,"Removing obstruction did not restore selection");
         var saved=module.save();h.assertTrue(VirtualModule.load(saved).value("lineOfSight")==1,"Sight option failed to save");saved.getCompound("Settings").remove("lineOfSight");h.assertTrue(VirtualModule.load(saved).value("lineOfSight")==0,"Old module did not default to Off");near.discard();h.succeed();
     }
-    @GameTest(template="combat",timeoutTicks=45)
+    // Keep live targets and physics bodies out of the shared default batch.
+    @GameTest(template="combat",batch="facing_ground_yaw",timeoutTicks=45)
     public static void GroundBlockedPitchDoesNotStopHorizontalTracking(GameTestHelper h){
         var heart=fixture(h);for(var pos:BlockPos.betweenClosed(h.absolutePos(new BlockPos(0,5,0)),h.absolutePos(new BlockPos(9,5,9))))h.getLevel().setBlockAndUpdate(pos,Blocks.STONE.defaultBlockState());
         var module=heart.modules().add("auto_facing");module.anchors(List.of(ModuleAnchor.create(heart,heart.getBlockPos(),Direction.NORTH)));module.edit("target",1,"");module.edit("facingRange",10,"");module.edit("facingVertical",1,"");module.edit("facingCollision",1,"");
@@ -185,7 +186,7 @@ public final class AutoFacingGameTests {
         var level=h.getLevel();var pos=h.absolutePos(new BlockPos(3,6,3));level.setBlockAndUpdate(pos,(control?SableLife.REDSTONE_CORE.get():SableLife.HEART.get()).defaultBlockState());level.setBlockAndUpdate(pos.north(),Blocks.IRON_BLOCK.defaultBlockState());
         var body=SubLevelAssemblyHelper.assembleBlocks(level,pos,List.of(pos,pos.north()),new BoundingBox3i(pos.getX(),pos.getY(),pos.getZ()-1,pos.getX(),pos.getY(),pos.getZ()));return (HeartBlockEntity)level.getBlockEntity(body.getPlot().getCenterBlock());
     }
-    @GameTest(template="combat",timeoutTicks=45)
+    @GameTest(template="combat",batch="facing_marked_mob",timeoutTicks=45)
     public static void ActiveMachineTurnsMarkedFaceTowardConfiguredMob(GameTestHelper h){
         var heart=fixture(h);var module=heart.modules().add("auto_facing");module.anchors(List.of(ModuleAnchor.create(heart,heart.getBlockPos(),Direction.NORTH)));module.edit("target",1,"");module.edit("facingRange",16,"");module.edit("facingSpeed",720,"");
         var player=net.neoforged.neoforge.common.util.FakePlayerFactory.get(h.getLevel(),new com.mojang.authlib.GameProfile(UUID.randomUUID(),"FacingAuthor"));player.setGameMode(net.minecraft.world.level.GameType.CREATIVE);

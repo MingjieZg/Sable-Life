@@ -192,7 +192,8 @@ public final class CoreRemoteGameTests {
         if (dev.sablelife.compat.photomancy.PhotomancyCompatibility.available()) {
             var blueprint = dev.rew1nd.sableschematicapi.blueprint.SableBlueprintExporter.exportSelected(level,
                     SableBodyProbe.toWorld(level, moved.getBlockPos().getCenter()), List.of(body.getUniqueId()));
-            var entities = blueprint.subLevels().stream().flatMap(part -> part.blockEntities().stream()).toList();
+            var entities = new java.util.ArrayList<net.minecraft.nbt.CompoundTag>();
+            for (var part : blueprint.subLevels()) entities.addAll(part.blockEntities());
             test.assertTrue(!entities.isEmpty() && entities.stream().noneMatch(tag -> tag.hasUUID(HeartBlockEntity.REMOTE_ID_TAG)),
                     "Exported blueprint inherited a Core Remote binding");
         }

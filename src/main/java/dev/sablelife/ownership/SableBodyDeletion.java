@@ -13,12 +13,20 @@ import java.util.*;
 final class SableBodyDeletion {
     record Result(int removed,int visits) {}
     static Result attempt(ServerLevel level,BodyOwnership ownership,ServerSubLevel body,UUID group,boolean part,int budget,DeathPresentation effect) {
-        if(budget<=0||body.isRemoved()||body.getPlot().getBoundingBox()==null)return new Result(0,0);
+        if(budget<=0 || !fullyLoaded(level,body))return new Result(0,0);
+        return removeLoaded(level,ownership,body,group,part,budget,effect);
+    }
+    static boolean fullyLoaded(ServerLevel level, ServerSubLevel body) {
+        if(body.isRemoved() || body.getPlot().getBoundingBox()==null) return false;
         var bounds=body.getPlot().getBoundingBox();
         long columns=(long)((bounds.maxX()>>4)-(bounds.minX()>>4)+1)*((bounds.maxZ()>>4)-(bounds.minZ()>>4)+1);
-        if(columns>1024)return new Result(0,0);
+        if(columns>1024)return false;
         for(int x=bounds.minX()>>4;x<=bounds.maxX()>>4;x++)for(int z=bounds.minZ()>>4;z<=bounds.maxZ()>>4;z++)
-            if(!level.hasChunkAt(new BlockPos(x<<4,bounds.minY(),z<<4)))return new Result(0,0);
+            if(!level.hasChunkAt(new BlockPos(x<<4,bounds.minY(),z<<4)))return false;
+        return true;
+    }
+    private static Result removeLoaded(ServerLevel level,BodyOwnership ownership,ServerSubLevel body,UUID group,
+                                       boolean part,int budget,DeathPresentation effect) {
         long expectedRecords=0;
         for(var holder:body.getPlot().getLoadedChunks())expectedRecords+=ownership.chunkRecords(holder.getChunk().getPos().toLong()).size();
         // Do not spend the complete visit budget on an unfinished validation every tick.

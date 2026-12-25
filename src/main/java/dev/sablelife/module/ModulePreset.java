@@ -9,9 +9,14 @@ public final class ModulePreset {
     public static final int MAX_TEXT=65536;
     public static CompoundTag portable(CompoundTag source){
         var tag=source.copy();
+        ChatControl.sanitizePortable(tag);
         for(String key:List.of("Id","CopySourceId","GyroDown","Anchors","ParticleAreaAnchors","ParticlePointAnchors","WatchedPart","ArenaCenter","ImportSource","ImportData","RewardOwner","Invalidated","Detached",
                 ArmorWeakPoint.RECTANGLE_ANCHORS, VirtualModule.ARMOR_RECTANGLE_INVALIDATED, VirtualModule.ARMOR_RECTANGLE_DETACHED)) tag.remove(key);
-        for(var move:tag.getList("Moves",10))((CompoundTag)move).remove("Actions");
+        tag.remove("FolderPos");
+        for(var move:tag.getList("Moves",10)){
+            ((CompoundTag)move).remove("Actions");
+            ((CompoundTag)move).remove("ActionData");
+        }
         return tag;
     }
     public static VirtualModule create(CompoundTag source){

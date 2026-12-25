@@ -277,11 +277,7 @@ final class MoveSetConditionsScreen extends AbstractContainerScreen<HeartDashboa
         var help = Tooltip.create(tr("rule_help_" + key));
         if (row.choice != null) {
             row.choice.active = editable;
-            String choice = field.choices().get(Math.clamp((int) value, 0, field.choices().size() - 1));
-            if (choice.equals("move_auto") && !locked(key))
-                choice = move.config().requiresTarget() ? "move_auto_require" : "move_auto_ignore";
-            row.choice.setMessage(CONDITION_CHOICES.contains(key) && (!choice.equals("off") || key.equals(RESULT))
-                    ? tr("choice_" + key + "_" + choice) : Component.translatable("dashboard.sablelife.choice_" + choice));
+            row.choice.setMessage(choiceLabel(field,(int)value));
             row.choice.setTooltip(help);
         } else {
             row.input.active = editable;
@@ -323,8 +319,16 @@ final class MoveSetConditionsScreen extends AbstractContainerScreen<HeartDashboa
 
     private void cycle(ModuleFields.Field field, int direction) {
         if (!canEdit(field.key())) return;
-        int next = Math.floorMod((int) move.config().value(field.key()) + direction, field.choices().size());
-        send(field.key(), next);
+        VisualEffectPickerScreen.choose(this,tr("rule_label_"+field.key()),VisualEffectPickerScreen.range(field.choices().size()),
+                (int)move.config().value(field.key()),direction,id -> choiceLabel(field,id),id -> send(field.key(),id));
+    }
+
+    private Component choiceLabel(ModuleFields.Field field,int value) {
+        String key=field.key(), choice=field.choiceKey(value);
+        if (choice.equals("move_auto") && !locked(key))
+            choice = move.config().requiresTarget(snapshot.getBoolean("ControlCore")) ? "move_auto_require" : "move_auto_ignore";
+        return CONDITION_CHOICES.contains(key) && (!choice.equals("off") || key.equals(RESULT))
+                ? tr("choice_" + key + "_" + choice) : Component.translatable("dashboard.sablelife.choice_" + choice);
     }
 
     private void send(String key, double value) {

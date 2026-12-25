@@ -9,6 +9,7 @@ import dev.sablelife.attack.AttackVolume;
 import dev.sablelife.combat.EntityHitbox;
 import dev.sablelife.heart.CoreRelations;
 import dev.sablelife.heart.HeartBlockEntity;
+import dev.sablelife.mixin.ArrowGroundAccess;
 import dev.sablelife.ownership.BodyOwnership;
 import dev.sablelife.ownership.LoadedCoreIndex;
 import net.minecraft.core.BlockPos;
@@ -17,7 +18,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.SpectralArrow;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -105,7 +108,7 @@ public final class ContactSensorQuery {
                         entity -> !(entity instanceof ArmorStand) && (entity instanceof Player
                                 ? module.value("contactDetectPlayers") == 1 : module.value("contactDetectMobs") == 1), candidates, MAX_ENTITIES + 1);
             if (module.value("contactDetectProjectiles") == 1 && candidates.size() <= MAX_ENTITIES)
-                level.getEntities(EntityTypeTest.forClass(Projectile.class), search, entity -> true, candidates, MAX_ENTITIES + 1);
+                level.getEntities(EntityTypeTest.forClass(Projectile.class), search, ContactSensorQuery::detectableProjectile, candidates, MAX_ENTITIES + 1);
             if (module.value("contactDetectProjectiles") == 1 && candidates.size() <= MAX_ENTITIES)
                 level.getEntities(EntityTypeTest.forClass(dev.sablelife.attack.ModuleShot.class), search, entity -> true, candidates, MAX_ENTITIES + 1);
             if (candidates.size() > MAX_ENTITIES) complete = false;
@@ -150,6 +153,14 @@ public final class ContactSensorQuery {
         var other = owner == null ? null : LoadedCoreIndex.find(level, owner);
         if (module.value("contactTargetsOnly") == 1 && other != null && CoreRelations.allies(core, other)) return false;
         return true;
+    }
+
+    // Filter before the candidate cap. A lodged arrow can move with a Sable body,
+    // and a flying arrow can have zero speed at its apex. Neither speed nor a past hit
+    // tells us whether it is still embedded. Leave tridents and other shots alone.
+    private static boolean detectableProjectile(Projectile projectile) {
+        if (!(projectile instanceof Arrow || projectile instanceof SpectralArrow)) return true;
+        return !(projectile instanceof ArrowGroundAccess arrow && arrow.sablelife$isInGround());
     }
 
     private static boolean projectile(Entity entity) {

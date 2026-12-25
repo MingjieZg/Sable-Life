@@ -23,6 +23,11 @@ public final class EffectSelectionScreen extends AbstractContainerScreen<EffectS
     private List<String> available = List.of();
     private List<ModuleEffects.Entry> selected = List.of();
     private VirtualModule particleModule;
+    private ParticleSample sample;
+    private int middle;
+    private boolean previewRight;
+    private int rightX() { return 20 + column + middle; }
+    private String previewId() { return previewRight || leftSelection.isEmpty() ? rightSelection : leftSelection; }
     private String leftSelection = "", rightSelection = "", lastRight = "";
     private int leftPage, rightPage, rows, column;
     private EditBox search, duration, level;
@@ -50,10 +55,13 @@ public final class EffectSelectionScreen extends AbstractContainerScreen<EffectS
     }
     @Override protected void init() {
         String query=search==null?"":search.getValue();
-        imageWidth = Math.max(320, Math.min(420, width - 16)); imageHeight = Math.max(230, Math.min(310, height - 16));
-        super.init(); availableRows.clear(); selectedRows.clear(); column = (imageWidth - 30) / 2;
-        rows = Math.max(4, (imageHeight - 132) / 18);
         particlesMode = menu.snapshot().getBoolean("ParticleMode");
+        if(particlesMode && sample==null) sample=new ParticleSample();
+        imageWidth = particlesMode ? Math.min(552, width - 12) : Math.max(320, Math.min(420,width-16));
+        imageHeight = particlesMode ? Math.min(310, height-12) : Math.max(230, Math.min(310,height-16));
+        middle = particlesMode ? Math.clamp(imageWidth-420,76,132) : 0;
+        super.init(); availableRows.clear(); selectedRows.clear(); column = (imageWidth - 30 - middle) / 2;
+        rows = Math.max(4, (imageHeight - 132) / 18);
         available = (particlesMode?BuiltInRegistries.PARTICLE_TYPE.keySet():BuiltInRegistries.MOB_EFFECT.keySet()).stream().map(Object::toString).filter(id->particlesMode?ModuleParticles.valid(id):ModuleEffects.valid(id))
                 .sorted(Comparator.comparing(id -> name(id).getString())).toList();
         button(tr("back"), imageWidth - 65, 8, 55, () -> minecraft.gameMode.handleInventoryButtonClick(menu.containerId, 0));
@@ -62,24 +70,24 @@ public final class EffectSelectionScreen extends AbstractContainerScreen<EffectS
         for (int i = 0; i < rows; i++) {
             final int row = i;
             availableRows.add(button(Component.empty(), 10, 54 + i * 18, column, () -> {
-                var values = filtered(); int index = leftPage * rows + row; if (index < values.size()) leftSelection = values.get(index);
+                var values = filtered(); int index = leftPage * rows + row; if (index < values.size()) {leftSelection = values.get(index);previewRight=false;}
             }));
-            selectedRows.add(button(Component.empty(), 20 + column, 54 + i * 18, column, () -> {
-                int index = rightPage * rows + row; if (index < selected.size()) rightSelection = selected.get(index).id();
+            selectedRows.add(button(Component.empty(), rightX(), 54 + i * 18, column, () -> {
+                int index = rightPage * rows + row; if (index < selected.size()) {rightSelection = selected.get(index).id();previewRight=true;}
                 duration.setFocused(false); level.setFocused(false);
             }));
         }
         int pager = imageHeight - 72, bottom = imageHeight - 54;
         leftPrev = button(Component.literal("<"), 10, pager, 24, () -> leftPage--);
         leftNext = button(Component.literal(">"), 10 + column - 24, pager, 24, () -> leftPage++);
-        rightPrev = button(Component.literal("<"), 20 + column, pager, 24, () -> rightPage--);
-        rightNext = button(Component.literal(">"), 20 + 2 * column - 24, pager, 24, () -> rightPage++);
+        rightPrev = button(Component.literal("<"), rightX(), pager, 24, () -> rightPage--);
+        rightNext = button(Component.literal(">"), rightX() + column - 24, pager, 24, () -> rightPage++);
         add = button(tr("add"), 10, bottom, column, () -> {
-            rightSelection = leftSelection; duration.setFocused(false); level.setFocused(false);
+            previewRight=true; rightSelection = leftSelection; duration.setFocused(false); level.setFocused(false);
             send("add", 0, leftSelection);
         });
-        remove = button(tr("remove"), 20 + column, bottom, column, () -> send("remove", 0, rightSelection));
-        int rightX = 20 + column;
+        remove = button(tr("remove"), rightX(), bottom, column, () -> send("remove", 0, rightSelection));
+        int rightX = rightX();
         duration = addRenderableWidget(new EditBox(font, leftPos + rightX, topPos + imageHeight - 26, 56, 16, tr("duration")));
         level = addRenderableWidget(new EditBox(font, leftPos + rightX + column - 60, topPos + imageHeight - 26, 30, 16, tr("level")));
         duration.setMaxLength(8); level.setMaxLength(5);
@@ -92,6 +100,7 @@ public final class EffectSelectionScreen extends AbstractContainerScreen<EffectS
     }
     private void pickColor(){
         if(current()==null||particleModule==null||!color.active)return;
+        previewRight=true;
         String id=rightSelection;var entry=particleModule.particleEntry(id);int preset=ModuleParticles.defaultColor(id);
         int initial=entry.color()<0?preset:entry.color();
         minecraft.setScreen(new ColorPickerScreen(this,Component.translatable("particles.sablelife.color"),initial,preset,(custom,rgb)->send("color",custom?rgb:-1,id)));
@@ -106,6 +115,7 @@ public final class EffectSelectionScreen extends AbstractContainerScreen<EffectS
     }
     private void apply(boolean amplifier) {
         if (current() == null || arenaBuffMode&&!amplifier) return;
+        previewRight=true;
         var box = amplifier ? level : duration;
         try {
             double value = Double.parseDouble(box.getValue());
@@ -122,17 +132,22 @@ public final class EffectSelectionScreen extends AbstractContainerScreen<EffectS
         boolean particle = menu.snapshot().getBoolean("ParticleMode");
         if (particle != particlesMode) {
             particlesMode = particle; leftSelection = rightSelection = lastRight = ""; leftPage = rightPage = 0;
-            available = (particlesMode ? BuiltInRegistries.PARTICLE_TYPE.keySet().stream() : BuiltInRegistries.MOB_EFFECT.keySet().stream())
-                    .map(Object::toString).filter(id -> particlesMode ? ModuleParticles.valid(id) : ModuleEffects.valid(id))
-                    .sorted(Comparator.comparing(id -> name(id).getString())).toList();
-            duration.setTooltip(Tooltip.create(tr("duration_help"))); level.setTooltip(Tooltip.create(tr("level_help")));
-            search.setHint(tr("search")); add.setMessage(tr("add")); remove.setMessage(tr("remove"));
+            previewRight=false;
+            if(sample!=null) sample.clear();
+            rebuildWidgets();
+            return;
         }
         layoutProperties();color.visible=particlesMode;
         particleModule = particlesMode ? VirtualModule.load(module) : null;
         selected = particlesMode ? ModuleParticles.load(module.getList("Particles", 8)).stream().map(id -> new ModuleEffects.Entry(id, 0, 1)).toList()
                 : ModuleEffects.load(module.getList("Effects", 10));
         level.visible = levelApply.visible = true;duration.visible=durationApply.visible=!arenaBuffMode;
+        if(particlesMode) {
+            if(current()==null && !rightSelection.isEmpty() && rightSelection.equals(lastRight)) { rightSelection="";previewRight=false; }
+            String id=previewId();
+            if(id.isEmpty()) sample.clear();
+            else sample.show(particleModule.particleEntry(id));
+        }
         var values = filtered(); leftPage = Math.clamp(leftPage, 0, Math.max(0, (values.size() - 1) / rows));
         rightPage = Math.clamp(rightPage, 0, Math.max(0, (selected.size() - 1) / rows));
         for (int i = 0; i < rows; i++) {
@@ -164,7 +179,7 @@ public final class EffectSelectionScreen extends AbstractContainerScreen<EffectS
         duration.setTextColor(0xE0E0E0); level.setTextColor(0xE0E0E0);
         if (e != null || rightSelection.isEmpty()) lastRight = rightSelection;
     }
-    @Override protected void containerTick() { super.containerTick(); sync(); }
+    @Override protected void containerTick() { super.containerTick(); sync(); if(particlesMode) sample.tick(); }
     @Override public boolean mouseClicked(double x, double y, int button) {
         if (button == 1) {
             var values = filtered();
@@ -172,13 +187,13 @@ public final class EffectSelectionScreen extends AbstractContainerScreen<EffectS
                 var left = availableRows.get(row); var right = selectedRows.get(row);
                 int index = leftPage * rows + row;
                 if (left.visible && left.isMouseOver(x, y) && index < values.size()) {
-                    leftSelection = values.get(index); sync();
+                    leftSelection = values.get(index); previewRight=false; sync();
                     if (add.active) { left.playDownSound(minecraft.getSoundManager()); add.onPress(); }
                     return true;
                 }
                 index = rightPage * rows + row;
                 if (right.visible && right.isMouseOver(x, y) && index < selected.size()) {
-                    rightSelection = selected.get(index).id(); duration.setFocused(false); level.setFocused(false); sync();
+                    rightSelection = selected.get(index).id(); previewRight=true; duration.setFocused(false); level.setFocused(false); sync();
                     if (remove.active) { right.playDownSound(minecraft.getSoundManager()); remove.onPress(); }
                     return true;
                 }
@@ -200,7 +215,7 @@ public final class EffectSelectionScreen extends AbstractContainerScreen<EffectS
                 } catch (NumberFormatException ignored) {}
             }
             if (x >= leftPos + 10 && x < leftPos + 10 + column && y >= topPos + 54 && y < topPos + imageHeight - 72) { leftPage -= (int) Math.signum(vertical); sync(); return true; }
-            if (x >= leftPos + 20 + column && x < leftPos + imageWidth - 10 && y >= topPos + 54 && y < topPos + imageHeight - 72) { rightPage -= (int) Math.signum(vertical); sync(); return true; }
+            if (x >= leftPos + rightX() && x < leftPos + imageWidth - 10 && y >= topPos + 54 && y < topPos + imageHeight - 72) { rightPage -= (int) Math.signum(vertical); sync(); return true; }
         }
         return super.mouseScrolled(x, y, horizontal, vertical);
     }
@@ -208,17 +223,39 @@ public final class EffectSelectionScreen extends AbstractContainerScreen<EffectS
         g.fill(leftPos - 2, topPos - 2, leftPos + imageWidth + 2, topPos + imageHeight + 2, 0xFF19151D);
         g.fill(leftPos, topPos, leftPos + imageWidth, topPos + imageHeight, 0xFF9B614E);
         g.fill(leftPos + 3, topPos + 3, leftPos + imageWidth - 3, topPos + imageHeight - 3, 0xFF242632);
+        if(particlesMode) {
+            drawSample(g,partial);
+            return;
+        }
         g.fill(leftPos + 14 + column, topPos + 30, leftPos + 16 + column, topPos + imageHeight - (particlesMode?44:8), 0xFFAA79C8);
     }
+    private void drawSample(GuiGraphics g,float partial) {
+        int center=leftPos+imageWidth/2;
+        int area=imageHeight-126;
+        int side=Math.min(middle-2,area-18);
+        int ox=center-side/2, oy=topPos+54+(area-side-14)/2;
+        int tint=0xD9C4ED;
+        g.drawCenteredString(font,tr("preview"),center,topPos+36,tint);
+        g.fill(ox-1,oy-1,ox+side+1,oy+side+1,0xff77628b);
+        g.fill(ox,oy,ox+side,oy+side,0xff161722);
+        if (previewId().isEmpty()) {
+            g.drawCenteredString(font,tr("pick"),center,oy+side/2-4,0xaaa2ba);
+            return;
+        }
+        sample.draw(g,ox,oy,side,partial);
+        String status=sample.live() ? "live" : sample.available() ? "sprite" : "no_preview";
+        g.drawCenteredString(font,tr(status),center,oy+side+5,tint);
+    }
+    @Override public void removed() {if(sample!=null) sample.clear();super.removed();}
     @Override protected void renderLabels(GuiGraphics g, int x, int y) {
         g.drawString(font, tr("title"), 10, 12, 0xE6D8EA, false);
-        g.drawString(font, tr("selected"), 20 + column, 36, 0xD9C4ED, false);
+        g.drawString(font, tr("selected"), rightX(), 36, 0xD9C4ED, false);
         int pager = imageHeight - 68;
         g.drawCenteredString(font, (leftPage + 1) + " / " + Math.max(1, (filtered().size() + rows - 1) / rows), 10 + column / 2, pager, 0xBDA5D0);
-        g.drawCenteredString(font, (rightPage + 1) + " / " + Math.max(1, (selected.size() + rows - 1) / rows), 20 + column + column / 2, pager, 0xBDA5D0);
+        g.drawCenteredString(font, (rightPage + 1) + " / " + Math.max(1, (selected.size() + rows - 1) / rows), rightX() + column / 2, pager, 0xBDA5D0);
         if(particlesMode){int group=(imageWidth-32)/3;g.drawString(font,tr("color"),10,imageHeight-35,0xBDC5D4,false);g.drawString(font,tr("duration_label"),16+group,imageHeight-35,0xBDC5D4,false);g.drawString(font,tr("size_label"),22+group*2,imageHeight-35,0xBDC5D4,false);return;}
-        g.drawString(font, arenaBuffMode?Component.translatable("arena_buffs.sablelife.fixed_duration"):particlesMode ? tr("duration_label") : Component.literal("s ≤60"), 20 + column, imageHeight - 35, 0xBDC5D4, false);
-        g.drawString(font, particlesMode ? tr("size_label") : Component.literal("Lv ≤5"), 20 + 2 * column - 60, imageHeight - 35, 0xBDC5D4, false);
+        g.drawString(font, arenaBuffMode?Component.translatable("arena_buffs.sablelife.fixed_duration"):particlesMode ? tr("duration_label") : Component.literal("s ≤60"), rightX(), imageHeight - 35, 0xBDC5D4, false);
+        g.drawString(font, particlesMode ? tr("size_label") : Component.literal("Lv ≤5"), rightX() + column - 60, imageHeight - 35, 0xBDC5D4, false);
         g.drawString(font, tr("editing_help"), 10, imageHeight - 22, 0xBDA5D0, false);
     }
     @Override public void render(GuiGraphics g, int x, int y, float partial) { renderBackground(g, x, y, partial); super.render(g, x, y, partial); renderTooltip(g, x, y); }

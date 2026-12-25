@@ -4,6 +4,7 @@
   "package": "dev.sablelife.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "ChatBroadcastMixin",
     "DestroyedEnergyItemMixin",
     "TerminalEnergyItemMixin",
     "HitboxSectionStorageMixin",
@@ -29,6 +30,7 @@
     "BodyDestructionMixin",
     "CreativeHeartBreakMixin",
     "LevelRewardOrbMixin",
+    "ArrowGroundAccess",
     "ExplosionDamageAccess",
     "RespawnTextDisplayAccess",
     "RespawnDisplayAccess",
@@ -44,6 +46,7 @@
   ],
   "client": [
     "ButtonFontAccess",
+    "FontReloadCacheMixin",
     "BitmapGlyphInkMixin",
     "UnihexGlyphInkMixin",
     "CommandWandEntityRendererMixin",

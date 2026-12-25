@@ -116,7 +116,8 @@ public final class PhotomancyApiContract {
             if(consumer==null||inspectConsumer(consumer,provider,new HashMap<>())!=null)return false;
             String owner=switch(simple){
                 case "RespawnBuildDiagnosticsMixin" -> API+"survival/SableBlueprintIncrementalPlacer";
-                case "BlueprintToolFailureDiagnosticsMixin", "BlueprintFileLoadDiagnosticsMixin" -> API+"blueprint/tool/BlueprintToolService";
+                case "PocketBlueprintPreviewMixin" -> API+"tool/client/preview/stored/BlueprintToolStoredPreviewRenderer";
+                case "PocketBlueprintToolMixin", "BlueprintToolFailureDiagnosticsMixin", "BlueprintFileLoadDiagnosticsMixin" -> API+"blueprint/tool/BlueprintToolService";
                 case "BlueprintToolFailureMessageMixin", "BlueprintToolFactionActorMixin" -> API+"network/BlueprintToolServerActions";
                 case "BlueprintCommandFactionActorMixin" -> API+"command/SableBlueprintCommands";
                 default -> "";
@@ -128,6 +129,11 @@ public final class PhotomancyApiContract {
                         &&callsExactlyOnce(m, TOOL_SERVICE, FILE_LOAD))return true;
                 if(simple.equals("BlueprintToolFactionActorMixin")&&(m.name+m.desc).equals(TOOL_LOAD)
                         &&callsExactlyOnce(m, TOOL_SERVICE, BYTES_LOAD))return true;
+                if(simple.equals("PocketBlueprintPreviewMixin") && m.name.equals("render")
+                        && m.desc.equals("(L"+API+"blueprint/SableBlueprint;)L"+API+"blueprint/preview/SableBlueprintPreview;")
+                        && callsExactlyOnce(m, owner, "createEntries(Ljava/util/List;)Ljava/util/List;")) return true;
+                if(simple.equals("PocketBlueprintToolMixin") && (m.name+m.desc).equals(BYTES_LOAD)
+                        && callsExactlyOnce(m, API+"survival/BlueprintPlacementPlan", "forLookTarget(L"+API+"blueprint/SableBlueprint;Lnet/minecraft/world/phys/Vec3;D)L"+API+"survival/BlueprintPlacementPlan;")) return true;
                 if(simple.equals("BlueprintToolFailureDiagnosticsMixin")&&m.name.equals("loadBytes")&&m.desc.equals("(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/phys/Vec3;[BLjava/lang/String;)L"+API+"blueprint/tool/BlueprintToolResult;"))return true;
                 if(simple.equals("BlueprintFileLoadDiagnosticsMixin")&&(m.name+m.desc).equals(FILE_LOAD)
                         &&calls(m,"java/lang/Exception","getMessage","()Ljava/lang/String;"))return true;

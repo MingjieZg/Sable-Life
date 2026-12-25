@@ -24,7 +24,20 @@ public final class SurfaceFieldSettings {
             boolean patternEnabled = m.value("shockWaveEnabled") == 1;
             boolean shield = isDeployableShield(m);
             if (key.equals("shockPattern")) return patternEnabled;
-            if (shield && List.of("shockContact", "contactDirection", "contactDistance", "contactCooldown", "shockMode", "shockInterval").contains(key)) return false;
+            boolean heat = m.value("shockPattern") == HeatHaze.PATTERN;
+            if (key.startsWith("heat")) return heat && patternEnabled;
+            if (heat && (key.startsWith("visual") || key.equals("shockDistortion")))
+                return patternEnabled && (key.equals("visualSpeed") || key.equals("shockDistortion"));
+            boolean sprite = m.value("shockPattern") == SpriteVisual.PATTERN;
+            if (key.startsWith("sprite")) {
+                if (!sprite || !patternEnabled) return false;
+                return switch (key) {
+                    case "spritePeriod" -> m.value("spriteAnimation") == 1;
+                    default -> true;
+                };
+            }
+            if (sprite && key.startsWith("visual") && !key.startsWith("visualColor")) return false;
+            if ((shield || sprite || heat) && List.of("shockContact", "contactDirection", "contactDistance", "contactCooldown", "shockMode", "shockInterval").contains(key)) return false;
             if(List.of("visualColor","visualSize","visualTime","visualSpeed","visualStart","visualPlacement","visualSymbol").contains(key)){
                 boolean world = patternEnabled && m.value("shockPattern") >= 2;
                 if(key.equals("visualSymbol"))return world&&m.value("shockPattern")==8;

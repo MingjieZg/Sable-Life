@@ -48,6 +48,15 @@ public final class ParticleColorClientPreview {
             if(!color.visible||!color.active||color.getX()+color.getWidth()>life.getX()||life.getX()+life.getWidth()>size.getX()||size.getX()+size.getWidth()>screen.width)throw new IllegalStateException("Color/Life/Size controls overlap or color disabled");
             if(!color.getMessage().getString().contains("32CD32"))throw new IllegalStateException("Saved RGB not displayed");
             var search=(EditBox)field(panel,"search");
+            var sample=field(panel,"sample");
+            var entry=(ModuleParticles.Entry)field(sample,"entry");
+            if(!entry.id().equals(ParticleSpriteStyle.ALERT.id()) || entry.color()!=0x32CD32)
+                throw new AssertionError("Preview does not match the selected particle");
+            var left=(Button)((java.util.List<?>)field(panel,"availableRows")).getFirst();
+            var right=(Button)((java.util.List<?>)field(panel,"selectedRows")).getFirst();
+            int middle=(int)field(panel,"middle");
+            if(middle<76 || left.getX()+left.getWidth()+middle>right.getX())
+                throw new AssertionError("No room for the particle preview");
             var filtered=EffectSelectionScreen.class.getDeclaredMethod("filtered");filtered.setAccessible(true);
             var name=EffectSelectionScreen.class.getDeclaredMethod("name",String.class);name.setAccessible(true);
             for(var style:ParticleSpriteStyle.values()){

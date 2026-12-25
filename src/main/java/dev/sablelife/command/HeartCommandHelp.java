@@ -19,6 +19,10 @@ public final class HeartCommandHelp {
         line(source, "/sablelife_respawn cancel", "respawn");
         if (source.hasPermission(2)) {
             CoreProfileCommands.help(source);
+            if (WildListCommands.allowed(source)) {
+                line(source, "/sablelife wild export <name>", "wild_export");
+                line(source, "/sablelife wild import <name>", "wild_import");
+            }
             line(source, "/sablelife clipboard status [owner UUID|legacy]", "clipboard_status");
             line(source, "/sablelife clipboard archive <owner UUID|legacy> <digest>", "clipboard_archive");
             line(source, "/sablelife clipboard restore <owner UUID|legacy> <digest>", "clipboard_restore");

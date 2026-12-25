@@ -19,6 +19,18 @@ public final class EntityHitbox extends Mob {
     private static final EntityDataAccessor<Float> DEPTH=SynchedEntityData.defineId(EntityHitbox.class,EntityDataSerializers.FLOAT);
     private HeartBlockEntity core;
     private UUID module;
+    private BlockHitResult contact;
+    // Only temporary Ars spell contacts carry this state. Live receivers stay potion-immune.
+    ArsConditions conditions;
+    EntityHitbox delegate;
+    boolean wet, submerged;
+    @Override public boolean isInWater() { return wet || super.isInWater(); }
+    @Override public boolean isUnderWater() { return submerged || super.isUnderWater(); }
+    void bindContact(HeartBlockEntity owner, BlockHitResult block) {
+        core = owner;
+        contact = block;
+    }
+    BlockHitResult contact() { return contact; }
     private boolean provokeMobs;
     private HitboxQueryBounds queryBounds;
     private boolean largeQueryBounds;
@@ -30,11 +42,16 @@ public final class EntityHitbox extends Mob {
     // Receivers expose damage entry points, not independent potion/status-bearing bodies.
     @Override public boolean isAffectedByPotions(){return false;}
     @Override public boolean canBeAffected(MobEffectInstance effect){return false;}
-    @Override public boolean addEffect(MobEffectInstance effect,Entity source){return false;}
+    @Override public boolean addEffect(MobEffectInstance effect,Entity source){
+        return conditions != null && conditions.apply(this,effect);
+    }
     @Override public void forceAddEffect(MobEffectInstance effect,Entity source){}
     // Ignore ignition timers while continuing to accept direct fire damage through hurt().
-    @Override public void setRemainingFireTicks(int ticks){super.setRemainingFireTicks(Math.min(ticks,0));}
-    @Override public boolean isOnFire(){return false;}
+    @Override public void setRemainingFireTicks(int ticks){
+        if (conditions != null) conditions.ignite(this,ticks);
+        else super.setRemainingFireTicks(Math.min(ticks,0));
+    }
+    @Override public boolean isOnFire(){return conditions != null && conditions.burning(this);}
     public void queryBounds(HitboxQueryBounds bounds){
         if(queryBounds!=bounds){
             if(largeQueryBounds)queryBounds.removedLargeReceiver();
@@ -51,7 +68,10 @@ public final class EntityHitbox extends Mob {
     }
     boolean provokesMobs(){return provokeMobs&&isAlive()&&!isRemoved();}
     public void bind(HeartBlockEntity owner,VirtualModule settings){core=owner;module=settings.id();follow(settings);}
+    private boolean pilot;
+    boolean pilot() { return pilot; }
     public void follow(VirtualModule settings){
+        pilot = settings.type().equals(VirtualModule.MOB_MODEL);
         provokeMobs=settings.value("hitboxProvokeMobs")==1;
         entityData.set(WIDTH,(float)settings.value("hitboxWidth"));entityData.set(HEIGHT,(float)settings.value("hitboxHeight"));entityData.set(DEPTH,(float)settings.value("hitboxDepth"));
         var center=EntityHitboxes.center(core,settings);if(center==null){discard();return;}
@@ -69,7 +89,8 @@ public final class EntityHitbox extends Mob {
     }
     @Override public void lerpTo(double x,double y,double z,float yaw,float pitch,int steps){setPos(x,y,z);setYRot(yaw);setXRot(pitch);}
     @Override public boolean hurt(DamageSource source,float amount){
-        if(level().isClientSide||core==null||isRemoved()||!Float.isFinite(amount)||amount<=0||core.modules().damageBoxes.active(core,module)==null||!EntityHitboxes.allowed(core,source))return false;
+        if (delegate != null) return !isRemoved() && delegate.hurt(source,amount);
+        if(level().isClientSide||core==null||isRemoved()||!Float.isFinite(amount)||amount<=0||(contact==null && core.modules().damageBoxes.active(core,module)==null)||!EntityHitboxes.allowed(core,source))return false;
         // A virtual receiver can overlap moving or solid blocks without taking physical collision damage.
         if (source.getDirectEntity() == null && source.getEntity() == null
                 && (source.is(DamageTypes.FLY_INTO_WALL) || source.is(DamageTypes.IN_WALL))) return false;

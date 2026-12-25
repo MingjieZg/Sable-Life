@@ -116,8 +116,8 @@ public final class ArenaWalkerRespawnGameTests {
             var row = ArenaRespawns.get(level.getServer()).save(new CompoundTag(), level.registryAccess())
                     .getList("Entries", Tag.TAG_COMPOUND).stream().map(CompoundTag.class::cast)
                     .filter(entry -> originalId.equals(entry.getUUID("Creature"))).findFirst().orElseThrow();
-            var recorded = SableBlueprint.load(row.getCompound("Template")).subLevels().stream()
-                    .map(part -> part.sourceUuid()).collect(Collectors.toSet());
+            var recorded = new java.util.HashSet<java.util.UUID>();
+            for (var part : SableBlueprint.load(row.getCompound("Template")).subLevels()) recorded.add(part.sourceUuid());
             System.out.println("ARENA_WALKER_CAPTURE state=" + core.health().state()
                     + " expected=" + expected.size() + " recorded=" + recorded.size());
             if (dormantRecord) core.tryActivate(operator);

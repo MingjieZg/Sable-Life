@@ -119,6 +119,96 @@ public final class MessageDisplayGameTests {
         } finally { setting.set(previous); }
     }
 
+    @GameTest(template = "combat", batch = "message_redstone_limits", timeoutTicks = 60)
+    public static void redstoneMessagePolicyAndSharedClock(GameTestHelper h) throws ReflectiveOperationException {
+        var settings = SableLifeServerConfig.SPEC.getValues();
+        var enabled = (ModConfigSpec.BooleanValue) settings.get(List.of("modules", "redstoneCore", TYPE));
+        var title = (ModConfigSpec.BooleanValue) settings.get(List.of("modules", "redstoneCore", "messageDisplay", "allowTitle"));
+        var broadcast = (ModConfigSpec.BooleanValue) settings.get(List.of("modules", "redstoneCore", "messageDisplay", "allowGlobalBroadcast"));
+        var interval = (ModConfigSpec.DoubleValue) settings.get(List.of("modules", "redstoneCore", "messageDisplay", "minIntervalSeconds"));
+        var range = (ModConfigSpec.IntValue) settings.get(List.of("modules", "redstoneCore", "messageDisplay", "maxRange"));
+        var shared = (ModConfigSpec.BooleanValue) settings.get(List.of("modules", "redstoneCore", "messageDisplay", "sharedCooldown"));
+        boolean oldEnabled = enabled.get(), oldTitle = title.get(), oldBroadcast = broadcast.get(), oldShared = shared.get();
+        double oldInterval = interval.get();
+        int oldRange = range.get();
+        var level = h.getLevel();
+        var core = RedstoneCoreGameTests.fixture(h, false);
+        var player = new Editor(level, 0);
+        player.setGameMode(GameType.SURVIVAL);
+        player.setPos(position(core));
+        var near = new Receiver(level, position(core));
+        var far = new Receiver(level, position(core).add(70, 0, 0));
+        var remote = new Receiver(level.getServer().getLevel(Level.NETHER), position(core));
+        var audience = new Audience(level, near, far, remote);
+        Runnable restore = () -> {
+            enabled.set(oldEnabled); title.set(oldTitle); broadcast.set(oldBroadcast);
+            interval.set(oldInterval); range.set(oldRange); shared.set(oldShared);
+            audience.close();
+        };
+        try {
+            h.assertTrue(!enabled.getDefault() && interval.getDefault() == 1 && shared.getDefault()
+                    && range.getDefault() == 64 && !broadcast.getDefault(), "Unexpected redstone defaults");
+            enabled.set(true); title.set(false);
+            var menu = new HeartDashboardMenu(1, player.getInventory(), core);
+            var snapshot = menu.snapshot();
+            h.assertTrue(snapshot.getInt("MsgRange") == 64 && snapshot.getInt("MsgTicks") == 20
+                    && !snapshot.getBoolean("MsgTitle") && !snapshot.getBoolean("MsgGlobal"), "Limits not synced");
+            h.assertTrue(SableLifeServerConfig.messageLimits(false, true).title(), "Redstone setting leaked into survival");
+            var add = new ModuleNetworking.Action(1, core.modules().revision(), new UUID(0, 0), "add", TYPE, 0, "");
+            h.assertTrue(apply(menu, player, add) && !apply(menu, player, add), "Duplicate add or permission failure");
+            var first = core.modules().all().getFirst();
+            h.assertTrue(!editRow(menu, player, core, first, "mode", 0, "01")
+                    && !editRow(menu, player, core, first, "delay_after", 0, "19")
+                    && editRow(menu, player, core, first, "delay_after", 0, "20")
+                    && !apply(menu, player, new ModuleNetworking.Action(1, core.modules().revision(), first.id(), "edit", "messageRadius", 65, ""))
+                    && editRow(menu, player, core, first, "text", 0, "First"), "Server limit validation failed");
+            first.edit("messageGlobal", 1, ""); first.edit("messageRadius", 256, "");
+            var second = core.modules().add(TYPE);
+            second.messages().edit("text", 0, "Second");
+            var blocked = core.modules().add(TYPE);
+            blocked.messages().edit("text", 0, "Blocked");
+            blocked.messages().edit("mode", 0, "1");
+            core.modules().tick(core);
+            h.assertTrue(near.messages.size() == 1 && near.messages.getFirst().endsWith("First")
+                    && far.messages.isEmpty() && remote.messages.isEmpty(), "Imported limits or first tick failed " + near.messages);
+            long start = level.getGameTime();
+            h.runAfterDelay(19, () -> {
+                try {
+                    core.modules().tick(core);
+                    h.assertTrue(level.getGameTime() - start == 19 && near.messages.size() == 1, "Early delivery");
+                } catch (RuntimeException | Error e) { restore.run(); throw e; }
+            });
+            h.runAfterDelay(20, () -> {
+                try {
+                    core.modules().tick(core);
+                    h.assertTrue(level.getGameTime() - start == 20 && near.messages.size() == 2
+                            && near.messages.getLast().endsWith("Second"), "Shared cooldown " + near.messages);
+                    shared.set(false);
+                    for (int i = 0; i < 2; i++) {
+                        var extra = core.modules().add(TYPE);
+                        extra.messages().edit("text", 0, "Independent");
+                    }
+                    core.modules().tick(core);
+                    h.assertTrue(near.messages.size()==4 && remote.messages.isEmpty() && far.messages.isEmpty(),
+                            "Independent redstone modules did not start together");
+                    broadcast.set(true); range.set(256); interval.set(0.0); title.set(true);
+                    var unrestricted = new HeartDashboardMenu(2, player.getInventory(), core).snapshot();
+                    h.assertTrue(unrestricted.getBoolean("MsgGlobal") && unrestricted.getInt("MsgRange")==256
+                            && unrestricted.getBoolean("MsgTitle") && unrestricted.getInt("MsgTicks")==0, "Full permissions not synced");
+                    for (int i = 0; i < 2; i++) {
+                        var extra = core.modules().add(TYPE);
+                        extra.edit("messageGlobal", 1, "");
+                        extra.messages().edit("text", 0, "Global");
+                        extra.messages().edit("mode", 0, "1");
+                    }
+                    core.modules().tick(core);
+                    h.assertTrue(remote.messages.size() == 6 && far.messages.size() == 6, "Global titles not delivered");
+                    h.succeed();
+                } finally { restore.run(); }
+            });
+        } catch (RuntimeException | Error e) { restore.run(); throw e; }
+    }
+
     @GameTest(template = "combat", batch = "message_display_authoring")
     public static void editingValidatesPermissionRevisionAndPayload(GameTestHelper h) {
         var core = SlashGuardGameTests.core(h);
@@ -186,6 +276,22 @@ public final class MessageDisplayGameTests {
                         && editRow(authorMenu, author, core, module, "add", 0, "")
                         && editRow(authorMenu, author, core, module, "mode", 1, "2"),
                 "Could not author multiple modes through the dashboard");
+        var original = module.messages().rows();
+        var down = new ModuleNetworking.Action(1, core.modules().revision(), module.id(), "msg_row", "down", 0, "");
+        h.assertTrue(!apply(ordinaryMenu, ordinary, down)
+                && !editRow(authorMenu, author, core, module, "up", 0, "")
+                && !editRow(authorMenu, author, core, module, "down", 1, "")
+                && !editRow(authorMenu, author, core, module, "up", 1, "payload")
+                && !editRow(authorMenu, author, core, module, "up", 1.5, ""),
+                "Reordering accepted invalid input or a non-operator");
+        h.assertTrue(apply(authorMenu, author, down) && !apply(authorMenu, author, down),
+                "Down failed or repeated dashboard revision was accepted");
+        var reversed = java.util.List.of(original.get(1), original.get(0));
+        h.assertTrue(module.messages().rows().equals(reversed)
+                        && VirtualModule.load(module.save()).messages().rows().equals(reversed),
+                "Reordering lost row data or did not persist");
+        h.assertTrue(editRow(authorMenu, author, core, module, "up", 1, "")
+                        && module.messages().rows().equals(original), "Up did not restore the exact sequence");
         module.edit("messageInterval", 30, "");
         h.assertTrue(!editRow(authorMenu, author, core, module, "delay_after", 0, "1201")
                         && !editRow(authorMenu, author, core, module, "delay_after", 0, "-1"),
@@ -293,6 +399,43 @@ public final class MessageDisplayGameTests {
                             && near.messages.size() == 1 && remote.messages.isEmpty(),
                     "The sent rows lost order, skipped the action bar, or reused the first recipient list: " + far.messages);
             core.resetForCreative(author);
+            audience.close();
+            h.succeed();
+        }));
+    }
+
+    @GameTest(template = "combat", batch = "message_display_restart", timeoutTicks = 35)
+    public static void wirelessRestartCancelsQueuedRows(GameTestHelper h) throws ReflectiveOperationException {
+        var core = SlashGuardGameTests.core(h);
+        var module = core.modules().add(TYPE);
+        module.edit("trigger", 2, "");
+        module.edit("channel", 1, "");
+        module.edit("messageInterval", 6, "");
+        module.messages().edit("text", 0, "Online");
+        module.messages().edit("add", 0, "");
+        module.messages().edit("text", 1, "Queued");
+        core.wireless().add();
+        core.wireless().channel(0).set(0, 1);
+        core.wireless().channel(0).set(6, 3);
+        var level = h.getLevel();
+        var local = new Receiver(level, position(core));
+        var audience = new Audience(level, local);
+        String first = "Chat:[" + core.displayName().getString() + "] Online";
+        audience.execute(() -> {
+            core.tryActivate(TestActors.creative(level));
+            core.wireless().programOutputs("test", Map.of(0, 15));
+            core.modules().tick(core);
+            h.assertTrue(local.messages.equals(List.of(first)), "Missing initial message");
+            core.wireless().programOutputs("test", Map.of());
+            core.wireless().master(false);
+            core.wireless().master(true);
+        });
+        h.runAfterDelay(10, () -> audience.execute(() -> {
+            core.modules().tick(core);
+            h.assertTrue(local.messages.equals(List.of(first)), "Queued row survived wireless restart");
+            core.wireless().programOutputs("test", Map.of(0, 15));
+            core.modules().tick(core);
+            h.assertTrue(local.messages.equals(List.of(first, first)), "Fresh signal did not start from row one");
             audience.close();
             h.succeed();
         }));

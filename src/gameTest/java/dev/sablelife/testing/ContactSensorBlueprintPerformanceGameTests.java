@@ -131,6 +131,15 @@ public final class ContactSensorBlueprintPerformanceGameTests {
             gyro.edit("gyroTilt",5,"");
             h.assertTrue(ModuleGyroscope.calibrate(source,gyro),"Cannot calibrate travel fixture");
         }
+        if (Boolean.getBoolean("sablelife.releasePerf")) source.limbCleanup().edit("limbCleanupMode",2);
+        if (Boolean.getBoolean("sablelife.pilotPerf")) {
+            for (int i=0;i<4;i++) {
+                var pilot = source.modules().add(VirtualModule.MOB_MODEL);
+                pilot.anchors(List.of(ModuleAnchor.create(source,source.getBlockPos(),Direction.UP)));
+                pilot.edit("pilotBox",1,"");
+                pilot.edit("modelX",i-1.5,"");
+            }
+        }
         var template=dev.sablelife.compat.photomancy.SpawnTemplateBridge.inspect(dev.rew1nd.sableschematicapi.blueprint.SableBlueprintExporter.exportSelected(level,ModuleArena.corePosition(source),List.of(seed.getUniqueId())).save()).template();
         for(int i=0;i<32;i++){
             var center=h.absoluteVec(new Vec3(5+i%8*6,45,20+i/8*6));var block=BlockPos.containing(center);level.setChunkForced(block.getX()>>4,block.getZ()>>4,true);level.getChunkAt(block);long place=System.nanoTime();
@@ -143,6 +152,10 @@ public final class ContactSensorBlueprintPerformanceGameTests {
             }
             var build=dev.sablelife.compat.photomancy.PhotomancyRespawnBridge.createSpawn(template,new CompoundTag(),center,new Quaterniond());h.assertTrue(build.step(level).equals("DONE"),"Benchmark native blueprint failed");double ms=(System.nanoTime()-place)/1e6;placeMax=Math.max(placeMax,ms);placeSum+=ms;
             var core=build.heart(level);core.tryActivate(TestActors.creative(level));h.assertTrue(core.operational(),"Benchmark blueprint activation failed");var body=(ServerSubLevel)dev.ryanhcode.sable.Sable.HELPER.getContaining(level,core.getBlockPos());items.add(new Item(core,body,new Vector3d(body.logicalPose().position())));
+            if (Boolean.getBoolean("sablelife.pilotPerf")) {
+                core.modules().damageBoxes.tick(core);
+                h.assertTrue(core.modules().damageBoxes.entities().size()==4,"Missing pilot receivers");
+            }
         }
         setup=(System.nanoTime()-start)/1e6;helper=h;active=true;
     }

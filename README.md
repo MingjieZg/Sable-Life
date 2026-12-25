@@ -6,11 +6,11 @@ Downloads, screenshots and the full gameplay description are available on [Curse
 
 ## Current Source Version
 
-**0.1.518**
+**0.1.576** (development snapshot for Minecraft 1.21.1)
 
-[0.1.500 至 0.1.518 中文更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md#01518) · [English changelog from 0.1.500 to 0.1.518](docs/UPDATE_0.1.320_TO_CURRENT_EN.md#01518) · [Stress-test results](docs/TEST_REPORTS.md)
+[0.1.518 以来的中文更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md#未发布) · [Changes since 0.1.518](docs/UPDATE_0.1.320_TO_CURRENT_EN.md#unreleased) · [Stress-test results](docs/TEST_REPORTS.md)
 
-The previous stable release is [0.1.500](https://github.com/MingjieZg/Sable-Life/releases/tag/v0.1.500).
+For the published 0.1.518 build, see the [GitHub release](https://github.com/MingjieZg/Sable-Life/releases/tag/v0.1.518).
 
 Minecraft **1.21.1** · **NeoForge** · **Java 21**
 

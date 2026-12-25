@@ -64,6 +64,10 @@ public final class ModuleItemDisplayClient {
         var level = currentLevel();
         if (level == null) return;
         if(packet.displays()==null)return;
+        if (packet.displays().contains("MobModels") || packet.displays().contains("MobPreview")) {
+            MobModelClient.receive(packet);
+            return;
+        }
         if(packet.displays().contains("HealthBars")){WorldHealthBarClient.receive(packet);return;}
         if(packet.displays().contains("SummonPreview")){
             var rows=new ArrayList<Preview>();

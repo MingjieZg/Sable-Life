@@ -11,8 +11,10 @@ public final class FlameJetGeometry {
         var offset = viewer.subtract(jet.origin());
         double distanceSquared = offset.lengthSqr();
         if (distanceSquared <= 128 * 128) return true;
-        double farthest = jet.range() + 64;
-        if (jet.range() <= 128 || distanceSquared > farthest * farthest) return false;
+        double radius = 64 + jet.spreadSettings().distance();
+        if (jet.spreadSettings().distance() > 0 && distanceSquared <= radius * radius) return true;
+        double farthest = jet.range() + radius;
+        if (jet.range() <= 128 && jet.spreadSettings().distance() == 0 || distanceSquared > farthest * farthest) return false;
 
         var ray = jet.direction();
         if (jet.fanAngle() > 0) {
@@ -21,7 +23,7 @@ public final class FlameJetGeometry {
             ray = fan.ray(Math.clamp(angle, -fan.halfAngle(), fan.halfAngle()));
         }
         double along = Math.clamp(offset.dot(ray), 0, jet.range());
-        return offset.distanceToSqr(ray.scale(along)) <= 64 * 64;
+        return offset.distanceToSqr(ray.scale(along)) <= radius * radius;
     }
 
     public static List<Birth> births(ModuleNetworking.FlameJet jet) {

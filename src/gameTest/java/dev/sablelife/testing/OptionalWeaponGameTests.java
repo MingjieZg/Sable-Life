@@ -17,6 +17,60 @@ import java.util.*;
 @GameTestHolder("sablelife_weapon_tests") @PrefixGameTestTemplate(false)
 public final class OptionalWeaponGameTests {
  private static HeartBlockEntity fixture(GameTestHelper h){var l=h.getLevel();var p=h.absolutePos(new BlockPos(3,6,3));l.setBlockAndUpdate(p,SableLife.HEART.get().defaultBlockState());l.setBlockAndUpdate(p.east(),Blocks.IRON_BLOCK.defaultBlockState());var b=SubLevelAssemblyHelper.assembleBlocks(l,p,List.of(p,p.east()),new BoundingBox3i(p.getX(),p.getY(),p.getZ(),p.getX()+1,p.getY(),p.getZ()));var core=(HeartBlockEntity)l.getBlockEntity(b.getPlot().getCenterBlock());core.configure(1000,60);core.tryActivate(TestActors.creative(l));return core;}
+ private static HeartBlockEntity overlappingReceivers(GameTestHelper h) {
+  var core=fixture(h);
+  for(int i=0;i<2;i++){
+   var m=core.modules().add("entity_hitbox");
+   m.anchors(List.of(dev.sablelife.module.ModuleAnchor.create(core,core.getBlockPos(),Direction.UP)));
+   m.edit("hitboxOffsetY",4,"");
+  }
+  core.modules().damageBoxes.tick(core);
+  h.assertTrue(core.modules().damageBoxes.entities().size()==2,"Missing overlapping receivers");
+  return core;
+ }
+
+ @GameTest(template="combat",batch="cbc_overlap")
+ public static void solidShotCountsOnceAcrossReceivers(GameTestHelper h)throws Exception {
+  var core=overlappingReceivers(h);
+  var registry=Class.forName("rbasamoyai.createbigcannons.index.CBCEntityTypes");
+  var entry=registry.getField("SHOT").get(null);
+  var type=(EntityType<?>)entry.getClass().getMethod("get").invoke(entry);
+  var shell=(Projectile)type.create(h.getLevel());
+  field(shell,"damage",23F);
+  var center=core.modules().damageBoxes.entities().getFirst().getBoundingBox().getCenter();
+  shell.setPos(center.add(0,0,-2));
+  shell.setDeltaMovement(0,0,5);
+  shell.setOwner(TestActors.creative(h.getLevel()));
+  h.getLevel().addFreshEntity(shell);
+  try {
+   shell.tick();
+   core.modules().damageBoxes.flush(core);
+   h.assertTrue(core.health().current()==977,"CBC direct damage missing or duplicated: "+core.health().current());
+  } finally { shell.discard(); }
+  h.succeed();
+ }
+
+ @GameTest(template="combat",batch="tacz_overlap")
+ public static void splitPelletDamageCountsBothPortionsOnce(GameTestHelper h)throws Exception {
+  var core=overlappingReceivers(h);
+  var type=Class.forName("com.tacz.guns.entity.EntityKineticBullet");
+  var bullet=(Projectile)type.getConstructor(EntityType.class,Level.class).newInstance(type.getField("TYPE").get(null),h.getLevel());
+  var shooter=TestActors.creative(h.getLevel());
+  bullet.setOwner(shooter);
+  var registry=net.minecraft.core.registries.Registries.DAMAGE_TYPE;
+  var types=h.getLevel().registryAccess().registryOrThrow(registry);
+  for(var receiver:core.modules().damageBoxes.entities()){
+   for(String id:List.of("tacz:bullet","tacz:bullet_ignore_armor")){
+    var key=net.minecraft.resources.ResourceKey.create(registry,net.minecraft.resources.ResourceLocation.parse(id));
+    receiver.hurt(new net.minecraft.world.damagesource.DamageSource(types.getHolderOrThrow(key),bullet,shooter),
+            id.equals("tacz:bullet")?3F:1F);
+   }
+  }
+  core.modules().damageBoxes.flush(core);
+  h.assertTrue(core.health().current()==996,"TaCZ pellet lost damage or counted twice: "+core.health().current());
+  h.succeed();
+ }
+
  private static void field(Object o,String name,Object value)throws Exception{for(var c=o.getClass();c!=null;c=c.getSuperclass())try{var f=c.getDeclaredField(name);f.setAccessible(true);f.set(o,value);return;}catch(NoSuchFieldException ignored){}throw new NoSuchFieldException(name);}
  @GameTest(template="combat",batch="real_tacz") public static void RealTaczBlockCallbackTransfersNativeBulletDamage(GameTestHelper h)throws Exception{
   var core=fixture(h);var type=Class.forName("com.tacz.guns.entity.EntityKineticBullet");var bullet=(Projectile)type.getConstructor(EntityType.class,Level.class).newInstance(type.getField("TYPE").get(null),h.getLevel());var world=dev.sablelife.compat.sable.SableBodyProbe.toWorld(h.getLevel(),core.getBlockPos().getCenter());

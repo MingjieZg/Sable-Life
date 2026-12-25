@@ -1,0 +1,49 @@
+package dev.sablelife.module;
+
+import net.minecraft.world.phys.Vec3;
+import org.joml.Quaterniond;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class VelocitySensorTest {
+    // The marked face points east, so right is south.
+    private static final PhysicsModuleSupport.Frame EAST = new PhysicsModuleSupport.Frame(null,
+            Vec3.ZERO, new Quaterniond(), new Vec3(1,0,0), new Vec3(0,0,1), new Vec3(0,1,0));
+
+    @Test void projectionsAndSignFilter() {
+        var m = new VirtualModule("velocity_sensor");
+        m.edit("velLimit",0,"");
+        m.edit("velOutput",1,"");
+        m.edit("velFull",15,"");
+        var speed = new Vec3(2,-3,6);
+        int[] expected = {7,2,3,6,6,3,2,12};
+        for (int axis=0; axis<expected.length; axis++) {
+            m.edit("velAxis",axis,"");
+            assertEquals(expected[axis],VelocitySensor.strength(m,EAST,speed,12),"axis "+axis);
+        }
+        m.edit("velAxis",5,"");
+        m.edit("velDirection",1,"");
+        m.edit("velCompare",1,"");
+        m.edit("velLimit",3,"");
+        assertEquals(0,VelocitySensor.strength(m,EAST,speed,0));
+        m.edit("velDirection",2,"");
+        assertEquals(3,VelocitySensor.strength(m,EAST,speed,0));
+    }
+
+    @Test void dynamicThresholdRoundingAndSaturation() {
+        var m = new VirtualModule("velocity_sensor");
+        m.edit("velAxis",7,"");
+        m.edit("velLimit",10,"");
+        m.edit("velOutput",1,"");
+        m.edit("velFull",20,"");
+        assertEquals(0,VelocitySensor.strength(m,EAST,Vec3.ZERO,9.99));
+        assertEquals(8,VelocitySensor.strength(m,EAST,Vec3.ZERO,10));
+        assertEquals(15,VelocitySensor.strength(m,EAST,Vec3.ZERO,100));
+        assertEquals(0,VelocitySensor.strength(m,EAST,Vec3.ZERO,Double.NaN));
+        m.edit("velCompare",1,"");
+        assertEquals(0,VelocitySensor.strength(m,EAST,Vec3.ZERO,0));
+        m.edit("velOutput",0,"");
+        assertEquals(15,VelocitySensor.strength(m,EAST,Vec3.ZERO,0));
+        assertEquals(0,VelocitySensor.strength(m,EAST,Vec3.ZERO,10.01));
+    }
+}

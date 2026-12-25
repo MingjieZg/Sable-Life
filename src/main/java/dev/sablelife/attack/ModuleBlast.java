@@ -19,6 +19,11 @@ import java.util.UUID;
 /** Snapshot shot settings so edits cannot change projectiles already in flight. */
 public final class ModuleBlast {
     private static final String KEY = "SableLifeBlast";
+
+    public static boolean armed(Entity projectile) {
+        var data = projectile.getPersistentData();
+        return data.contains(KEY) && data.getCompound(KEY).getBoolean("Enabled");
+    }
     private record Wave(ServerLevel world, Vec3 origin, float radius, long start) {}
     private static final java.util.List<Wave> waves = new java.util.ArrayList<>();
     public static void stopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) { waves.removeIf(w->w.world.getServer()==event.getServer()); }

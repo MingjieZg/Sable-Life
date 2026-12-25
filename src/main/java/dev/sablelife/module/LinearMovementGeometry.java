@@ -44,14 +44,21 @@ public final class LinearMovementGeometry {
     }
     public static boolean connected(HeartBlockEntity heart,List<Body> bodies){var current=capture(heart);var own=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<ServerSubLevel,Boolean>());bodies.forEach(b->own.add(b.body()));return current.size()==bodies.size()&&current.stream().allMatch(b->own.contains(b.body()));}
     public static boolean clear(ServerLevel level,List<Body> bodies,Vec3 from,Vec3 to,boolean swept){
-        return clear(level, bodies, from, to, swept, false);
+        return clear(level, bodies, from, to, swept, Sweep.BOUNDS);
     }
+    private enum Sweep { BOUNDS, LIFT, FOLLOW }
+
+    static boolean clearFollow(ServerLevel level,List<Body> bodies,Vec3 step){
+        return clear(level,bodies,Vec3.ZERO,step,true,Sweep.FOLLOW);
+    }
+
     /** Sweep every occupied shoulder of a stepped or hollow body, not just its highest face. */
     static boolean clearLift(ServerLevel level, List<Body> bodies, double rise) {
         return Double.isFinite(rise) && rise > 0
-                && clear(level, bodies, Vec3.ZERO, new Vec3(0, rise, 0), true, true);
+                && clear(level, bodies, Vec3.ZERO, new Vec3(0, rise, 0), true, Sweep.LIFT);
     }
-    private static boolean clear(ServerLevel level,List<Body> bodies,Vec3 from,Vec3 to,boolean swept,boolean lift){
+    private static boolean clear(ServerLevel level,List<Body> bodies,Vec3 from,Vec3 to,boolean swept,Sweep mode){
+        boolean precise=mode!=Sweep.BOUNDS;
         var budget=CollisionWorkBudget.begin(level);
         if(bodies.isEmpty())return false;
         var boxes=new ArrayList<AABB>();AABB total=null;long checked=0;
@@ -76,7 +83,7 @@ public final class LinearMovementGeometry {
         int[] bodyVisits={0};
         for(int i=0;i<boxes.size();i++){
             var box = boxes.get(i);
-            var moving = lift ? bodies.get(i).body() : null;
+            var moving = precise ? bodies.get(i).body() : null;
             int x0=(int)Math.floor(box.minX),x1=(int)Math.floor(box.maxX),y0=(int)Math.floor(box.minY),y1=(int)Math.floor(box.maxY),z0=(int)Math.floor(box.minZ),z1=(int)Math.floor(box.maxZ);
             int volume=(x1-x0+1)*(y1-y0+1)*(z1-z0+1),visited=0;
             if(!budget.spend(volume))return false;
@@ -86,20 +93,20 @@ public final class LinearMovementGeometry {
                     for(var shape:state.getCollisionShape(level,pos).toAabbs()) {
                         var hit = shape.move(pos);
                         if (!hit.intersects(box)) continue;
-                        if (!lift) return false;
+                        if (!precise) return false;
                         // Sweep the stationary voxel back through the current pose. A small contact
                         // skin keeps a resting sole or a flush riser from obstructing upward travel.
                         var inset = hit.deflate(Math.min(.02,hit.getXsize()*.2),
                                 Math.min(.02,hit.getYsize()*.2),Math.min(.02,hit.getZsize()*.2));
                         var obstacle = new AttackVolume(inset.getCenter(), new Vec3(inset.getXsize()/2,0,0),
                                 new Vec3(0,inset.getYsize()/2,0),new Vec3(0,0,inset.getZsize()/2));
-                        if(liftContact(level,moving,obstacle,to,budget,bodyVisits)!=ShapeCheck.CLEAR)return false;
+                        if(sweepContact(level,moving,obstacle,to,budget,bodyVisits,mode)!=ShapeCheck.CLEAR)return false;
                     }
                 }
             }finally{budget.refund(volume-visited);}
             for(var other:blockers) {
-                var result = bodyShapeCheck(level, other, box, budget, bodyVisits, lift
-                        ? obstacle -> liftContact(level,moving,obstacle,to,budget,bodyVisits)
+                var result = bodyShapeCheck(level, other, box, budget, bodyVisits, precise
+                        ? obstacle -> sweepContact(level,moving,obstacle,to,budget,bodyVisits,mode)
                         : null);
                 if (result != ShapeCheck.CLEAR) return false;
             }
@@ -111,10 +118,10 @@ public final class LinearMovementGeometry {
 
     // Test each pair independently. An existing side or sole contact may separate during
     // the lift, but another voxel of the very same stepped body can still hit a shelf.
-    private static ShapeCheck liftContact(ServerLevel level, ServerSubLevel moving, AttackVolume obstacle,
-                                          Vec3 step, CollisionWorkBudget.Budget budget, int[] visits) {
-        return bodyShapeCheck(level, moving, obstacle.bounds().expandTowards(0,-step.y,0), budget, visits,
-                voxel -> !voxel.intersects(obstacle) && voxel.intersectsWhileMoving(obstacle, step)
+    private static ShapeCheck sweepContact(ServerLevel level, ServerSubLevel moving, AttackVolume obstacle,
+                                          Vec3 step, CollisionWorkBudget.Budget budget, int[] visits, Sweep mode) {
+        return bodyShapeCheck(level, moving, obstacle.bounds().expandTowards(-step.x,-step.y,-step.z), budget, visits,
+                voxel -> (mode!=Sweep.LIFT || !voxel.intersects(obstacle)) && voxel.intersectsWhileMoving(obstacle, step)
                         ? ShapeCheck.OVERLAP : ShapeCheck.CLEAR);
     }
 

@@ -176,12 +176,12 @@ public final class ModuleMoveSet {
             state.evaluatedAt = now;
             var moves = entry.moves();
             boolean ignoreReactions = ignoresConditions(table);
-            boolean skipTargetAndPhase = ignoresTargetAndPhase(table, heart.isControlCore());
+            boolean skipTarget = ignoresTarget(table);
             if (ignoreReactions) {
                 state.clearReactions();
             } else {
                 state.adjustDamageHistory(entry);
-                observeConditions(heart, entry, state, now, skipTargetAndPhase);
+                observeConditions(heart, entry, state, now, skipTarget || heart.isControlCore());
                 if (state.conditionsRevision != revision) {
                     state.passedAddonChecks.clear();
                     state.unlinkedConditions.clear();
@@ -192,7 +192,7 @@ public final class ModuleMoveSet {
                     state.consumedObstacles.removeIf(region -> obstacleResult(heart, region) == 0);
             }
             boolean sensorSource = table.value("facingSource") == 1;
-            if (skipTargetAndPhase || sensorSource || state.memoryRevision != revision) {
+            if (skipTarget || sensorSource || state.memoryRevision != revision) {
                 forget(state);
                 state.patrolContacts.clear();
             } else if (!state.patrolContacts.isEmpty()) {
@@ -201,7 +201,7 @@ public final class ModuleMoveSet {
             }
             state.memoryRevision = revision;
             if (state.observedRule != null) observe(heart, state, moves, now);
-            var sensorAim = !skipTargetAndPhase && sensorSource ? heart.modules().events().sensorAim(heart, table.facingSensorId()) : null;
+            var sensorAim = !skipTarget && sensorSource ? heart.modules().events().sensorAim(heart, table.facingSensorId()) : null;
             state.cooldown.keySet().removeIf(id -> moves.stream().noneMatch(m -> m.config().id().equals(id)));
             var running = moves.stream().filter(m -> m.config().id().equals(state.current)).findFirst().orElse(null);
             boolean validRun = running != null && state.revision == revision && status(running, heart).equals("ready");
@@ -217,7 +217,7 @@ public final class ModuleMoveSet {
             boolean canSelect = state.current == null && now >= state.restUntil;
             boolean canInterrupt = !ignoreReactions && !canSelect && !entry.interrupts().isEmpty();
             var selectedTargets = canSelect || canInterrupt ? new HashMap<UUID, SightMemory.Target>() : null;
-            var interrupt = canInterrupt ? findInterrupt(heart, entry, state, running, skipTargetAndPhase, now, sensorAim, selectedTargets) : null;
+            var interrupt = canInterrupt ? findInterrupt(heart, entry, state, running, skipTarget, now, sensorAim, selectedTargets) : null;
             if (canSelect || interrupt != null) {
                 long selecting = moves.isEmpty() ? 0 : CoreProfiler.begin(level.getServer());
                 var next = interrupt;
@@ -226,8 +226,8 @@ public final class ModuleMoveSet {
                     for (var move : moves) {
                         var rules = move.config();
                         if (now < state.cooldown.getOrDefault(rules.id(), 0L) || !status(move, heart).equals("ready")) continue;
-                        if (!ignoreReactions && !conditionsReady(heart, entry, state, move, skipTargetAndPhase, now)) continue;
-                        if (!skipTargetAndPhase && !targetMatches(heart, table, rules, state, sensorAim, now, selectedTargets)) continue;
+                        if (!ignoreReactions && !conditionsReady(heart, entry, state, move, skipTarget, now)) continue;
+                        if (!skipTarget && !targetMatches(heart, table, rules, state, sensorAim, now, selectedTargets)) continue;
                         eligible.add(move);
                     }
                     var selected = choose(eligible, state.previous, level.random.nextDouble());
@@ -252,8 +252,8 @@ public final class ModuleMoveSet {
                     if (!ignoreReactions) {
                         var region = entry.obstacles().get(running);
                         if (region != null) state.consumedObstacles.add(region);
-                        if (rules.damageEnabled()) state.consumeDamage(running, now);
-                        if (!skipTargetAndPhase && rules.stageLimit() > 0) state.stageUses.merge(selected, 1, Integer::sum);
+                        if (!heart.isControlCore() && rules.damageEnabled()) state.consumeDamage(running, now);
+                        if (!heart.isControlCore() && !skipTarget && rules.stageLimit() > 0) state.stageUses.merge(selected, 1, Integer::sum);
                     }
                     var selectedTarget = selectedTargets.get(selected);
                     if (sensorSource || rules.memoryTicks() == 0 || selectedTarget == null) {
@@ -363,16 +363,20 @@ public final class ModuleMoveSet {
         return ignoresTargetAndPhase(table, controlCore);
     }
 
-    /** Mode 2 and redstone cores skip the target and HP group but keep the other conditions. */
+    /** Compatibility entry point for the former combined target and phase check. */
     public static boolean ignoresTargetAndPhase(VirtualModule table, boolean controlCore) {
-        return table != null && table.type().equals("move_set") && (controlCore || table.value("ignoreConditions") != 0);
+        return ignoresTarget(table);
+    }
+
+    public static boolean ignoresTarget(VirtualModule table) {
+        return table != null && table.type().equals("move_set") && table.value("ignoreConditions") != 0;
     }
 
     public static boolean ruleLocked(VirtualModule table,String key,boolean controlCore) {
         if (MoveRules.damageField(key)) return controlCore || ignoresConditions(table);
-        if (MoveRules.targetCondition(key) || key.equals(MoveRules.TARGET_GATE)
-                || key.equals("phaseLower") || key.equals("phaseUpper") || key.equals(MoveRules.STAGE_LIMIT))
-            return ignoresTargetAndPhase(table, controlCore);
+        if (key.equals("phaseLower") || key.equals("phaseUpper") || key.equals(MoveRules.STAGE_LIMIT))
+            return controlCore || ignoresTarget(table);
+        if (MoveRules.targetCondition(key) || key.equals(MoveRules.TARGET_GATE)) return ignoresTarget(table);
         return ignoresConditions(table) && (MoveRules.obstacleField(key) || MoveRules.extraField(key)
                 || key.equals("obstacle_mark") || key.equals("obstacle_preview") || key.equals("obstacle_clear"));
     }
@@ -383,13 +387,13 @@ public final class ModuleMoveSet {
         boolean damage = move.config().damageEnabled();
         var rules = move.config();
         if (key.equals(MoveRules.INTERRUPT))
-            return !move.priority() || !rules.canInterrupt(ignoresTargetAndPhase(table, controlCore));
+            return !move.priority() || !rules.canInterrupt(ignoresTarget(table), controlCore);
         if (MoveRules.obstacleField(key)) return !key.equals(MoveRules.OBSTACLE) && !obstacle;
         if (MoveRules.damageField(key)) return !key.equals(MoveRules.DAMAGE) && !damage;
         if (key.equals(MoveRules.CHANNEL_MODE)) return rules.signalChannel() < 0;
         if (key.equals(MoveRules.MOTION_THRESHOLD)) return rules.motion() == 0 || rules.motion() >= 6;
         if (MoveRules.groundAction(key)) return rules.motion() < 6;
-        return rules.targetFieldLocked(key);
+        return rules.targetFieldLocked(key, controlCore);
     }
 
     private void observeConditions(HeartBlockEntity heart, MoveSetOrder.Table entry, State state, long now, boolean ignorePhase) {
@@ -419,7 +423,7 @@ public final class ModuleMoveSet {
     private static boolean targetMatches(HeartBlockEntity heart, VirtualModule table, MoveRules rules, State state,
                                       SightMemory.Target sensorAim, long now, Map<UUID, SightMemory.Target> targets) {
         boolean absent = rules.requiresAbsence();
-        if (!absent && !rules.requiresTarget()) return true;
+        if (!absent && !rules.requiresTarget(heart.isControlCore())) return true;
         boolean sensor = table.value("facingSource") == 1;
         // A broken source or an invalid range is not evidence of an empty search area.
         if (absent) {
@@ -493,11 +497,12 @@ public final class ModuleMoveSet {
     }
 
     private boolean conditionsReady(HeartBlockEntity heart, MoveSetOrder.Table table, State state,
-                                    MoveSet.Move move, boolean skipTargetAndPhase, long now) {
+                                    MoveSet.Move move, boolean skipTarget, long now) {
         var rules = move.config();
-        if (!extraConditionsReady(state, rules, now, skipTargetAndPhase)) return false;
-        if (!skipTargetAndPhase && !rules.withinHealthPhase(heart)) return false;
-        if (rules.damageEnabled() && (damageProgress(state, rules, now) < rules.damageThreshold() || !partAvailable(heart, rules))) return false;
+        boolean skipPhase = skipTarget || heart.isControlCore();
+        if (!extraConditionsReady(state, rules, now, skipPhase)) return false;
+        if (!skipPhase && !rules.withinHealthPhase(heart)) return false;
+        if (!heart.isControlCore() && rules.damageEnabled() && (damageProgress(state, rules, now) < rules.damageThreshold() || !partAvailable(heart, rules))) return false;
         if (rules.obstacleEnabled()) {
             var region = table.obstacles().get(move);
             if (region == null || state.consumedObstacles.contains(region) || obstacleResult(heart, region) != 1) return false;
@@ -533,17 +538,17 @@ public final class ModuleMoveSet {
     }
 
     private MoveSet.Move findInterrupt(HeartBlockEntity heart, MoveSetOrder.Table table, State state,
-                                       MoveSet.Move running, boolean skipTargetAndPhase, long now, SightMemory.Target sensorAim,
+                                       MoveSet.Move running, boolean skipTarget, long now, SightMemory.Target sensorAim,
                                        Map<UUID, SightMemory.Target> targets) {
         int before = running != null && running.priority() ? table.moves().indexOf(running) : table.moves().size();
         for (var candidate : table.interrupts()) {
             if (table.moves().indexOf(candidate) >= before) break;
             var rules = candidate.config();
             // A saved phase limit alone cannot interrupt when phases are ignored.
-            if (!rules.canInterrupt(skipTargetAndPhase)) continue;
+            if (!rules.canInterrupt(skipTarget, heart.isControlCore())) continue;
             if (now >= state.cooldown.getOrDefault(rules.id(), 0L) && status(candidate, heart).equals("ready")
-                    && conditionsReady(heart, table, state, candidate, skipTargetAndPhase, now)
-                    && (skipTargetAndPhase || targetMatches(heart, table.module(), rules, state, sensorAim, now, targets)))
+                    && conditionsReady(heart, table, state, candidate, skipTarget, now)
+                    && (skipTarget || targetMatches(heart, table.module(), rules, state, sensorAim, now, targets)))
                 return candidate;
         }
         return null;
@@ -558,14 +563,15 @@ public final class ModuleMoveSet {
     public CompoundTag snapshot(VirtualModule table, HeartBlockEntity heart) {
         var tag = new CompoundTag(); var state = states.get(table.id()); long now = heart.getLevel().getGameTime();
         if (state != null && state.current != null) { tag.putUUID("Current", state.current); tag.putInt("Elapsed", (int)(now - state.started)); }
-        boolean checkTargetAndPhase = !ignoresTargetAndPhase(table, heart.isControlCore());
+        boolean checkTarget = !ignoresTarget(table);
+        boolean checkPhase = checkTarget && !heart.isControlCore();
         boolean checkReactions = !ignoresConditions(table);
         boolean sensorSource = table.value("facingSource") == 1;
-        var sensorAim = checkTargetAndPhase && sensorSource ? heart.modules().events().previewSensorAim(heart, table.facingSensorId()) : null;
+        var sensorAim = checkTarget && sensorSource ? heart.modules().events().previewSensorAim(heart, table.facingSensorId()) : null;
         var rows = new ListTag();
         for (var move : table.moveSet().moves()) {
             var row = new CompoundTag(); var rules = move.config(); var id = rules.id(); row.putUUID("Id", id);
-            boolean detectDamage = checkReactions && rules.damageEnabled();
+            boolean detectDamage = checkReactions && !heart.isControlCore() && rules.damageEnabled();
             double damage = detectDamage ? damageProgress(state, rules, now) : 0;
             boolean damageReady = damage >= rules.damageThreshold();
             if (detectDamage) {
@@ -577,20 +583,21 @@ public final class ModuleMoveSet {
                 // Read the last evaluation only. Snapshots must not execute third-party predicates.
                 if (rules.hasAddonConditions() && (state == null || state.conditionsRevision != heart.modules().revision()
                         || !state.passedAddonChecks.contains(id))) status = "conditions";
-                if (!extraConditionsReady(state, rules, now, !checkTargetAndPhase) || detectDamage && (!damageReady || !partAvailable(heart, rules))
-                        || checkTargetAndPhase && !rules.withinHealthPhase(heart)) status = "conditions";
+                if (!extraConditionsReady(state, rules, now, !checkPhase) || detectDamage && (!damageReady || !partAvailable(heart, rules))
+                        || checkPhase && !rules.withinHealthPhase(heart)) status = "conditions";
                 if (rules.obstacleEnabled()) {
                     var region = rules.obstacleRegion();
                     if (region == null || obstacleResults.getOrDefault(region, -1) != 1
                             || state != null && state.consumedObstacles.contains(region)) status = "conditions";
                 }
             }
-            if (status.equals("ready") && checkTargetAndPhase
+            if (status.equals("ready") && checkTarget
                     && !targetMatches(heart, table, rules, state, sensorAim, now, null)) status = "conditions";
             row.putString("Status", status); row.putInt("Cooldown", state == null ? 0 : (int)Math.max(0, state.cooldown.getOrDefault(id, 0L) - now));
             var problems = new ListTag(); var seen = new HashSet<UUID>();
-            for (int i=0;i<move.actions().size();i++) {
-                var action=move.actions().get(i); if(!seen.add(action.module()))continue;
+            var actions=move.actions();
+            for (int i=0;i<actions.size();i++) {
+                var action=actions.get(i); if(!seen.add(action.module()))continue;
                 var target=heart.modules().find(action.module());
                 String reason=target==null?"missing":!MoveSet.supportsModule(target.type())?"unsupported":!target.enabled()?"disabled":HeartModules.status(target,heart);
                 if(reason.equals("valid"))reason=target.value("trigger")!=4?"trigger":"";

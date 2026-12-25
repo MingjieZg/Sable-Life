@@ -1,0 +1,4 @@
+{
+  "ownership_demo.denied": "Не удалось получить ядро (%s)",
+  "ownership_demo.changed": "Вы стали владельцем ядра."
+}

@@ -18,7 +18,7 @@ public final class CommandHelpGameTests {
         var source=h.getLevel().getServer().createCommandSourceStack().withLevel(h.getLevel()).withPermission(0);
         var dispatcher=source.getServer().getCommands().getDispatcher();
         h.assertTrue(dispatcher.execute("sablelife help",source)==1&&dispatcher.execute("sablelife",source)==1,"Public help unavailable");
-        for(String cmd:java.util.List.of("sablelife inspect ~ ~ ~","sablelife damage ~ ~ ~ 1","sablelife blueprint spawn test false","sablelife cleanup scan all","sablelife_respawn cancel")) {
+        for(String cmd:java.util.List.of("sablelife wild export test","sablelife wild import test","sablelife inspect ~ ~ ~","sablelife damage ~ ~ ~ 1","sablelife blueprint spawn test false","sablelife cleanup scan all","sablelife_respawn cancel")) {
             boolean denied=false;try{dispatcher.execute(cmd,source);}catch(com.mojang.brigadier.exceptions.CommandSyntaxException expected){denied=true;}
             h.assertTrue(denied,"Admin command accessible without permission: "+cmd);
         }

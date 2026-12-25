@@ -18,8 +18,11 @@ final class VisualEffectPickerScreen extends Screen {
     private static final int PAGER_BUTTON_HEIGHT = 18;
     private static final int BACK_WIDTH = 56;
 
+    private EffectPreview preview;
+    private int previewHeight, previewIndex;
+    private final java.util.Map<net.minecraft.client.gui.components.Button,Integer> cells=new java.util.LinkedHashMap<>();
     private final Screen parent;
-    private final List<String> options;
+    private final List<Component> options;
     private final int selected;
     private final IntConsumer choose;
     private int page = -1;
@@ -31,10 +34,40 @@ final class VisualEffectPickerScreen extends Screen {
     }
 
     VisualEffectPickerScreen(Screen parent, List<String> options, int selected, IntConsumer choose, Component title) {
+        this(parent,title,options.stream().<Component>map(key -> Component.translatable("dashboard.sablelife.choice_" + key)).toList(),selected,choose);
+    }
+
+    VisualEffectPickerScreen(Screen parent,List<String> options,int selected,IntConsumer choose,Component title,
+                             dev.sablelife.module.VirtualModule module) {
+        this(parent,options,selected,choose,title);
+        if (module!=null) preview=new EffectPreview(module);
+    }
+
+    /** Display indices are independent of saved IDs, including filtered or retired options. */
+    static void choose(Screen parent, Component title, List<Integer> ids, int current, int direction,
+                       java.util.function.IntFunction<Component> label, IntConsumer apply) {
+        if (ids.isEmpty()) return;
+        int index = ids.indexOf(current);
+        if (ids.size() <= 3) {
+            int next = index < 0 ? (direction < 0 ? ids.size()-1 : 0) : Math.floorMod(index+direction,ids.size());
+            apply.accept(ids.get(next));
+            return;
+        }
+        var values = List.copyOf(ids);
+        var names = values.stream().map(id -> label.apply(id)).toList();
+        net.minecraft.client.Minecraft.getInstance().setScreen(new VisualEffectPickerScreen(parent,title,names,index,
+                selected -> { if (selected != index) apply.accept(values.get(selected)); }));
+    }
+
+    static List<Integer> range(int count) {
+        return java.util.stream.IntStream.range(0,count).boxed().toList();
+    }
+
+    private VisualEffectPickerScreen(Screen parent, Component title, List<Component> options, int selected, IntConsumer choose) {
         super(title);
         this.parent = parent;
         this.options = List.copyOf(options);
-        this.selected = Math.clamp(selected, 0, options.size() - 1);
+        this.selected = selected;
         this.choose = choose;
     }
 
@@ -42,12 +75,15 @@ final class VisualEffectPickerScreen extends Screen {
     protected void init() {
         panelWidth = Math.min(370, width - 24);
         int totalRows = (options.size() + COLUMNS - 1) / COLUMNS;
-        int availableRows = (height - 24 - HEADER_HEIGHT - PAGER_HEIGHT - PADDING) / ROW_HEIGHT;
-        int rows = Math.min(totalRows, Math.clamp(availableRows, 1, MAX_ROWS));
+        cells.clear();
+        previewHeight=preview==null ? 0 : Math.clamp(height/3,60,114);
+        int availableRows = (height - previewHeight - 24 - HEADER_HEIGHT - PAGER_HEIGHT - PADDING) / ROW_HEIGHT;
+        int rows = Math.min(totalRows, Math.clamp(availableRows, 1, preview==null ? MAX_ROWS : 6));
         int perPage = rows * COLUMNS;
         pages = (options.size() + perPage - 1) / perPage;
         page = page < 0 ? selected / perPage : Math.min(page, pages - 1);
-        panelHeight = HEADER_HEIGHT + rows * ROW_HEIGHT + PAGER_HEIGHT + PADDING;
+        previewIndex=selected/perPage==page ? selected : page*perPage;
+        panelHeight = previewHeight + HEADER_HEIGHT + rows * ROW_HEIGHT + PAGER_HEIGHT + PADDING;
         x = (width - panelWidth) / 2;
         y = (height - panelHeight) / 2;
 
@@ -63,10 +99,12 @@ final class VisualEffectPickerScreen extends Screen {
             int buttonX = x + PADDING + column * (cellWidth + GAP);
             int buttonY = y + HEADER_HEIGHT + cell / COLUMNS * ROW_HEIGHT;
             int buttonWidth = column == 0 ? cellWidth : contentWidth - GAP - cellWidth;
-            Component name = Component.translatable("dashboard.sablelife.choice_" + options.get(option));
+            Component name = options.get(option);
             var button = addRenderableWidget(LifeUiStyle.button(
                     option == selected ? Component.literal("✓ ").append(name) : name,
                     buttonX, buttonY, buttonWidth, 20, () -> select(index)));
+            if (preview==null) button.setTooltip(net.minecraft.client.gui.components.Tooltip.create(name));
+            else cells.put(button,index);
             if (option == selected) LifeUiStyle.fill(button, 0xFF4D6355);
         }
 
@@ -78,7 +116,7 @@ final class VisualEffectPickerScreen extends Screen {
     }
 
     private int pagerY() {
-        return y + panelHeight - PADDING - PAGER_BUTTON_HEIGHT;
+        return y + panelHeight - previewHeight - PADDING - PAGER_BUTTON_HEIGHT;
     }
 
     private void changePage(int direction) {
@@ -106,7 +144,16 @@ final class VisualEffectPickerScreen extends Screen {
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
         graphics.fill(x - 2, y - 2, x + panelWidth + 2, y + panelHeight + 2, 0xFF9B614E);
         graphics.fill(x, y, x + panelWidth, y + panelHeight, 0xFF242632);
-        graphics.drawString(font, title, x + PADDING, y + PADDING + 6, 0xFFD9C4ED, false);
+        graphics.drawString(font, font.plainSubstrByWidth(title.getString(), panelWidth - BACK_WIDTH - PADDING * 3), x + PADDING, y + PADDING + 6, 0xFFD9C4ED, false);
+        if (preview!=null) {
+            for (var cell:cells.entrySet()) {
+                var b=cell.getKey();
+                if (b.isMouseOver(mouseX,mouseY)) { previewIndex=cell.getValue(); break; }
+                if (b.isFocused() && minecraft.getLastInputType().isKeyboard()) previewIndex=cell.getValue();
+            }
+            preview.render(graphics,font,previewIndex,options.get(previewIndex),x+PADDING,y+panelHeight-previewHeight,
+                    panelWidth-2*PADDING,previewHeight-PADDING);
+        }
         graphics.drawCenteredString(font, (page + 1) + " / " + pages,
                 x + panelWidth / 2, pagerY() + (PAGER_BUTTON_HEIGHT - font.lineHeight) / 2, 0xFFD9C4ED);
     }

@@ -15,7 +15,7 @@ public final class ModuleInspectorScreen extends AbstractContainerScreen<HeartDa
  private record Row(Component label,Component tooltip,UUID target,int move){}
  private List<Row> rows=List.of();private List<VirtualModule> modules=List.of();
  private CompoundTag data=new CompoundTag(),diagnostics=new CompoundTag();private int tab,page,slots,pitch;
- private EditBox group,channel;private Button applyGroup,clearGroup,inspect,previous,next;
+ private EditBox group,channel;private Button manageFolders,applyGroup,clearGroup,inspect,previous,next;
  public ModuleInspectorScreen(HeartDashboardScreen parent){super(parent.getMenu(),net.minecraft.client.Minecraft.getInstance().player==null?new net.minecraft.world.entity.player.Inventory(null):net.minecraft.client.Minecraft.getInstance().player.getInventory(),tr("title"));this.parent=parent;moduleId=parent.selectedId();}
  private static Component tr(String key,Object... args){return Component.translatable("inspector.sablelife."+key,args);}
  private Button button(Component label,int x,int y,int w,Runnable action){return addRenderableWidget(LifeUiStyle.button(label,leftPos+x,topPos+y,w,18,action));}
@@ -23,9 +23,12 @@ public final class ModuleInspectorScreen extends AbstractContainerScreen<HeartDa
  private Component name(UUID id){var m=find(id);return m==null?tr("missing"):Component.empty().append(m.name().isBlank()?Component.translatable("dashboard.sablelife.type_"+m.type()):Component.literal(m.name())).append(" #"+(modules.indexOf(m)+1));}
  @Override protected void init(){
   imageWidth=Math.max(300,Math.min(480,width-14));imageHeight=Math.max(200,height-14);super.init();buttons.clear();tabs.clear();
+  button(tr("graph"),imageWidth-151,8,83,()->minecraft.setScreen(new ModuleGraphScreen(parent,this,moduleId)));
   button(Component.translatable("dashboard.sablelife.back"),imageWidth-64,8,54,this::onClose);
   int width=(imageWidth-26)/3;for(int i=0;i<3;i++){int n=i;tabs.add(button(tr(List.of("references","groups","channels").get(i)),10+i*(width+3),34,width,()->{tab=n;page=0;sync();if(tab==2)requestChannel();}));}
-  group=addRenderableWidget(new EditBox(font,leftPos+10,topPos+65,imageWidth-140,18,tr("group_name")));group.setMaxLength(64);group.setHint(tr("group_name"));
+  group=addRenderableWidget(new EditBox(font,leftPos+10,topPos+65,imageWidth-163,18,tr("group_name")));group.setMaxLength(64);group.setHint(tr("group_name"));
+  manageFolders=button(Component.literal("≡"),imageWidth-150,65,21,()->parent.openFolderManager(this));
+  manageFolders.setTooltip(Tooltip.create(Component.translatable("dashboard.sablelife.folders")));
   applyGroup=button(tr("assign"),imageWidth-124,65,54,()->assign(group.getValue()));clearGroup=button(tr("ungroup"),imageWidth-66,65,56,()->assign(""));
   channel=addRenderableWidget(new EditBox(font,leftPos+112,topPos+65,60,18,tr("channel")));channel.setMaxLength(5);channel.setFilter(s->s.matches("[0-9]{0,5}"));
   inspect=button(tr("inspect"),178,65,60,this::requestChannel);
@@ -39,6 +42,8 @@ public final class ModuleInspectorScreen extends AbstractContainerScreen<HeartDa
  private void sync(){
   data=menu.snapshot();diagnostics=data.getCompound("ChannelDiagnostics");var loaded=new ArrayList<VirtualModule>();for(var item:data.getList("Modules",10))loaded.add(VirtualModule.load((CompoundTag)item));modules=List.copyOf(loaded);
   var current=find(moduleId);if(!group.isFocused())group.setValue(current==null?"":current.group());if(!channel.isFocused())channel.setValue(Integer.toString(diagnostics.getInt("Channel")+1));
+  manageFolders.visible=tab==1;
+  manageFolders.active=data.getBoolean("Editable")&&data.getBoolean("GroupTools");
   group.visible=applyGroup.visible=clearGroup.visible=tab==1;group.active=applyGroup.active=clearGroup.active=data.getBoolean("Editable")&&current!=null;group.setEditable(group.active);
   channel.visible=inspect.visible=tab==2;channel.active=inspect.active=diagnostics.getInt("Count")>0;channel.setEditable(channel.active);
   for(int i=0;i<tabs.size();i++)tabs.get(i).active=i!=tab;
@@ -51,7 +56,14 @@ public final class ModuleInspectorScreen extends AbstractContainerScreen<HeartDa
    else if(!link.getString("Detail").isBlank())label.append(" #"+link.getString("Detail"));
    result.add(new Row(label,label.copy().append("\n").append(tr(find(target)==null?"missing_help":"jump_help")),target,incoming?link.getInt("Move"):-1));
   }
-  if(tab==1){var counts=new LinkedHashMap<String,Integer>();for(var m:modules)if(!m.group().isBlank())counts.merge(m.group(),1,Integer::sum);counts.forEach((name,count)->result.add(new Row(Component.literal(name),tr("group_count",count),null,-1)));}
+  if(tab==1){
+   var layout=new FolderLayout();
+   layout.load(data);
+   var counts=new HashMap<String,Integer>();
+   for(var module:modules)if(!module.group().isBlank())counts.merge(module.group(),1,Integer::sum);
+   for(String name:layout.names(modules))
+    result.add(new Row(Component.literal(name),tr("group_count",counts.getOrDefault(name,0)),null,-1));
+  }
   if(tab==2){
    if(!diagnostics.getBoolean("Master")||!diagnostics.getBoolean("Ready")||!diagnostics.getBoolean("Configured"))result.add(new Row(tr("inactive"),tr("inactive_help"),null,-1));
    var live=new HashMap<UUID,Integer>();for(var item:diagnostics.getList("Sources",10)){var row=(CompoundTag)item;live.put(row.getUUID("Module"),row.getInt("Power"));}
@@ -80,7 +92,7 @@ public final class ModuleInspectorScreen extends AbstractContainerScreen<HeartDa
  @Override public boolean keyPressed(int key,int scan,int modifiers){if(key==257||key==335){if(group.visible&&group.isFocused()){assign(group.getValue());return true;}if(channel.visible&&channel.isFocused()){requestChannel();return true;}}if(key!=256){for(var box:List.of(group,channel))if(box.visible&&box.active&&box.isFocused()){box.keyPressed(key,scan,modifiers);return true;}}return super.keyPressed(key,scan,modifiers);}
  @Override public void onClose(){minecraft.setScreen(parent);}
  @Override protected void renderBg(GuiGraphics g,float partial,int mx,int my){g.fill(leftPos-2,topPos-2,leftPos+imageWidth+2,topPos+imageHeight+2,0xFF9B614E);g.fill(leftPos,topPos,leftPos+imageWidth,topPos+imageHeight,0xFF242632);}
- @Override protected void renderLabels(GuiGraphics g,int mx,int my){g.drawString(font,title,10,12,0xFFE6D8EA,false);
+ @Override protected void renderLabels(GuiGraphics g,int mx,int my){g.drawString(font,font.plainSubstrByWidth(title.getString(),imageWidth-164),10,12,0xFFE6D8EA,false);
   if(tab==2){g.drawString(font,tr("channel"),10,70,0xFFD9C4ED,false);String info=tr("power",diagnostics.getInt("Power"),diagnostics.getInt("Input")).getString()+"  "+diagnostics.getString("Name");g.drawString(font,font.plainSubstrByWidth(info,imageWidth-20),10,92,0xFF88DDAD,false);}
   else{g.drawString(font,font.plainSubstrByWidth(name(moduleId).getString(),imageWidth-20),10,tab==1?91:69,0xFFD9C4ED,false);if(tab==0)g.drawString(font,tr("reference_count",data.getCompound("References").getInt("Incoming")),10,91,0xFF88DDAD,false);}
   if(rows.isEmpty())g.drawWordWrap(font,tr(tab==0?"no_references":tab==1?"group_help":"no_signals"),10,119,imageWidth-20,0xFFBDC5D4);

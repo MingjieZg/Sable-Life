@@ -1,5 +1,6 @@
 package dev.sablelife.module;
 
+import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.sablelife.heart.HeartBlockEntity;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -52,14 +53,11 @@ final class ModuleLightSource {
                 return created;
             });
             if (light.state == null || light.revision != core.modules().revision()) {
-                var local = mark.position(body).getCenter().relative(mark.face(), .6);
                 int mode = (int) module.value("lightMode");
                 var timeline = mode == 2 ? LightTimeline.decode(module.text(TIMELINE)) : LightTimeline.DEFAULT;
                 if (light.state != null && (mode != light.state.mode() || !timeline.equals(light.state.timeline())))
                     light.started = tick;
-                var next = new LightSourceState(world.dimension().location(), module.id(), mark.bodyId(), local,
-                        light.started, brightness, (float) module.value("lightRadius"), mode, rgb(module),
-                        (int) module.value("lightBlinkPeriod"), module.value("lightLoop") != 0, timeline);
+                var next = state(world, module, mark, body, light.started, brightness, mode, timeline);
                 if (!next.equals(light.state)) light.nextSend = tick;
                 light.state = next;
                 light.revision = core.modules().revision();
@@ -78,6 +76,25 @@ final class ModuleLightSource {
         var remaining = new HashSet<UUID>();
         for (var module : modules) remaining.add(module.id());
         for (var id : List.copyOf(active.keySet())) if (!remaining.contains(id)) stop(id);
+    }
+
+    private static LightSourceState state(ServerLevel world, VirtualModule module, ModuleAnchor mark, SubLevel body,
+                                          long start, int brightness, int mode, LightTimeline timeline) {
+        var local = mark.position(body).getCenter().relative(mark.face(), .6);
+        return new LightSourceState(world.dimension().location(), module.id(), mark.bodyId(), local,
+                start, brightness, (float) module.value("lightRadius"), mode, rgb(module),
+                (int) module.value("lightBlinkPeriod"), module.value("lightLoop") != 0, timeline);
+    }
+
+    static int preview(ServerPlayer player, HeartBlockEntity heart, VirtualModule module, long start) {
+        var mark = module.anchors().getFirst();
+        int mode = (int) module.value("lightMode");
+        var timeline = mode == 2 ? LightTimeline.decode(module.text(TIMELINE)) : LightTimeline.DEFAULT;
+        var light = state(player.serverLevel(), module, mark, mark.body(heart), start,
+                (int) module.value("lightBrightness"), mode, timeline);
+        if (canReceive(player) && NetworkRegistry.hasChannel(player.connection, LightSourceState.Preview.TYPE.id()))
+            PacketDistributor.sendToPlayer(player, new LightSourceState.Preview(light));
+        return light.colorAt(player.serverLevel().getGameTime());
     }
 
     private static int rgb(VirtualModule module) {

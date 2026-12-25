@@ -32,6 +32,7 @@ public final class MarkingSessions {
                            boolean navigationPoint) {}
     private record ChannelFace(int channel, dev.sablelife.heart.WirelessChannel identity, List<ModuleAnchor> faces) {}
     private static final Map<UUID, Session> sessions = new HashMap<>();
+    private static final int PREVIEW_TICKS = 100;
     private record Preview(HeartBlockEntity heart, UUID module, long expires, int outputFace, int revision, boolean remote,
                            MineSpread.ItemPreview mineItems) {}
     private static final Map<UUID, Preview> previews = new HashMap<>();
@@ -190,7 +191,8 @@ public final class MarkingSessions {
         if(module.type().equals("visual_shockwave"))ModuleShockwave.preview(player,heart,module);
         beginPreview(player, heart, module);
         if (TargetNavigation.worldPoint(module) || ArmorWeakPoint.selected(module) || module.type().equals("sensor_mine")
-                || List.of("visual_shockwave", "part_break", "damage_accumulation", "block_interaction").contains(module.type()))
+                || module.type().equals(VirtualModule.LIGHT_SOURCE)
+                || List.of(VirtualModule.MOB_MODEL, "visual_shockwave", "part_break", "damage_accumulation", "block_interaction").contains(module.type()))
             previewModule(player, heart, module);
         if(module.type().equals("blueprint_spawn"))dev.sablelife.ownership.BlueprintSpawns.preview(player,heart,module,true);
         player.closeContainer();
@@ -208,7 +210,7 @@ public final class MarkingSessions {
         var mineItems = module.type().equals(VirtualModule.SENSOR_MINE) && player.connection != null
                 && NetworkRegistry.hasChannel(player.connection, MineItemPreviewPacket.TYPE.id()) ? new MineSpread.ItemPreview() : null;
         channelPreviews.remove(player.getUUID());
-        previews.put(player.getUUID(), new Preview(heart, module.id(), player.level().getGameTime() + 100,
+        previews.put(player.getUUID(), new Preview(heart, module.id(), player.level().getGameTime() + PREVIEW_TICKS,
                 outputFace, heart.modules().revision(), CoreRemoteItem.isRemoteEditor(player, heart), mineItems));
     }
     public static boolean showOutputFace(ServerPlayer player, HeartBlockEntity heart, VirtualModule module, int index) {
@@ -258,7 +260,7 @@ public final class MarkingSessions {
                     : ArmorWeakPoint.wholeBlock(module) ? "armor_block_point"
                     : ArmorWeakPoint.selected(module) ? "armor_face_point" : "point";
             case "linear_movement" -> ModuleLinearMovement.worldDestination(module) ? "move_world_point" : "point";
-            case "auto_facing", "signal_turn" -> "auto_facing_point";
+            case "auto_facing", "relative_follow", "signal_turn" -> "auto_facing_point";
             case "navigation" -> "navigation_point";
             case VirtualModule.ENTITY_PASS_THROUGH -> "pass_through_point";
             default -> module.area() ? (second ? "second" : "first") : "point";
@@ -581,6 +583,9 @@ public final class MarkingSessions {
         preview(player, heart, anchors, true);
     }
     private static void preview(ServerPlayer player, HeartBlockEntity heart, List<ModuleAnchor> anchors, boolean showFacing) {
+        preview(player, heart, anchors, showFacing, MarkOutline.MARK_COLOR);
+    }
+    private static void preview(ServerPlayer player, HeartBlockEntity heart, List<ModuleAnchor> anchors, boolean showFacing, int color) {
         if (anchors.isEmpty()) return;
         var first=anchors.getFirst();
         if(!first.status(heart).equals("valid"))return;
@@ -598,7 +603,7 @@ public final class MarkingSessions {
             edges.add(pose.transformPosition(center));
             edges.add(pose.transformPosition(center.add(Vec3.atLowerCornerOf(first.face().getNormal()).scale(2))));
         }
-        MarkOutline.send(player,MarkOutline.Kind.MARK,MarkOutline.MARK_COLOR,edges);
+        MarkOutline.send(player,MarkOutline.Kind.MARK,color,edges);
     }
     private static void previewPartBreak(ServerPlayer player, HeartBlockEntity heart, VirtualModule module,
                                          List<ModuleAnchor> pendingBreakMarks) {
@@ -729,10 +734,11 @@ public final class MarkingSessions {
                 ModuleBlockInteraction.preview(player,heart,module);
             return;
         }
-        if(List.of("propulsion","motion_damping").contains(module.type())) {
+        if(List.of("propulsion","motion_damping","velocity_sensor").contains(module.type())) {
             if(!List.of("valid","disabled").contains(HeartModules.status(module,heart)))return;
             preview(player,heart,List.of(module.anchors().getFirst(),module.anchors().getFirst()));
             if(module.type().equals("propulsion"))ModulePropulsion.preview(player,heart,module);
+            else if (module.type().equals("velocity_sensor")) VelocitySensor.preview(player,heart,module);
             else ModuleMotionDamping.preview(player,heart,module);
             return;
         }
@@ -747,6 +753,7 @@ public final class MarkingSessions {
             return;
         }
         if(module.type().equals("contact_sensor")){ContactSensorGeometry.preview(player,heart,module);return;}
+        if (module.type().equals(VirtualModule.MOB_MODEL)) { MobModels.preview(player,heart,module); return; }
         if(module.type().equals("entity_hitbox")){dev.sablelife.combat.EntityHitboxes.preview(player,heart,module);return;}
         if(module.type().equals("distortion_trail")){ModuleDistortionTrail.preview(player,heart,module);return;}
         if(module.type().equals("visual_shockwave")){
@@ -864,6 +871,13 @@ public final class MarkingSessions {
             if (destinationMarked) player.displayClientMessage(Component.translatable("dashboard.sablelife.navigation_world_preview_help"), true);
             return;
         }
+        if (module.type().equals(VirtualModule.LIGHT_SOURCE)) {
+            var session = previews.get(player.getUUID());
+            if (session == null || session.heart != heart || !session.module.equals(module.id()) || module.detached()) return;
+            int color = ModuleLightSource.preview(player, heart, module, session.expires - PREVIEW_TICKS);
+            preview(player, heart, module.anchors(), true, color);
+            return;
+        }
         var level = (ServerLevel) player.level();
         if (module.type().equals("melee")) {
             var geometry=MeleeGeometry.frame(heart,module);
@@ -883,7 +897,7 @@ public final class MarkingSessions {
             var end = start.add(ModuleEvents.contactDirection(heart, module).scale(module.value("contactDistance")));
             for (int i = 0; i <= 20; i++) particle(level, player, start.lerp(end, i / 20.));
             preview(player, heart, List.of(module.anchors().getFirst(), module.anchors().getFirst()));
-        } else if(List.of("auto_facing","signal_turn").contains(module.type())){
+        } else if(List.of("auto_facing","relative_follow","signal_turn").contains(module.type())){
             var anchor=module.anchors().getFirst();var center=anchor.world(heart,true);
             var front=dev.sablelife.attack.ContactBox.rotate(new org.joml.Quaterniond(anchor.body(heart).logicalPose().orientation()),Vec3.atLowerCornerOf(anchor.face().getNormal()));
             for(int i=0;i<=20;i++)particle(level,player,center.add(front.scale(i*.15)));
@@ -959,7 +973,7 @@ public final class MarkingSessions {
             double width = module.type().equals("flame") ? module.value("width") : module.value("endRadius") * range / 8;
             if (module.type().equals("flame")) {
                 double fanAngle = FlameFanGeometry.angle(module);
-                PacketDistributor.sendToPlayer(player,new ModuleNetworking.FlameJet(start,direction,module.value("flameSpeed"),range,width,0,1F,module.id().getLeastSignificantBits()^level.getGameTime(),module.particleEntries(),fanAngle));
+                PacketDistributor.sendToPlayer(player,new ModuleNetworking.FlameJet(start,direction,module.value("flameSpeed"),range,width,0,1F,module.id().getLeastSignificantBits()^level.getGameTime(),module.particleEntries(),fanAngle,SurfaceSpread.of(module)));
                 if (fanAngle > 0) {
                     var fan = FlameFanGeometry.create(start, direction, range, width, fanAngle);
                     for (int i = 0; i <= 24; i++) {

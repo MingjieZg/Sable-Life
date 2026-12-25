@@ -84,8 +84,37 @@ public final class WildEncounters extends SavedData {
         public Environment previous() { return values()[Math.floorMod(ordinal() - 1, values().length)]; }
     }
 
+    /** World clock, independent of weather, skylight and the daylight cycle gamerule. */
+    public enum SpawnTime {
+        ANY("any"), DAY("day"), NIGHT("night");
+
+        public final String id;
+        SpawnTime(String id) { this.id = id; }
+
+        public boolean allows(long dayTime) {
+            return this == ANY || (Math.floorMod(dayTime, 24000L) < 12000L) == (this == DAY);
+        }
+
+        public static SpawnTime load(CompoundTag tag) {
+            return switch (tag.getString("Time")) {
+                case "day" -> DAY;
+                case "night" -> NIGHT;
+                default -> ANY;
+            };
+        }
+
+        public SpawnTime cycle(int step) {
+            return values()[Math.floorMod(ordinal() + step, values().length)];
+        }
+    }
+
     public record Conditions(Environment environment, boolean ignoreBounds, boolean clearTrees, Set<ResourceLocation> biomes,
-                             int absenceSeconds, boolean clearObstacles, int waterDepth) {
+                             int absenceSeconds, boolean clearObstacles, int waterDepth, SpawnTime time) {
+        public Conditions(Environment environment, boolean ignoreBounds, boolean clearTrees, Set<ResourceLocation> biomes,
+                          int absenceSeconds, boolean clearObstacles, int waterDepth) {
+            this(environment, ignoreBounds, clearTrees, biomes, absenceSeconds, clearObstacles, waterDepth, SpawnTime.ANY);
+        }
+
         public static final int DEFAULT_WATER_DEPTH = 4;
         public static final int MAX_WATER_DEPTH = 128;
 
@@ -105,6 +134,7 @@ public final class WildEncounters extends SavedData {
 
         public Conditions {
             java.util.Objects.requireNonNull(environment);
+            java.util.Objects.requireNonNull(time);
             biomes = Set.copyOf(biomes);
             absenceSeconds = Math.clamp(absenceSeconds, 0, 86400);
             if (waterDepth < 0 || waterDepth > MAX_WATER_DEPTH) throw new IllegalArgumentException("Invalid water depth");
@@ -117,6 +147,7 @@ public final class WildEncounters extends SavedData {
             tag.putBoolean("Sky",sky());tag.putBoolean("IgnoreBounds",ignoreBounds);tag.putBoolean("ClearTrees",clearTrees);
             tag.putBoolean("ClearObstacles",clearObstacles);
             tag.putString("Environment",environment.id);
+            tag.putString("Time",time.id);
             tag.putInt("WaterDepth",waterDepth);
             var names=new ListTag();biomes.stream().sorted().forEach(b->names.add(net.minecraft.nbt.StringTag.valueOf(b.toString())));
             tag.put("Biomes",names);
@@ -125,6 +156,8 @@ public final class WildEncounters extends SavedData {
         }
 
         static Conditions readEditor(CompoundTag tag) {
+            if (tag.contains("Time") && !SpawnTime.load(tag).id.equals(tag.getString("Time")))
+                throw new IllegalArgumentException("Invalid spawn time");
             if (tag.contains("Environment") && Environment.byId(tag.getString("Environment")) == null)
                 throw new IllegalArgumentException("Invalid spawn environment");
             if (tag.contains("WaterDepth") && (!tag.contains("WaterDepth",Tag.TAG_INT)
@@ -138,7 +171,7 @@ public final class WildEncounters extends SavedData {
                     .filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet());
             int depth=tag.contains("WaterDepth",Tag.TAG_INT)?Math.clamp(tag.getInt("WaterDepth"),0,MAX_WATER_DEPTH):DEFAULT_WATER_DEPTH;
             return new Conditions(Environment.load(tag),tag.getBoolean("IgnoreBounds"),tag.getBoolean("ClearTrees"),names,
-                    tag.contains("AbsenceSeconds")?tag.getInt("AbsenceSeconds"):DEFAULT_ABSENCE_SECONDS,tag.getBoolean("ClearObstacles"),depth);
+                    tag.contains("AbsenceSeconds")?tag.getInt("AbsenceSeconds"):DEFAULT_ABSENCE_SECONDS,tag.getBoolean("ClearObstacles"),depth,SpawnTime.load(tag));
         }
     }
     private static final class Rule {
@@ -328,8 +361,7 @@ public final class WildEncounters extends SavedData {
         if(maxActive<1||maxActive>MAX_PER_RULE)throw new IllegalArgumentException("Invalid encounter count");
         if (!dev.sablelife.heart.FactionRegistry.get(level.getServer()).known(faction))
             throw new IllegalArgumentException("Faction no longer exists");
-        var registered=biomes(level);
-        if(conditions.biomes().size()>256||conditions.biomes().stream().anyMatch(id->!id.equals(OVERWORLD_BIOMES)&&!registered.contains(id)))
+        if (!validBiomes(level, conditions))
             throw new IllegalArgumentException("Unknown biome");
         var key = new Key(level.dimension().location(), file);
         var rule = rules.get(key);
@@ -723,7 +755,7 @@ public final class WildEncounters extends SavedData {
             var rule = entry.getValue();
             if (!rule.enabled || !hasSlot(rule) || now < Math.max(rule.next,rule.retryAfter)) continue;
             var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, key.dimension()));
-            if (level == null) continue;
+            if (level == null || !rule.conditions.time().allows(level.getDayTime())) continue;
             var players = candidates.computeIfAbsent(level,current->current.players().stream()
                     .filter(p->p.isAlive()&&!p.isSpectator()
                             &&nearbySlot(current,SableBodyProbe.toWorld(current,p.position()))).toList());
@@ -879,25 +911,99 @@ public final class WildEncounters extends SavedData {
         return encounter;
     }
 
+    // Only authored settings belong in a cross-world list. Never copy active instances or timers.
+    private static CompoundTag settings(Key key, Rule rule) {
+        var row = new CompoundTag();
+        row.putString("Dimension", key.dimension().toString());
+        row.putString("File", key.file());
+        row.putString("SpawnAnnouncement",rule.announcement);
+        row.putBoolean("SpawnAnnouncementCoordinates",rule.announcementCoordinates);
+        row.putInt("Gap", rule.gap);
+        row.putInt("Lifetime", rule.lifetime);
+        row.putInt("Cooldown", rule.cooldown);
+        row.merge(rule.density.save());
+        row.putBoolean("Enabled", rule.enabled);
+        row.putBoolean("ActivateCore",rule.activateCore);
+        row.putUUID("Faction", rule.faction);
+        row.put("Conditions",rule.conditions.save());
+        row.putInt("MaxActive",rule.maxActive);
+        row.putBoolean("ReleaseAfterSpawn",rule.releaseAfterSpawn);
+        return row;
+    }
+
+    public CompoundTag exportList() {
+        var tag = new CompoundTag();
+        tag.putInt("Version", 1);
+        var rows = new ListTag();
+        rules.forEach((key, rule) -> rows.add(settings(key, rule)));
+        tag.put("Rules", rows);
+        return tag;
+    }
+
+    public record ImportResult(String error, String file, int added, int skipped) {
+        private static ImportResult reject(String error, String file) {
+            return new ImportResult(error, file, 0, 0);
+        }
+    }
+
+    public ImportResult importList(MinecraftServer server, CompoundTag tag) {
+        if (!server.isSameThread() || !SableLifeServerConfig.wildEncountersEnabled() || !BlueprintSpawns.available())
+            return ImportResult.reject("unavailable", "");
+        int count = tag.getList("Rules", Tag.TAG_COMPOUND).size();
+        if (tag.getInt("Version") != 1 || count == 0 || count > MAX_RULES)
+            return ImportResult.reject("invalid", "");
+        // A round trip rejects lossy coercions, duplicate keys, unknown fields and saved-world state.
+        var incoming = load(tag, server.registryAccess());
+        if (!tag.equals(incoming.exportList())) return ImportResult.reject("invalid", "");
+        var pending = new LinkedHashMap<Key, Rule>();
+        var factions = dev.sablelife.heart.FactionRegistry.get(server);
+        for (var entry : incoming.rules.entrySet()) {
+            var key = entry.getKey();
+            var file = key.file();
+            var candidate = entry.getValue();
+            var existing = rules.get(key);
+            if (existing != null) {
+                if (!settings(key, existing).equals(settings(key, candidate)))
+                    return ImportResult.reject("conflict", file);
+                continue;
+            }
+            if (rules.size() + pending.size() >= MAX_RULES) return ImportResult.reject("limit", file);
+            var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, key.dimension()));
+            if (level == null) return ImportResult.reject("dimension", file);
+            if (!factions.known(candidate.faction)) return ImportResult.reject("faction", file);
+            if (!validBiomes(level, candidate.conditions)) return ImportResult.reject("biome", file);
+            pending.put(key, candidate);
+        }
+        // Validate using the same per-blueprint limits as the tool, without retaining a batch of decoded templates.
+        for (var entry : pending.entrySet()) {
+            var key = entry.getKey();
+            var check = new Rule();
+            check.activateCore = entry.getValue().activateCore;
+            try {
+                template(server.getLevel(ResourceKey.create(Registries.DIMENSION, key.dimension())), key, check);
+            } catch (IOException | RuntimeException | LinkageError error) {
+                LogUtils.getLogger().warn("Wild list blueprint validation failed for {}", key, error);
+                return ImportResult.reject("blueprint", key.file());
+            }
+        }
+        if (!pending.isEmpty()) {
+            rules.putAll(pending);
+            setDirty();
+        }
+        return new ImportResult("", "", pending.size(), count - pending.size());
+    }
+
+    private static boolean validBiomes(ServerLevel level, Conditions conditions) {
+        var registered = biomes(level);
+        return conditions.biomes().size() <= 256 && conditions.biomes().stream()
+                .allMatch(id -> id.equals(OVERWORLD_BIOMES) || registered.contains(id));
+    }
+
     @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         var rows = new ListTag();
         rules.forEach((key, rule) -> {
-            var row = new CompoundTag();
-            row.putString("Dimension", key.dimension().toString());
-            row.putString("File", key.file());
-            row.putString("SpawnAnnouncement",rule.announcement);
-            row.putBoolean("SpawnAnnouncementCoordinates",rule.announcementCoordinates);
-            row.putInt("Gap", rule.gap);
-            row.putInt("Lifetime", rule.lifetime);
-            row.putInt("Cooldown", rule.cooldown);
-            row.merge(rule.density.save());
-            row.putBoolean("Enabled", rule.enabled);
-            row.putBoolean("ActivateCore",rule.activateCore);
-            row.putUUID("Faction", rule.faction);
-            row.put("Conditions",rule.conditions.save());
-            row.putInt("MaxActive",rule.maxActive);
+            var row = settings(key, rule);
             row.putBoolean("Clearing",rule.clearing);
-            row.putBoolean("ReleaseAfterSpawn",rule.releaseAfterSpawn);
             var active=new ListTag();
             rule.active.forEach((id,encounter)->active.add(saveEncounter(id,encounter)));
             row.put("Encounters",active);

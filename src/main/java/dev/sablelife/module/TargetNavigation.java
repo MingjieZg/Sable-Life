@@ -80,6 +80,11 @@ public final class TargetNavigation {
             var aim = order.resolve(level, module.value("target") == 4);
             return aim == null || sight && !pointVisible(level, heart, center, orientation, aim.point(), order.lifeId()) ? null : aim;
         }
+        if (module.usesSound()) {
+            resetTarget(state);
+            var point = heart.modules().sounds().destination(heart,module,true);
+            return point == null ? null : new CommandTarget.Aim(point,BlockPos.containing(point).toShortString());
+        }
         if (worldPoint(module)) {
             resetTarget(state);
             if (!hasWorldPoint(heart, module)) return null;

@@ -32,6 +32,12 @@ public final class MessageProgram {
             return true;
         }
         if (index < 0 || index >= rows.size()) return false;
+        if (key.equals("up") || key.equals("down")) {
+            int destination = index + (key.equals("up") ? -1 : 1);
+            if (!text.isEmpty() || destination < 0 || destination >= rows.size()) return false;
+            java.util.Collections.swap(rows, index, destination);
+            return true;
+        }
         if (key.equals("remove")) {
             if (rows.size() == 1) return false;
             rows.remove(index);

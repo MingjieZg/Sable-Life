@@ -617,4 +617,119 @@ public final class LinearTargetGameTests {
     @GameTest(template="combat",batch="linear_target_selection") public static void TargetSelectionUsesRangeAndSavedGap(GameTestHelper h){var c=fixture(h);var m=movement(c);var start=m.anchors().getFirst().world(c,true);var near=pig(h,start.add(4,0,0));var far=pig(h,start.add(8,0,0));var plan=ModuleLinearMovement.plan(c,m);h.assertTrue(plan!=null&&plan.delta().distanceTo(new Vec3(2,0,0))<.00001,"Nearest target/gap not used");var copy=VirtualModule.load(m.save());h.assertTrue(copy.value("moveAim")==1&&copy.value("moveStopDistance")==2&&copy.value("moveTargetRange")==10,"Target mode settings lost");near.discard();far.discard();m.edit("moveTargetRange",1,"");h.assertTrue(ModuleLinearMovement.plan(c,m)==null,"Missing target produced displacement");h.succeed();}
     @GameTest(template="combat",batch="linear_target_freeze",timeoutTicks=20) public static void TeleportUsesTargetSnapshotThroughCharging(GameTestHelper h){var c=fixture(h);var m=movement(c);m.edit("chargeTime",2,"");m.edit("moveTargetVertical",1,"");m.edit("moveObstruction",1,"");var start=m.anchors().getFirst().world(c,true);var target=pig(h,start.add(4,0,0));var goal=ModuleLinearMovement.plan(c,m).goal();c.tryActivate(TestActors.creative(h.getLevel()));c.modules().tick(c);target.setPos(target.position().add(5,0,0));h.runAfterDelay(3,()->c.modules().tick(c));h.runAfterDelay(5,()->{var end=m.anchors().getFirst().world(c,true);h.assertTrue(end.distanceTo(goal)<.2,"Teleport chased moving target or lost frozen world endpoint: "+end+" / "+goal+" phase="+c.modules().snapshot(c,false).getList("Modules",10).getCompound(0).getString("MovementPhase")+" alive="+c.health().state()+" trigger="+HeartModules.triggered(m,c));m.edit("enabled",0,"");target.discard();h.succeed();});}
     @GameTest(template="combat",batch="linear_target_legacy") public static void FixedModeAndAnglesRemainLegacyDefault(GameTestHelper h){var c=fixture(h);var m=c.modules().add("linear_movement");m.anchors(List.of(ModuleAnchor.create(c,c.getBlockPos(),Direction.EAST)));var plan=ModuleLinearMovement.plan(c,m);h.assertTrue(m.value("moveAim")==0&&plan.goal()==null&&plan.delta().distanceTo(LinearMovementGeometry.direction(c,m).scale(m.value("moveDistance")))<.00001,"Legacy direction/distance changed");h.succeed();}
+
+    private static void redirectWand(GameTestHelper h, boolean forced) {
+        var player=TestActors.creative(h.getLevel());
+        var heart=TravelInterruptGameTests.assemble(h, p -> bindWand(h,player,p));
+        var module=TravelInterruptGameTests.movement(heart, Direction.NORTH, true);
+        module.edit("chargeTime",8,"");
+        module.edit("moveForce",forced?1:0,"");
+        module.edit("interval",36,"");
+        heart.modules().changed();
+        heart.tryActivate(player);
+        var origin=ModuleArena.corePosition(heart);
+        var floor=BlockPos.containing(origin).below();
+        java.util.function.Consumer<BlockPos> order = ground -> {
+            aimWand(player,ground.getCenter().add(0,4,0),ground.getCenter());
+            h.assertTrue(sendCommand(h,player,CommandWandItem.Operation.DESTINATION,0),"Wand rejected "+ground);
+            var current=heart.modules().commandTarget().current(h.getLevel());
+            h.assertTrue(current!=null && ground.above().equals(current.destination()),"Wrong wand destination");
+        };
+        h.runAfterDelay(4,()->order.accept(floor.east(6)));
+        h.runAfterDelay(8,()->h.assertTrue(origin.distanceTo(ModuleArena.corePosition(heart))<.05,"Charge skipped"));
+        h.runAfterDelay(13,()->{
+            var delta=ModuleArena.corePosition(heart).subtract(origin);
+            h.assertTrue(delta.x>.65 && delta.x<1.45 && Math.abs(delta.z)<.05,"Charge restarted or wrong direction "+delta);
+            order.accept(floor.north(6));
+        });
+        h.runAfterDelay(18,()->{
+            var delta=ModuleArena.corePosition(heart).subtract(origin);
+            h.assertTrue(delta.z<-.8 && delta.x>.3,"Second leg snapped back "+delta);
+            order.accept(floor.east(6));
+        });
+        double[] path={0};
+        Vec3[] last={origin};
+        for(int i=1;i<=28;i++)h.runAfterDelay(i,()->{
+            var point=ModuleArena.corePosition(heart);
+            double step=point.distanceTo(last[0]);
+            h.assertTrue(step<.29,"Unexpected jump "+step);
+            path[0]+=step;
+            last[0]=point;
+        });
+        h.runAfterDelay(30,()->{
+            var delta=ModuleArena.corePosition(heart).subtract(origin);
+            h.assertTrue(Math.abs(path[0]-4)<.09 && delta.x>1.65 && delta.z<-.35,
+                    "Unexpected cumulative distance "+path[0]+" end "+delta);
+            h.assertTrue(phase(heart).equals("arrived"),"Route did not finish within original range");
+        });
+        h.runAfterDelay(35,()->h.assertTrue(phase(heart).equals("arrived"),"Cooldown shortened"));
+        h.runAfterDelay(40,()->{
+            h.assertTrue(phase(heart).equals("charging"),"Cooldown restarted on redirect: "+phase(heart));
+            h.succeed();
+        });
+    }
+
+    private static String phase(HeartBlockEntity heart) {
+        return heart.modules().snapshot(heart,true).getList("Modules",10).getCompound(0).getString("MovementPhase");
+    }
+
+    @GameTest(template="step_lane", batch="wand_travel", timeoutTicks=60)
+    public static void wandRetainsDistanceAndTiming(GameTestHelper h) { redirectWand(h,false); }
+
+    @GameTest(template="step_lane", batch="wand_forced", timeoutTicks=60)
+    public static void wandRebasesForcedTravel(GameTestHelper h) { redirectWand(h,true); }
+
+    @GameTest(template="step_lane", batch="wand_ignore", timeoutTicks=45)
+    public static void invalidOrMaskedOrderKeepsCurrentRoute(GameTestHelper h) {
+        var heart=TravelInterruptGameTests.assemble(h, p -> {});
+        TravelInterruptGameTests.movement(heart,Direction.NORTH,true);
+        heart.modules().changed();
+        heart.tryActivate(TestActors.creative(h.getLevel()));
+        var origin=ModuleArena.corePosition(heart);
+        var orders=heart.modules().commandTarget();
+        var east=BlockPos.containing(origin).east(5);
+        long expires=h.getLevel().getGameTime()+80;
+        h.runAfterDelay(4,()->orders.destination(east,expires,CommandTarget.AUTO_FACING));
+        h.runAfterDelay(8,()->{
+            var far=east.east(5000);
+            h.assertTrue(!h.getLevel().hasChunkAt(far),"Fixture needs an unloaded destination");
+            orders.destination(far,expires);
+        });
+        h.runAfterDelay(12,()->orders.destination(east,h.getLevel().getGameTime()));
+        h.runAfterDelay(21,()->{
+            var end=ModuleArena.corePosition(heart).subtract(origin);
+            h.assertTrue(Math.abs(end.x)<.08 && Math.abs(end.z+4)<.08 && phase(heart).equals("arrived"),
+                    "Rejected destination changed active route: "+end);
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="step_lane", batch="wand_forced_rebase", timeoutTicks=45)
+    public static void forcedWandTurnUsesDisplacedBodyPose(GameTestHelper h) {
+        var heart=TravelInterruptGameTests.assemble(h, p -> {});
+        var module=TravelInterruptGameTests.movement(heart,Direction.NORTH,true);
+        module.edit("moveForce",1,"");
+        heart.modules().changed();
+        heart.tryActivate(TestActors.creative(h.getLevel()));
+        var origin=ModuleArena.corePosition(heart);
+        var orders=heart.modules().commandTarget();
+        long expires=h.getLevel().getGameTime()+80;
+        orders.destination(BlockPos.containing(origin).north(4),expires);
+        h.runAfterDelay(7,()->{
+            var level=h.getLevel();
+            h.assertTrue(LinearMovementGeometry.move(level,LinearMovementGeometry.capture(heart),new Vec3(1,0,0)),
+                    "Could not displace the structure");
+            orders.destination(BlockPos.containing(origin).east(6),expires);
+        });
+        h.runAfterDelay(10,()->{
+            var delta=ModuleArena.corePosition(heart).subtract(origin);
+            h.assertTrue(delta.x>1.32 && delta.z<-.7,"Returned to frozen origin: "+delta);
+        });
+        h.runAfterDelay(21,()->{
+            var delta=ModuleArena.corePosition(heart).subtract(origin);
+            h.assertTrue(delta.x>2.6 && delta.x<4.1 && phase(heart).equals("arrived"),
+                    "Rebase reset travel distance: "+delta);
+            h.succeed();
+        });
+    }
 }

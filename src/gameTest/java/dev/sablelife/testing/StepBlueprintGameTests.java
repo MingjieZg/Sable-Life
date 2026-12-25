@@ -60,8 +60,10 @@ public final class StepBlueprintGameTests {
                     "Source part missing before export " + i);
         }
         var raw = SableBlueprintExporter.exportSelected(level, ModuleArena.corePosition(core), List.of(body.getUniqueId())).save();
-        var exportedCore = SableBlueprint.load(raw).subLevels().stream().flatMap(part -> part.blockEntities().stream())
-                .filter(tag -> tag.contains("VirtualModules")).findFirst().orElseThrow();
+        // Avoid a synthetic method signature that requires Photomancy during GameTest discovery.
+        var entities = new java.util.ArrayList<CompoundTag>();
+        for (var part : SableBlueprint.load(raw).subLevels()) entities.addAll(part.blockEntities());
+        var exportedCore = entities.stream().filter(tag -> tag.contains("VirtualModules")).findFirst().orElseThrow();
         var exported = exportedCore.getCompound("VirtualModules").getList("Modules", Tag.TAG_COMPOUND);
         for (int i = 0; i < names.size(); i++) {
             var marks = exported.getCompound(i).getList("Anchors", Tag.TAG_COMPOUND);

@@ -44,7 +44,210 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
     private Component moduleName(VirtualModule m){return m.name().isBlank()?ModuleText.name(m.type()):Component.literal(m.name());}
     private Component moveName(MoveSet.Move m){return m.config().name().isBlank()?Component.translatable("moveset.sablelife.move_number",moves.indexOf(m)+1):Component.literal(m.config().name());}
     private MoveSet.Move current(){return moves.stream().filter(m->m.config().id().equals(selected)).findFirst().orElse(null);}
-    private List<MoveSet.Move> filtered(){return moves.stream().filter(m->moveName(m).getString().toLowerCase(Locale.ROOT).contains(searchText.toLowerCase(Locale.ROOT))).toList();}
+    private record MoveRow(String folder,MoveSet.Move move,int count) {}
+    private final Set<String> collapsed=new HashSet<>();
+    private String activeFolder="";
+    private boolean grouped=true;
+    private Button foldersButton;
+    private List<MoveRow> visibleMoves=List.of();
+
+    private final Set<UUID> picked=new HashSet<>();
+    private UUID anchor;
+    private boolean chosen(MoveSet.Move move){
+        return picked.isEmpty()?move.config().id().equals(selected):picked.contains(move.config().id());
+    }
+    boolean canAssign(String folder){
+        return moves.stream().anyMatch(move->chosen(move) && !move.folder().equals(folder));
+    }
+    boolean grouped(){return grouped;}
+    int folderPanelX(){return leftPos+rightX;}
+    int folderPanelWidth(){return rightWidth;}
+    int folderPanelY(){return topPos+(imageHeight-208)/2;}
+    EditBox folderSearchBox(){
+        var box=new EditBox(font,leftPos+9,topPos+33,leftWidth-8,16,tr("search"));
+        box.setMaxLength(40);
+        box.setHint(tr("search"));
+        box.setValue(searchText);
+        box.setResponder(value->{search.setValue(value);updateMoveList();});
+        return box;
+    }
+    void drawFolderSidebar(GuiGraphics g,int x,int y,float partial){
+        g.fill(leftPos,topPos,leftPos+imageWidth,topPos+imageHeight,0xff252532);
+        g.fill(leftPos+rightX-10,topPos+8,leftPos+rightX-8,topPos+imageHeight-8,0xff9573b1);
+        text(g,tr("title"),leftPos+9,topPos+12,leftWidth-8,0xE5D5F1);
+        text(g,tr("list_header"),leftPos+9,topPos+56,leftWidth-8,0xC8BAD5);
+        for(var b:moveButtons)if(b.visible)b.render(g,x,y,partial);
+        movePrev.render(g,x,y,partial);
+        moveNext.render(g,x,y,partial);
+        LifeUiStyle.drawPageNumber(g,font,Component.literal((movePage+1)+" / "+Math.max(1,(visibleMoves.size()+moveSlots-1)/moveSlots)),movePrev,moveNext,0,0);
+    }
+    void showFolder(String folder,boolean focus){
+        activeFolder=folder;
+        updateMoveList();
+        if(focus && !folder.isEmpty())for(int i=0;i<visibleMoves.size();i++){
+            var row=visibleMoves.get(i);
+            if(row.move()==null && folder.equals(row.folder())){
+                movePage=i/moveSlots;
+                updateMoveList();
+                break;
+            }
+        }
+    }
+    void scrollFolderList(int delta){movePage+=delta;updateMoveList();}
+    String folderClick(double x,double y){
+        if(movePrev.isMouseOver(x,y))scrollFolderList(-1);
+        if(moveNext.isMouseOver(x,y))scrollFolderList(1);
+        for(int i=0;i<moveButtons.size();i++)if(moveButtons.get(i).visible && moveButtons.get(i).isMouseOver(x,y)){
+            int position=movePage*moveSlots+i;
+            var row=visibleMoves.get(position);
+            if(row.move()==null){
+                if(!hasControlDown())return row.folder();
+                pickFolder(row.folder());
+            }else if(hasControlDown() || hasShiftDown())pick(position,hasShiftDown());
+            else{
+                clearPicked();
+                selected=row.move().config().id();
+                actionPage=0;
+                deleteUntil=0;
+                actionDelete=-1;
+            }
+            updateMoveList();
+            break;
+        }
+        return "";
+    }
+    void clearPicked(){picked.clear();anchor=null;}
+    private void pickFolder(String folder){
+        for(var move:moves)if(move.folder().equals(folder))picked.add(move.config().id());
+    }
+    private void pick(int position,boolean shift){
+        UUID id=visibleMoves.get(position).move().config().id();
+        int start=-1;
+        if(shift)for(int i=0;i<visibleMoves.size();i++){
+            var move=visibleMoves.get(i).move();
+            if(move!=null && move.config().id().equals(anchor==null?selected:anchor)){start=i;break;}
+        }
+        if(start>=0){
+            for(var row:visibleMoves.subList(Math.min(start,position),Math.max(start,position)+1))
+                if(row.move()!=null)picked.add(row.move().config().id());
+        }else if(!picked.add(id))picked.remove(id);
+        anchor=id;
+    }
+    private boolean folderViewActive(){return grouped && table!=null && !table.moveSet().folderNames().isEmpty();}
+    void folderView(boolean enabled,Boolean collapse){
+        grouped=enabled;
+        activeFolder="";
+        movePage=0;
+        if(collapse!=null){
+            collapsed.clear();
+            if(collapse)collapsed.addAll(table.moveSet().folderNames());
+        }
+    }
+    private void folderRequest(String key,int index,String text){
+        if(table==null || !snapshot.getBoolean("Editable"))return;
+        PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId,snapshot.getInt("Revision"),
+                tableId,"move_set",key,index,text));
+    }
+    MoveSet refreshedFolders(){
+        sync();
+        return table==null || !snapshot.getBoolean("Editable")?null:table.moveSet();
+    }
+    int folderRevision(){return snapshot.getInt("Revision");}
+    void folderChange(String op,int index,String text){
+        if(op.equals("assign") && !picked.isEmpty()){
+            var mask=new StringBuilder();
+            for(var move:moves)mask.append(chosen(move)?'1':'0');
+            folderRequest("folder_batch",text.isEmpty()?0:index+1,mask.toString());
+        }else folderRequest("folder_"+op,op.equals("assign")?moves.indexOf(current()):index,text);
+        if(op.equals("color"))return;
+        grouped=true;
+        if(op.equals("create") || op.equals("rename") || op.equals("assign"))activeFolder=text;
+        if(op.equals("delete"))activeFolder="";
+        collapsed.remove(activeFolder);
+        movePage=0;
+    }
+    private void openFolders(){
+        if(table!=null && snapshot.getBoolean("Editable"))
+            minecraft.setScreen(new FolderManagerScreen(this,table.moveSet(),activeFolder,grouped));
+    }
+    private void reorderMove(String op){
+        if(folderViewActive())folderRequest("folder_item",moves.indexOf(current()),op);
+        else send(op,0,"");
+    }
+    private void addToFolder(){
+        if(folderViewActive() && table.moveSet().folderNames().contains(activeFolder)){
+            collapsed.remove(activeFolder);
+            folderRequest("add_in",0,activeFolder);
+        }else send("add",0,"");
+    }
+    private List<MoveRow> moveRows(){
+        var rows=new ArrayList<MoveRow>();
+        var groups=new LinkedHashMap<String,List<MoveSet.Move>>();
+        boolean folders=folderViewActive();
+        if(folders)for(String folder:table.moveSet().folderNames())groups.put(folder,new ArrayList<>());
+        groups.put("",new ArrayList<>());
+        String query=searchText.strip().toLowerCase(Locale.ROOT);
+        for(var m:moves){
+            if(!query.isEmpty() && !moveName(m).getString().toLowerCase(Locale.ROOT).contains(query)
+                    && !m.folder().toLowerCase(Locale.ROOT).contains(query))continue;
+            groups.getOrDefault(m.folder(),groups.get("")).add(m);
+        }
+        groups.forEach((folder,items)->{
+            if(!query.isEmpty() && items.isEmpty())return;
+            if(!folder.isEmpty())rows.add(new MoveRow(folder,null,items.size()));
+            if(query.isEmpty() && collapsed.contains(folder))return;
+            if(folders)items.sort(Comparator.comparingInt(MoveSet.Move::displayOrder));
+            for(var m:items)rows.add(new MoveRow(folder,m,0));
+        });
+        return rows;
+    }
+    private void clickRow(int slot,boolean manage){
+        clickRow(slot,manage,hasControlDown(),hasShiftDown());
+    }
+    private void clickRow(int slot,boolean manage,boolean control,boolean shift){
+        int index=movePage*moveSlots+slot;
+        if(index>=visibleMoves.size())return;
+        var row=visibleMoves.get(index);
+        if(!manage && snapshot.getBoolean("Editable") && (control || shift && row.move()!=null)){
+            if(row.move()==null)pickFolder(row.folder());else pick(index,shift);
+            updateMoveList();
+            return;
+        }
+        activeFolder=row.folder();
+        if(row.move()!=null && (!manage || picked.isEmpty())){
+            clearPicked();
+            select(row.move());
+        }
+        else if(!manage && !collapsed.add(activeFolder))collapsed.remove(activeFolder);
+        if(manage)openFolders();
+    }
+    private void updateMoveList(){
+        visibleMoves=moveRows();
+        movePage=Math.clamp(movePage,0,Math.max(0,(visibleMoves.size()-1)/moveSlots));
+        movePrev.active=movePage>0;
+        moveNext.active=(movePage+1)*moveSlots<visibleMoves.size();
+        for(int i=0;i<moveButtons.size();i++){
+            var b=moveButtons.get(i);
+            int n=movePage*moveSlots+i;
+            b.visible=n<visibleMoves.size();
+            if(!b.visible)continue;
+            var row=visibleMoves.get(n);
+            var m=row.move();
+            if(m==null){
+                String prefix=activeFolder.equals(row.folder())?"› ":"";
+                boolean closed=searchText.isBlank() && collapsed.contains(row.folder());
+                b.setMessage(Component.literal(prefix+(closed?"+ ":"− ")+row.folder()+" ("+row.count()+")"));
+                b.setTooltip(Tooltip.create(tr("folder_help")));
+                LifeUiStyle.bookmark(b,FolderLayout.COLORS[table.moveSet().folderColor(row.folder())]);
+            }else{
+                b.setMessage(Component.literal(!picked.isEmpty()?(chosen(m)?"[✓] ":"[ ] "):m.config().id().equals(selected)?"▶ ":"").append(moveName(m))
+                        .append(" · ").append(m.priority()?tr("priority_short"):Component.literal("W"+(int)m.config().value("dispatchWeight")))
+                        .append(" / "+seconds(m.config().value("dispatchCooldown"))+"s"));
+                b.setTooltip(Tooltip.create(moveStatus(m)));
+                LifeUiStyle.bookmark(b,ModuleCategory.SIGNAL.color);
+            }
+        }
+    }
     private List<VirtualModule> candidates() {
         String query = pickerText.toLowerCase(Locale.ROOT);
         return modules.stream().filter(module -> MoveSet.supportsModule(module.type())
@@ -99,16 +302,23 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         super.init();moveButtons.clear();actionButtons.clear();deletes.clear();actionUps.clear();actionDowns.clear();starts.clear();durations.clear();ruleInputs.clear();ruleChoices.clear();applyButtons.clear();pickerButtons.clear();
         button(tr("back"),imageWidth-65,7,55,18,this::onClose);
         enabled=button(Component.empty(),imageWidth-153,7,82,18,()->{if(table!=null)PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId,snapshot.getInt("Revision"),tableId,"edit","enabled",table.enabled()?0:1,""));});
-        search=input(9,33,leftWidth-8,40,tr("search"));search.setValue(searchText);search.setHint(tr("search"));search.setResponder(s->{searchText=s;movePage=0;});
-        for(int i=0;i<moveSlots;i++){final int n=i;var b=button(Component.empty(),9,68+i*15,leftWidth-8,13,()->{var list=filtered();int at=movePage*moveSlots+n;if(at<list.size())select(list.get(at));});LifeUiStyle.bookmark(b,ModuleCategory.SIGNAL.color);moveButtons.add(b);}
+        foldersButton=button(Component.literal("≡"),leftWidth-17,33,18,16,this::openFolders);
+        foldersButton.setTooltip(Tooltip.create(tr("folder_help")));
+        search=input(9,33,leftWidth-29,40,tr("search"));search.setValue(searchText);search.setHint(tr("search"));search.setResponder(s->{searchText=s;movePage=0;});
+        for(int i=0;i<moveSlots;i++){
+            final int slot=i;
+            var b=button(Component.empty(),9,68+i*15,leftWidth-8,13,()->clickRow(slot,false));
+            LifeUiStyle.reverse(b,()->clickRow(slot,true));
+            moveButtons.add(b);
+        }
         movePrev=button(Component.literal("‹"),9,imageHeight-43,21,17,()->movePage=Math.max(0,movePage-1));
         moveNext=button(Component.literal("›"),leftWidth-20,imageHeight-43,21,17,()->movePage++);
         int third=(leftWidth-12)/3;
-        addMove=button(tr("add"),9,imageHeight-23,third,17,()->send("add",0,""));
+        addMove=button(tr("add"),9,imageHeight-23,third,17,this::addToFolder);
         copyMove=button(tr("copy"),11+third,imageHeight-23,third,17,()->send("duplicate",0,""));
         deleteMove=button(tr("delete"),13+2*third,imageHeight-23,third,17,()->{if(deleteUntil>ticks){send("delete",0,"");deleteUntil=0;}else deleteUntil=ticks+60;});
-        up=button(Component.literal("↑"),leftWidth-49,52,23,13,()->send("up",0,""));
-        down=button(Component.literal("↓"),leftWidth-24,52,23,13,()->send("down",0,""));
+        up=button(Component.literal("↑"),leftWidth-38,52,18,13,()->reorderMove("up"));
+        down=button(Component.literal("↓"),leftWidth-17,52,18,13,()->reorderMove("down"));
         name=input(rightX,33,rightWidth-64,40,tr("name"));
         moveEnabled=button(Component.empty(),imageWidth-68,32,29,18,()->{var m=current();if(m!=null)send("enabled",m.config().enabled()?0:1,"");});
         applyButtons.add(button(Component.literal("✓"),imageWidth-35,32,25,18,this::applyName));
@@ -155,11 +365,23 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         return ruleFields.size() > ruleSlots;
     }
 
+    private void chooseRule(int slot,int direction) {
+        var move=current();
+        int at=rulePage*ruleSlots+slot;
+        if(move==null || at>=ruleFields.size())return;
+        var field=ruleFields.get(at);
+        if(field.key().equals("dispatchWeight")){send("selection_mode",move.priority()?0:1,"");return;}
+        VisualEffectPickerScreen.choose(this,tr("rule_label_"+field.key()),VisualEffectPickerScreen.range(field.choices().size()),
+                (int)move.config().value(field.key()),direction,
+                id->Component.translatable("dashboard.sablelife.choice_"+field.choiceKey(id)),id->send(field.key(),id,""));
+    }
+
     private void initRules(){
         for(int i=0;i<ruleSlots;i++){final int n=i;int y=ruleY(i);var field=input(rightX+rightWidth/2,y,rightWidth/2-30,10,Component.empty());field.setFilter(s->s.matches("[0-9]{0,7}(\\.[0-9]{0,2})?"));ruleInputs.add(field);
             applyButtons.add(button(Component.literal("✓"),imageWidth-35,y-1,25,18,()->applyRule(n)));
-            var choice=button(Component.empty(),rightX+rightWidth/2,y-1,rightWidth/2,18,()->{var m=current();int at=rulePage*ruleSlots+n;if(m!=null&&at<ruleFields.size()){var f=ruleFields.get(at);if(f.key().equals("dispatchWeight"))send("selection_mode",m.priority()?0:1,"");else send(f.key(),((int)m.config().value(f.key())+1)%f.choices().size(),"");}});
-            LifeUiStyle.reverse(choice,()->{var m=current();int at=rulePage*ruleSlots+n;if(m!=null&&at<ruleFields.size()){var f=ruleFields.get(at);if(f.key().equals("dispatchWeight"))send("selection_mode",m.priority()?0:1,"");else send(f.key(),Math.floorMod((int)m.config().value(f.key())-1,f.choices().size()),"");}});ruleChoices.add(choice);
+            var choice=button(Component.empty(),rightX+rightWidth/2,y-1,rightWidth/2,18,()->chooseRule(n,1));
+            LifeUiStyle.reverse(choice,()->chooseRule(n,-1));
+            ruleChoices.add(choice);
         }
         if (showRulePaging()) {
             button(Component.literal("‹"),rightX,imageHeight-45,25,18,()->{rulePage=Math.max(0,rulePage-1);rebuildWidgets();});
@@ -223,8 +445,13 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         UUID previousSelection = selected;
         snapshot=menu.snapshot();var list=snapshot.getList("Modules",10);var loaded=new ArrayList<VirtualModule>();table=null;
         for(int i=0;i<list.size();i++){var tag=list.getCompound(i);var m=VirtualModule.load(tag);loaded.add(m);if(m.id().equals(tableId)){table=m;runtime=tag.getCompound("MoveSetRuntime");}}
-        modules=List.copyOf(loaded);moves=table==null?List.of():table.moveSet().moves();if(initialMove>=0&&!moves.isEmpty()){var move=moves.get(Math.min(initialMove,moves.size()-1));selected=move.config().id();movePage=Math.min(initialMove,moves.size()-1)/Math.max(1,moveSlots);initialMove=-1;}if(current()==null)selected=moves.isEmpty()?null:moves.getFirst().config().id();
+        modules=List.copyOf(loaded);moves=table==null?List.of():table.moveSet().moves();if(initialMove>=0&&!moves.isEmpty()){var move=moves.get(Math.min(initialMove,moves.size()-1));selected=move.config().id();collapsed.remove(move.folder());activeFolder=move.folder();
+        var initialRows=moveRows();
+        for(int i=0;i<initialRows.size();i++)if(initialRows.get(i).move()==move)movePage=i/Math.max(1,moveSlots);
+        initialMove=-1;}if(current()==null)selected=moves.isEmpty()?null:moves.getFirst().config().id();
         boolean editable=snapshot.getBoolean("Editable")&&table!=null;var current=current();
+        if(!editable)clearPicked();
+        else if(previousRevision!=snapshot.getInt("Revision") && !picked.isEmpty())picked.removeIf(id->moves.stream().noneMatch(move->move.config().id().equals(id)));
         if (previousRevision != snapshot.getInt("Revision") || !Objects.equals(previousSelection, selected)
                 || previouslyEditable && !editable) {
             // Action indices and visible rule rows can refer to a different field after a sync.
@@ -241,11 +468,12 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         statusHelp.visible=!picking&&details!=null;statusHelp.active=statusHelp.visible;
         if(details!=null){statusHelp.setTooltip(Tooltip.create(details));var label=moveStatus(current);float scale=Math.min(.8f,Math.max(.3f,(rightWidth-18)/(float)Math.max(1,font.width(label))));statusHelp.setX(leftPos+rightX+Math.min(rightWidth-13,(int)Math.ceil(font.width(label)*scale)+4));}
         enabled.active=editable;enabled.setMessage(tr(table!=null&&table.enabled()?"enabled":"disabled"));
-        addMove.active=editable&&moves.size()<MoveSet.LIMIT;copyMove.active=addMove.active&&current!=null;deleteMove.active=editable&&current!=null;deleteMove.setMessage(tr(deleteUntil>ticks?"confirm":"delete"));up.active=down.active=editable&&current!=null;
+        addMove.active=editable&&moves.size()<MoveSet.LIMIT;copyMove.active=addMove.active&&current!=null;deleteMove.active=editable&&current!=null;deleteMove.setMessage(tr(deleteUntil>ticks?"confirm":"delete"));up.active=down.active=editable&&current!=null&&picked.isEmpty();
+        if(!picked.isEmpty())copyMove.active=deleteMove.active=false;
         moveEnabled.active=editable&&current!=null;moveEnabled.setMessage(Component.literal(current!=null&&current.config().enabled()?"✓":"—"));moveEnabled.setTooltip(Tooltip.create(tr("toggle_move")));
         name.active=editable&&current!=null;if(!name.isFocused())name.setValue(current==null?"":current.config().name());name.setHint(current==null?tr("name"):moveName(current));for(var b:applyButtons)b.active=editable&&current!=null;
-        var rows=filtered();movePage=Math.clamp(movePage,0,Math.max(0,(rows.size()-1)/moveSlots));movePrev.active=movePage>0;moveNext.active=(movePage+1)*moveSlots<rows.size();
-        for(int i=0;i<moveButtons.size();i++){var b=moveButtons.get(i);int n=movePage*moveSlots+i;b.visible=n<rows.size();if(b.visible){var m=rows.get(n);b.setMessage(Component.literal(m.config().id().equals(selected)?"▶ ":"").append(moveName(m)).append(" · ").append(m.priority()?tr("priority_short"):Component.literal("W"+(int)m.config().value("dispatchWeight"))).append(" / "+seconds(m.config().value("dispatchCooldown"))+"s"));b.setTooltip(Tooltip.create(moveStatus(m)));}}
+        foldersButton.active=editable;
+        updateMoveList();
         tabActions.active=tabRules.active=conditions.active=current!=null;
         if(picking){var choices=candidates();for(int i=0;i<pickerButtons.size();i++){var b=pickerButtons.get(i);int n=pickerPage*pickerButtons.size()+i;b.visible=n<choices.size();b.active=editable&&current!=null;if(b.visible){var m=choices.get(n);b.setMessage(moduleName(m).copy().append(" #"+(modules.indexOf(m)+1)));LifeUiStyle.bookmark(b,ModuleCategory.of(m.type()).color);b.setTooltip(Tooltip.create(tr("bind_help")));}}return;}
         if (tab != Tab.ACTIONS) {
@@ -301,7 +529,9 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         for(int i=0;i<rows.size();i++){var row=rows.getCompound(i);if(!row.hasUUID("Id")||!row.getUUID("Id").equals(move.config().id()))continue;
             var problems=row.getList("Problems",10);
             for(int j=0;j<problems.size();j++){var issue=problems.getCompound(j);if(any)details.append("\n");any=true;
-                var m=issue.hasUUID("Module")?target(issue.getUUID("Module")):null;
+                int action=issue.getInt("Action")-1;
+                var m=issue.hasUUID("Module")?target(issue.getUUID("Module")):
+                        action>=0 && action<move.actions().size()?target(move.actions().get(action).module()):null;
                 details.append(Component.translatable("moveset.sablelife.problem_action",issue.getInt("Action"))).append(" · ");
                 if(m!=null)details.append(moduleName(m)).append(" #"+(modules.indexOf(m)+1));else details.append(tr("missing"));
                 String reason=issue.getString("Reason");details.append(" — ").append(reason.equals("trigger")?tr("trigger"):reason.equals("missing")?tr("problem_missing"):reason.equals("unsupported")?tr("problem_unsupported"):Component.translatable("dashboard.sablelife.status_"+reason));
@@ -317,7 +547,7 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
     private void text(GuiGraphics g,Component t,int x,int y,int max,int color){float scale=Math.min(.8f,Math.max(.3f,max/(float)Math.max(1,font.width(t))));g.pose().pushPose();g.pose().translate(x,y,0);g.pose().scale(scale,scale,1);g.drawString(font,t,0,0,color,false);g.pose().popPose();}
     @Override protected void renderBg(GuiGraphics g,float partial,int mx,int my){
         g.fill(leftPos,topPos,leftPos+imageWidth,topPos+imageHeight,0xFF252530);g.fill(leftPos+leftWidth+8,topPos+31,leftPos+leftWidth+10,topPos+imageHeight-8,0xFF9A79B6);
-        text(g,tr("title"),leftPos+9,topPos+12,imageWidth-170,0xE5D5F1);text(g,tr("list_header"),leftPos+9,topPos+56,leftWidth-65,0xC8BAD5);var current=current();
+        text(g,tr("title"),leftPos+9,topPos+12,imageWidth-170,0xE5D5F1);text(g,tr("list_header"),leftPos+9,topPos+56,leftWidth-51,0xC8BAD5);var current=current();
         if(current==null){text(g,tr("empty_help"),leftPos+rightX,topPos+100,rightWidth,0xC8BAD5);return;}
         if(picking){text(g,tr("bind_help"),leftPos+rightX,topPos+imageHeight-15,rightWidth,0xC8BAD5);return;}
         if(tab != Tab.ACTIONS){for(int i=0;i<ruleSlots;i++){int n=rulePage*ruleSlots+i;if(n<ruleFields.size()){
@@ -337,6 +567,7 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
     @Override protected void renderLabels(GuiGraphics g,int x,int y){}
     @Override public void render(GuiGraphics g,int x,int y,float partial){super.render(g,x,y,partial);renderTooltip(g,x,y);}
     @Override public boolean keyPressed(int key,int scan,int modifiers){
+        if(key==256 && !picked.isEmpty()){clearPicked();sync();return true;}
         if (getFocused() instanceof EditBox input && editable(input) && input.isFocused() && key != 256) {
             if (key == 257 || key == 335) {
                 if (input == name) { applyName(); return true; }
@@ -366,7 +597,7 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
             } catch (NumberFormatException ignored) {}
             return true;
         }
-        if(x<leftPos+leftWidth){movePage=Math.clamp(movePage+(vertical>0?-1:1),0,Math.max(0,(filtered().size()-1)/moveSlots));return true;}return super.mouseScrolled(x,y,horizontal,vertical);
+        if(x<leftPos+leftWidth){movePage=Math.clamp(movePage+(vertical>0?-1:1),0,Math.max(0,(visibleMoves.size()-1)/moveSlots));return true;}return super.mouseScrolled(x,y,horizontal,vertical);
     }
     @Override public void onClose(){minecraft.setScreen(new HeartDashboardScreen(menu,minecraft.player.getInventory(),title));}
 }

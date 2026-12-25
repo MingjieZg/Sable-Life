@@ -30,6 +30,7 @@ public final class SurvivalLifeCorePolicy {
     public static boolean targetModeAllowed(VirtualModule module,String key,double value){
         // Restrict target-position origins, not projectiles aimed from their marked muzzle.
         return switch(key){
+            case dev.sablelife.module.ModulePartBreak.RELEASE -> value == 0;
             case "releasePosition" -> !Set.of("sphere_blast","pull","freeze","pulse", VirtualModule.SENSOR_MINE).contains(module.type())||value==0;
             case "quakeOrigin" -> !module.type().equals("quake")||value==0;
             case "strikeMode" -> !module.type().equals("ground_strike")||value!=2;
@@ -46,7 +47,7 @@ public final class SurvivalLifeCorePolicy {
     public static void constrain(VirtualModule module){
         if(module.type().equals("armor"))for(var row:module.armorRules().rows())
             row.clampMinimum(-dev.sablelife.module.ModuleArmor.SURVIVAL_MAX_REDUCTION);
-        for(var key:List.of("releasePosition","quakeOrigin","strikeMode"))
+        for(var key:List.of("releasePosition","quakeOrigin","strikeMode",dev.sablelife.module.ModulePartBreak.RELEASE))
             if(!targetModeAllowed(module,key,module.value(key)))module.edit(key,0,"");
     }
 

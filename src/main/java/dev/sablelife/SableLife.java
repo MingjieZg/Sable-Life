@@ -186,6 +186,8 @@ public final class SableLife {
         bus.addListener(dev.sablelife.heart.SurvivalFuel::register);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, dev.sablelife.combat.OwnerPlayers::incoming);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, dev.sablelife.combat.LifeRetaliation::damaged);
+        NeoForge.EVENT_BUS.addListener(dev.sablelife.module.TargetStateEvents::damaged);
+        NeoForge.EVENT_BUS.addListener(dev.sablelife.module.TargetStateEvents::jumped);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, dev.sablelife.ownership.BodyInteraction::rightClick);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, dev.sablelife.ownership.BodyInteraction::entityClick);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, dev.sablelife.ownership.BodyInteraction::entityClickSpecific);
@@ -227,7 +229,9 @@ public final class SableLife {
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, BodyProtection::drops);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, BodyProtection::placed);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, BodyCombat::onRightClickBlock);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, dev.sablelife.module.ChatControl::interact);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, BodyCombat::onLeftClickBlock);
+        dev.sablelife.module.SoundEventsBridge.register();
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, BodyCombat::onProjectileImpact);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, dev.sablelife.attack.ModuleBlast::impact);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.attack.ModuleBlast::tick);

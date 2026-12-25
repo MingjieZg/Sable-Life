@@ -1,5 +1,5 @@
 {
-  "revision": 328,
+  "revision": 373,
   "entries": [
     {
       "id": "getting_started",
@@ -170,6 +170,15 @@
       }
     },
     {
+      "id": "boss_appearance",
+      "title": "manual.sablelife.chapter.boss_appearance",
+      "sections": {
+        "usage": ["manual.sablelife.boss_appearance.brief_usage"],
+        "example": ["manual.sablelife.boss_appearance.example"],
+        "troubleshooting": ["manual.sablelife.boss_appearance.troubleshooting"]
+      }
+    },
+    {
       "id": "command_wand",
       "title": "manual.sablelife.chapter.command_wand",
       "sections": {
@@ -215,6 +224,22 @@
         ]
       },
       "module": "move_set"
+    },
+    {
+      "id": "chat_sensor",
+      "title": "dashboard.sablelife.type_chat_sensor",
+      "module": "chat_sensor",
+      "sections": {
+        "usage": [
+          "manual.sablelife.chat_sensor.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.chat_sensor.brief_example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.chat_sensor.brief_troubleshooting"
+        ]
+      }
     },
     {
       "id": "health_phase",
@@ -297,6 +322,22 @@
       "module": "command"
     },
     {
+      "id": "target_state_sensor",
+      "title": "dashboard.sablelife.type_target_state_sensor",
+      "module": "target_state_sensor",
+      "sections": {
+        "usage": [
+          "manual.sablelife.target_state_sensor.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.target_state_sensor.brief_example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.target_state_sensor.brief_troubleshooting"
+        ]
+      }
+    },
+    {
       "id": "sensor",
       "title": "dashboard.sablelife.type_sensor",
       "sections": {
@@ -326,6 +367,38 @@
         ],
         "troubleshooting": [
           "manual.sablelife.contact_sensor.troubleshooting"
+        ]
+      }
+    },
+    {
+      "id": "sound_sensor",
+      "title": "dashboard.sablelife.type_sound_sensor",
+      "module": "sound_sensor",
+      "sections": {
+        "usage": [
+          "manual.sablelife.sound_sensor.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.sound_sensor.example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.sound_sensor.troubleshooting"
+        ]
+      }
+    },
+    {
+      "id": "velocity_sensor",
+      "title": "dashboard.sablelife.type_velocity_sensor",
+      "module": "velocity_sensor",
+      "sections": {
+        "usage": [
+          "manual.sablelife.velocity_sensor.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.velocity_sensor.example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.velocity_sensor.troubleshooting"
         ]
       }
     },
@@ -746,6 +819,22 @@
       }
     },
     {
+      "id": "ender_dodge",
+      "title": "dashboard.sablelife.type_ender_dodge",
+      "module": "ender_dodge",
+      "sections": {
+        "usage": [
+          "manual.sablelife.ender_dodge.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.ender_dodge.brief_example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.ender_dodge.brief_troubleshooting"
+        ]
+      }
+    },
+    {
       "id": "linear_movement",
       "title": "dashboard.sablelife.type_linear_movement",
       "sections": {
@@ -760,6 +849,22 @@
         ]
       },
       "module": "linear_movement"
+    },
+    {
+      "id": "relative_follow",
+      "title": "dashboard.sablelife.type_relative_follow",
+      "module": "relative_follow",
+      "sections": {
+        "usage": [
+          "manual.sablelife.relative_follow.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.relative_follow.brief_example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.relative_follow.brief_troubleshooting"
+        ]
+      }
     },
     {
       "id": "auto_facing",
@@ -872,6 +977,16 @@
         ]
       },
       "module": "item_display"
+    },
+    {
+      "id": "mob_model",
+      "title": "dashboard.sablelife.type_mob_model",
+      "module": "mob_model",
+      "sections": {
+        "usage": ["manual.sablelife.mob_model.brief_usage"],
+        "example": ["manual.sablelife.mob_model.brief_example"],
+        "troubleshooting": ["manual.sablelife.mob_model.brief_troubleshooting"]
+      }
     },
     {
       "id": "trigger_sound",
@@ -1080,6 +1195,22 @@
         ]
       },
       "module": "part_break"
+    },
+    {
+      "id": "change_owner",
+      "title": "dashboard.sablelife.type_change_owner",
+      "module": "change_owner",
+      "sections": {
+        "usage": [
+          "manual.sablelife.change_owner.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.change_owner.brief_example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.change_owner.brief_troubleshooting"
+        ]
+      }
     },
     {
       "id": "message_display",

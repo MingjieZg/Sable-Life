@@ -493,7 +493,10 @@ public final class ModuleAvailabilityGameTests {
             core.modules().tick(core);
             h.assertTrue(!ModuleItemDisplay.showing(core,display)&&core.modules().all().stream().noneMatch(m->HeartModules.triggered(m,core)),"False left presentation active");
             h.assertTrue(saved.equals(core.modules().save().getList("Modules",10)),"Disabling erased presentation configuration");
-            h.assertTrue(!ModuleAvailability.enabled(true,"sound")&&!ModuleAvailability.enabled(true,"bgm")&&ModuleAvailability.enabled(true,"move_set"),"Unrequested capabilities opened");
+            h.assertTrue(ModuleAvailability.enabled(true,"sound") && ModuleAvailability.enabled(true,"bgm")
+                    && ModuleAvailability.enabled(true,"move_set") && ModuleAvailability.enabled(true,"target_state_sensor")
+                    && ModuleAvailability.enabled(true,"relative_follow") && !ModuleAvailability.enabled(true,"message_display")
+                    && !ModuleAvailability.enabled(true,"command"), "Unexpected Redstone Core capabilities");
             h.succeed();
         }finally{previous.forEach((type,value)->setting(true,type).set(value));}
     }
@@ -505,7 +508,7 @@ public final class ModuleAvailabilityGameTests {
         try{
             lifeSwitch.set(true);controlSwitch.set(true);
             h.assertTrue(ModuleAvailability.available(false).stream().filter(type -> type.indexOf(':') < 0).toList().equals(VirtualModule.AVAILABLE_TYPES)
-                    && ModuleAvailability.available(true).stream().filter(type -> type.indexOf(':') < 0).toList().equals(RedstoneCorePolicy.TYPES), "Default built-in module tables differ");
+                    && ModuleAvailability.available(true).stream().filter(type -> type.indexOf(':') < 0).toList().equals(RedstoneCorePolicy.TYPES.stream().filter(type -> !type.equals("message_display")).toList()), "Default built-in module tables differ");
             h.assertTrue(!ModuleAvailability.enabled(true,"health_phase")&&setting(true,"health_phase")==null,"Redstone config granted life capability");
             for(var c:List.of(life,control)){
                 author.setPos(SableBodyProbe.toWorld(h.getLevel(),c.getBlockPos().getCenter()));

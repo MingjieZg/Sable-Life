@@ -6,9 +6,10 @@ import java.util.*;
 /** Authoritative capability list shared by menus, legacy disabling and runtime gating. */
 public final class RedstoneCorePolicy {
     /** Hard capability boundary. Server configuration may narrow this list, never expand it. */
-    public static final java.util.Set<String> OPTIONAL_TYPES=java.util.Set.of("visual_shockwave","distortion_trail","particles","item_display","trigger_sound",VirtualModule.LIGHT_SOURCE);
-    public static boolean defaultEnabled(String type){return TYPES.contains(type);}
-    public static final List<String> TYPES=List.of("move_set","signal_logic","sequence","wireless_redstone","sensor","navigation","auto_facing","signal_turn","gyroscope","hover_anchor","linear_movement","visual_shockwave","distortion_trail","particles","item_display","trigger_sound","block_interaction","propulsion","motion_damping","contact_sensor",VirtualModule.ENTITY_PASS_THROUGH,VirtualModule.LIGHT_SOURCE,VirtualModule.ALTITUDE, VirtualModule.STEP_ASSIST);
+    public static final java.util.Set<String> OPTIONAL_TYPES=java.util.Set.of("visual_shockwave","distortion_trail","particles","item_display","trigger_sound",VirtualModule.LIGHT_SOURCE,VirtualModule.MOB_MODEL);
+    public static boolean defaultEnabled(String type){return TYPES.contains(type) && !type.equals("message_display");}
+    public static final List<String> TYPES=List.of("move_set","signal_logic","sequence","wireless_redstone","sensor","navigation","auto_facing","signal_turn","gyroscope","hover_anchor","linear_movement","visual_shockwave","distortion_trail","particles","item_display","trigger_sound","block_interaction","propulsion","motion_damping","contact_sensor",VirtualModule.ENTITY_PASS_THROUGH,VirtualModule.LIGHT_SOURCE,VirtualModule.ALTITUDE, VirtualModule.STEP_ASSIST,VirtualModule.MOB_MODEL,"chat_sensor","velocity_sensor","sound_sensor",
+            "relative_follow","target_state_sensor","message_display","sound","bgm");
     public static int maxTrigger(String type){return MoveSet.supportsModule(type)?4:3;}
     public static boolean supports(String type) {
         if (TYPES.contains(type)) return true;
@@ -17,8 +18,9 @@ public final class RedstoneCorePolicy {
     }
     public static boolean allowed(VirtualModule module){return supports(module.type())&&module.value("trigger")>=0&&module.value("trigger")<=maxTrigger(module.type());}
     public static boolean disabledField(VirtualModule module,String key){
+        if (module.type().equals(VirtualModule.MOB_MODEL) && (key.startsWith("pilot") || key.startsWith("hitbox"))) return true;
         return module.type().equals("linear_movement")&&List.of("linearMode","moveForce","moveObstruction").contains(key)
-                ||module.type().equals("move_set")&&key.equals("ignoreConditions")||module.type().equals("sound")&&key.equals("hurt")||module.type().equals("bgm")&&key.equals("bgmStart");
+                ||module.type().equals("sound")&&key.equals("hurt")||module.type().equals("bgm")&&key.equals("bgmStart");
     }
     public static void constrainMovement(VirtualModule module){
         if(!module.type().equals("linear_movement"))return;

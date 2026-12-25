@@ -18,7 +18,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** No gravity or drag: each particle advances at the configured axial speed, stopping at walls/range. */
+/** Free flight ends at range or impact. Optional surface travel is purely visual. */
 @EventBusSubscriber(modid=SableLife.MOD_ID,bus=EventBusSubscriber.Bus.MOD,value=Dist.CLIENT)
 public final class FlameJetParticle extends FlameParticle {
     private static SpriteSet sprites;
@@ -35,6 +35,11 @@ public final class FlameJetParticle extends FlameParticle {
     private final Vec3 velocity;
     private final double speed,range;
     private double travelled;
+    private final dev.sablelife.module.SurfaceFlight flight;
+
+    @Override public net.minecraft.client.particle.ParticleRenderType getRenderType() {
+        return flight == null ? super.getRenderType() : net.minecraft.client.particle.ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
+    }
     private static ClientLevel budgetLevel;
     private static long budgetTick=Long.MIN_VALUE;
     private static int births;
@@ -42,17 +47,31 @@ public final class FlameJetParticle extends FlameParticle {
         budgetLevel=null;budgetTick=Long.MIN_VALUE;births=0;
     }
 
-    private FlameJetParticle(ClientLevel level,FlameJetGeometry.Birth birth,double speed,double range,int appearance,float size) {
+    private FlameJetParticle(ClientLevel level,FlameJetGeometry.Birth birth,double speed,double range,int appearance,float size,int life,dev.sablelife.module.SurfaceSpread spread) {
         super(level,birth.origin().x,birth.origin().y,birth.origin().z,0,0,0);
         this.velocity=birth.velocity();this.speed=speed;this.range=range;
         setPos(birth.origin().x,birth.origin().y,birth.origin().z);
         this.xo=x;this.yo=y;this.zo=z;this.quadSize=.22F*size*(.85F+level.random.nextFloat()*.3F);
-        this.lifetime=(int)Math.ceil(range/speed)+2;
+        this.lifetime=life > 0 ? life : (int)Math.ceil(range/speed)+2;
+        flight = spread.distance() == 0 ? null : new dev.sablelife.module.SurfaceFlight(spread, velocity, range / speed);
         pickSprite(appearance==1?soulSprites:sprites);
         // Sub-tick births have already flown for this fraction of the latest emission tick.
         advance(birth.phase());
     }
     private void advance(double fraction) {
+        if (flight != null) {
+            boolean sliding = flight.spreading();
+            if (!SpreadBudget.allow(level) || !flight.advance(level, new Vec3(x,y,z), fraction)) {
+                remove();
+                return;
+            }
+            if (!sliding && flight.spreading()) lifetime = age + flight.remaining() + 2;
+            if (!sliding) travelled += fraction * speed;
+            var point = flight.position();
+            setPos(point.x, point.y, point.z);
+            alpha = flight.opacity();
+            return;
+        }
         double part=Math.min(fraction,Math.max(0,(range-travelled)/speed));
         var from=new Vec3(x,y,z);var to=from.add(velocity.scale(part));
         var hit=level.clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
@@ -85,13 +104,13 @@ public final class FlameJetParticle extends FlameParticle {
         for(var birth:FlameJetGeometry.births(jet)) for(var entry:jet.particles()) {
             if(births>=1200)break;births++;
             if(entry.id().equals("minecraft:flame")||entry.id().equals("minecraft:soul_fire_flame")){
-                var particle=new FlameJetParticle(mc.level,birth,jet.speed(),jet.range(),entry.id().equals("minecraft:soul_fire_flame")?1:0,entry.size());
-                if(entry.ticks()>0)particle.setLifetime(entry.ticks());
+                var particle=new FlameJetParticle(mc.level,birth,jet.speed(),jet.range(),entry.id().equals("minecraft:soul_fire_flame")?1:0,entry.size(),entry.ticks(),jet.spreadSettings());
+
                 if(particle.isAlive())mc.particleEngine.add(particle);
             }else{
                 var type=dev.sablelife.module.ModuleParticles.options(entry);if(type==null)continue;
                 var from=birth.origin();var particle=mc.particleEngine.createParticle(type,from.x,from.y,from.z,0,0,0);
-                if(particle!=null){ParticleVisualClient.color(particle,entry);particle.scale(entry.size());((ParticleTravel)particle).sablelife$jet(from,birth.velocity(),jet.speed(),jet.range(),birth.phase(),entry.ticks());}
+                if(particle!=null){ParticleVisualClient.color(particle,entry);particle.scale(entry.size());((ParticleTravel)particle).sablelife$jet(from,birth.velocity(),jet.speed(),jet.range(),birth.phase(),entry.ticks(),jet.spreadSettings());}
             }
         }
     }

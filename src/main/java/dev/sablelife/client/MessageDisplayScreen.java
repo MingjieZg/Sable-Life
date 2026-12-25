@@ -1,6 +1,7 @@
 package dev.sablelife.client;
 
 import dev.sablelife.module.HeartDashboardMenu;
+import dev.sablelife.module.MessageLimits;
 import dev.sablelife.module.MessageProgram;
 import dev.sablelife.module.ModuleNetworking;
 import dev.sablelife.module.VirtualModule;
@@ -38,12 +39,14 @@ public final class MessageDisplayScreen extends Screen {
     private List<MessageProgram.Row> rows = List.of();
     private int revision, ticks, pendingUntil, confirmUntil;
     private int selected, page, slots, left, top, panelWidth, panelHeight, listWidth, editorX;
-    private boolean canEdit, global, survival;
+    private boolean canEdit, global;
+    private MessageLimits limits = MessageLimits.UNRESTRICTED;
     private int previousInterval = 20;
     private double radius = 64;
     private EditBox radiusInput, textInput, subtitleInput, durationInput, delayInput;
     private Button globalButton, radiusSave, textSave, subtitleSave, durationSave, delaySave;
-    private Button modeButton, addButton, deleteButton, previous, next;
+    private Button modeButton, addButton, deleteButton, previous, next, moveUp, moveDown;
+    private int pendingMove;
 
     MessageDisplayScreen(HeartDashboardScreen parent, HeartDashboardMenu menu, UUID moduleId) {
         super(tr("title"));
@@ -78,10 +81,10 @@ public final class MessageDisplayScreen extends Screen {
         button(tr("back"), panelWidth - 61, 8, 51, this::onClose);
         globalButton = button(Component.empty(), panelWidth - 78, 30, 68,
                 () -> sendSetting("messageGlobal", global ? 0 : 1));
+        LifeUiStyle.reverse(globalButton, () -> sendSetting("messageGlobal", global ? 0 : 1));
         globalButton.setTooltip(Tooltip.create(tr("global_help")));
 
         radiusInput = numeric("radius", saveX - numericWidth - 3, 52, numericWidth);
-        radiusInput.setTooltip(Tooltip.create(tr("radius_help")));
         radiusSave = saveButton(saveX, 52, () -> save(radiusInput));
 
         entries.clear();
@@ -90,6 +93,10 @@ public final class MessageDisplayScreen extends Screen {
             entries.add(button(Component.empty(), 10, LIST_Y + slot * ROW_STEP, listWidth,
                     () -> select(page * slots + entry)));
         }
+        moveUp = button(Component.literal("↑"), 10 + listWidth - 39, LIST_Y, 18, () -> move(-1));
+        moveDown = button(Component.literal("↓"), 10 + listWidth - 18, LIST_Y, 18, () -> move(1));
+        moveUp.setTooltip(Tooltip.create(tr("move_up")));
+        moveDown.setTooltip(Tooltip.create(tr("move_down")));
         previous = button(Component.literal("‹"), 10, paginator, 20, () -> changePage(-1));
         next = button(Component.literal("›"), 10 + listWidth - 20, paginator, 20, () -> changePage(1));
         addButton = button(tr("add"), 10, footer, (listWidth - 4) / 2, () -> sendRow("add", ""));
@@ -113,7 +120,6 @@ public final class MessageDisplayScreen extends Screen {
         textInput.setTooltip(Tooltip.create(tr("format_help")));
         textSave = saveButton(saveX, 116, () -> save(textInput));
         delayInput = numeric("delay_after", saveX - numericWidth - 3, 138, numericWidth);
-        delayInput.setTooltip(Tooltip.create(tr("delay_after_help")));
         delaySave = saveButton(saveX, 138, () -> save(delayInput));
         subtitleInput = input("subtitle", editorX, 170, editorWidth - 23, MessageProgram.MAX_TEXT);
         subtitleInput.setTooltip(Tooltip.create(tr("format_help")));
@@ -122,6 +128,7 @@ public final class MessageDisplayScreen extends Screen {
         durationSave = saveButton(saveX, 192, () -> save(durationInput));
 
         if (lastSnapshot == null) sync();
+        refreshLimitHints();
         radiusInput.setValue(radiusDraft == null ? integer(radius) : radiusDraft);
         loadRow();
         refreshControls();
@@ -175,9 +182,21 @@ public final class MessageDisplayScreen extends Screen {
         send("msg_row", key, selected, payload);
     }
 
+    private void move(int direction) {
+        int destination = selected + direction;
+        if (!canEdit || waiting() || destination < 0 || destination >= rows.size()) return;
+        pendingMove = direction;
+        confirmUntil = 0;
+        sendRow(direction < 0 ? "up" : "down", "");
+        refreshControls();
+    }
+
     private void cycleMode(int direction) {
         var row = row();
-        if (row != null) sendRow("mode", Integer.toString(Math.floorMod(row.mode() + direction, MessageProgram.ACTION_BAR + 1)));
+        if (row == null) return;
+        int mode = Math.floorMod(row.mode() + direction, MessageProgram.ACTION_BAR + 1);
+        if (!limits.title() && mode == MessageProgram.TITLE) mode += direction;
+        sendRow("mode", Integer.toString(mode));
     }
 
     private MessageProgram.Row row() {
@@ -210,7 +229,7 @@ public final class MessageDisplayScreen extends Screen {
     }
 
     private String delayText(MessageProgram.Row row) {
-        return seconds(row.delayAfterOr(previousInterval) / 20.0);
+        return seconds(Math.max(limits.ticks(), row.delayAfterOr(previousInterval)) / 20.0);
     }
 
     private void trackDraft(int index, Draft draft) {
@@ -243,11 +262,12 @@ public final class MessageDisplayScreen extends Screen {
             else if (field == subtitleInput) sendRow("subtitle", field.getValue());
             else {
                 double value = Double.parseDouble(field.getValue());
+                if (!Double.isFinite(value)) throw new NumberFormatException();
                 if (field == radiusInput) {
-                    if (value < 1 || value > 256) throw new NumberFormatException();
+                    if (value < 1 || value > limits.range()) throw new NumberFormatException();
                     sendSetting("messageRadius", value);
                 } else {
-                    if (value < .05 || value > 60) throw new NumberFormatException();
+                    if (value < minimum(field) || value > 60) throw new NumberFormatException();
                     sendRow(field == delayInput ? "delay_after" : "duration", Long.toString(Math.round(value * 20)));
                 }
             }
@@ -256,6 +276,15 @@ public final class MessageDisplayScreen extends Screen {
         } catch (NumberFormatException invalid) {
             field.setTextColor(0xFF7777);
         }
+    }
+
+    private void refreshLimitHints() {
+        radiusInput.setTooltip(Tooltip.create(tr("radius_help").copy().append(" (1–" + limits.range() + ")")));
+        delayInput.setTooltip(Tooltip.create(tr("delay_after_help").copy().append(" (" + seconds(minimum(delayInput)) + "–60 s)")));
+    }
+
+    private double minimum(EditBox field) {
+        return field == delayInput ? Math.max(1, limits.ticks()) / 20.0 : .05;
     }
 
     private boolean sync() {
@@ -273,9 +302,15 @@ public final class MessageDisplayScreen extends Screen {
         }
         int nextRevision = snapshot.getInt("Revision");
         boolean wasWaiting = waiting();
-        if (nextRevision != revision) pendingUntil = 0;
+        int move = wasWaiting && nextRevision == revision + 1 ? pendingMove : 0;
+        if (nextRevision != revision) {
+            pendingUntil = 0;
+            pendingMove = 0;
+        }
         revision = nextRevision;
-        survival = snapshot.getBoolean("SurvivalCore");
+        var oldLimits = limits;
+        limits = MessageLimits.read(snapshot);
+        if (!oldLimits.equals(limits)) refreshLimitHints();
         canEdit = module != null && snapshot.getBoolean("Editable") && HeartDashboardMenu.messageEditable(snapshot)
                 && snapshot.getList("AvailableTypes", 8).stream().anyMatch(type -> type.getAsString().equals("message_display"));
         var oldRows = rows;
@@ -283,8 +318,22 @@ public final class MessageDisplayScreen extends Screen {
         var updatedRows = module == null ? List.<MessageProgram.Row>of() : module.messages().rows();
         boolean rowsChanged = !oldRows.equals(updatedRows);
         int updatedInterval = module == null ? 20 : (int) module.value("messageInterval");
-        boolean intervalChanged = updatedInterval != previousInterval;
-        if (rowsChanged || intervalChanged) {
+        boolean intervalChanged = updatedInterval != previousInterval || !oldLimits.equals(limits);
+        // Follow the server-confirmed swap, including two identical rows with different local drafts.
+        int destination = selected + move;
+        boolean moved = move != 0 && destination >= 0 && destination < oldSize
+                && updatedRows.size() == oldSize && updatedRows.get(destination).equals(oldRows.get(selected))
+                && updatedRows.get(selected).equals(oldRows.get(destination));
+        if (moved) {
+            stashRow();
+            var sourceDraft = drafts.remove(selected);
+            var destinationDraft = drafts.remove(destination);
+            if (sourceDraft != null) drafts.put(destination, sourceDraft);
+            if (destinationDraft != null) drafts.put(selected, destinationDraft);
+            selected = destination;
+            page = selected / slots;
+            rows = updatedRows;
+        } else if (rowsChanged || intervalChanged) {
             stashRow();
             // Rows are indexed. A deletion can shift every subsequent draft.
             if (updatedRows.size() < oldSize) drafts.clear();
@@ -302,21 +351,21 @@ public final class MessageDisplayScreen extends Screen {
         if (wasWaiting && rows.size() > oldSize) selected = rows.size() - 1;
         selected = Math.clamp(selected, 0, Math.max(0, rows.size() - 1));
         if (rows.size() != oldSize) page = Math.clamp(selected / slots, 0, pageCount() - 1);
-        global = !survival && module != null && module.value("messageGlobal") != 0;
-        double newRadius = module == null ? 64 : module.value("messageRadius");
+        global = limits.global() && module != null && module.value("messageGlobal") != 0;
+        double newRadius = Math.min(limits.range(), module == null ? 64 : module.value("messageRadius"));
         if (newRadius != radius) refreshInput(radiusInput, integer(newRadius));
         radius = newRadius;
         previousInterval = updatedInterval;
-        if (rowsChanged || intervalChanged) loadRow();
+        if (moved || rowsChanged || intervalChanged) loadRow();
         return true;
     }
 
     private void refreshControls() {
         var current = row();
         boolean rowEditable = canEdit && current != null;
-        boolean titleRow = current != null && current.mode() == MessageProgram.TITLE;
+        boolean titleRow = limits.title() && current != null && current.mode() == MessageProgram.TITLE;
         globalButton.active = canEdit;
-        globalButton.visible = !survival;
+        globalButton.visible = limits.global();
         globalButton.setMessage(tr(global ? "on" : "off"));
         LifeUiStyle.fill(globalButton, global ? 0xFF24583D : 0);
         setInputActive(radiusInput, radiusSave, canEdit && !global);
@@ -326,10 +375,14 @@ public final class MessageDisplayScreen extends Screen {
         setInputActive(durationInput, durationSave, rowEditable && titleRow);
         subtitleInput.visible = subtitleSave.visible = durationInput.visible = durationSave.visible = titleRow;
         modeButton.active = rowEditable;
+        modeButton.setTooltip(limits.title() ? null : Tooltip.create(tr("title_disabled")));
         modeButton.setMessage(tr("mode_" + (current == null ? 0 : current.mode())));
         addButton.active = canEdit && rows.size() < MessageProgram.MAX_ROWS;
         deleteButton.active = canEdit && rows.size() > 1;
         deleteButton.setMessage(tr(confirmUntil > ticks ? "confirm_delete" : "delete"));
+        moveUp.visible = moveDown.visible = current != null && selected / slots == page;
+        moveUp.active = rowEditable && !waiting() && selected > 0;
+        moveDown.active = rowEditable && !waiting() && selected + 1 < rows.size();
         previous.active = page > 0;
         next.active = page + 1 < pageCount();
         for (int slot = 0; slot < entries.size(); slot++) {
@@ -337,10 +390,17 @@ public final class MessageDisplayScreen extends Screen {
             var button = entries.get(slot);
             button.visible = index < rows.size();
             if (!button.visible) continue;
+            button.setWidth(index == selected ? listWidth - 42 : listWidth);
+            if (index == selected) {
+                moveUp.setY(button.getY());
+                moveDown.setY(button.getY());
+            }
             var row = rows.get(index);
             var name = row.text().isBlank() ? tr("empty") : Component.literal(row.text());
             String number = (index == selected ? "▶ " : "") + (index + 1) + ". ";
-            String preview = font.plainSubstrByWidth(name.getString(), Math.max(1, listWidth - 9 - font.width(number)));
+            // Let the button fit the entire localized placeholder, even beside both arrows.
+            String preview = row.text().isBlank() ? name.getString()
+                    : font.plainSubstrByWidth(row.text(), Math.max(1, button.getWidth() - 9 - font.width(number)));
             button.setMessage(Component.literal(number + preview));
             button.setTooltip(Tooltip.create(tr("mode_" + row.mode()).copy().append(" · ").append(name)));
         }
@@ -359,7 +419,8 @@ public final class MessageDisplayScreen extends Screen {
             return;
         }
         ticks++;
-        if (sync() || ticks == confirmUntil) refreshControls();
+        if (ticks == pendingUntil) pendingMove = 0;
+        if (sync() || ticks == confirmUntil || ticks == pendingUntil) refreshControls();
     }
 
     @Override
@@ -394,7 +455,7 @@ public final class MessageDisplayScreen extends Screen {
                     value = isRadius ? radius : (box == delayInput ? row().delayAfterOr(previousInterval) : row().duration()) / 20.0;
                 }
                 double adjusted = Math.clamp(value + Math.signum(vertical) * (isRadius ? 8 : box == durationInput ? 1 : .1),
-                        isRadius ? 1 : .05, isRadius ? 256 : 60);
+                        isRadius ? 1 : minimum(box), isRadius ? limits.range() : 60);
                 refreshInput(box, isRadius ? integer(adjusted) : seconds(adjusted));
                 return true;
             }
@@ -410,7 +471,7 @@ public final class MessageDisplayScreen extends Screen {
         g.fill(left + 10, top + 76, left + panelWidth - 10, top + 77, 0xFF6B5879);
         g.fill(left + editorX - 7, top + LIST_Y, left + editorX - 6, top + panelHeight - 10, 0xFF9A79B6);
         drawLabel(g, title, 10, 13, panelWidth - 80, 1);
-        drawLabel(g, tr(survival ? "local_only" : "global"), 10, 34, globalButton.getX() - left - 14, .85f);
+        drawLabel(g, tr(!limits.global() ? "local_only" : "global"), 10, 34, globalButton.getX() - left - 14, .85f);
         drawLabel(g, tr("radius"), 10, 56, radiusInput.getX() - left - 14, .85f);
         drawLabel(g, tr("type"), editorX, LIST_Y + 4, modeButton.getX() - left - editorX - 4, .85f);
         drawLabel(g, tr("text"), editorX, 105, textInput.getWidth(), .85f);

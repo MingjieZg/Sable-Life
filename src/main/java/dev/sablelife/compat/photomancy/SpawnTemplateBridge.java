@@ -18,23 +18,27 @@ public final class SpawnTemplateBridge {
         var pose=new dev.ryanhcode.sable.companion.math.Pose3d(new org.joml.Vector3d(center.x,center.y,center.z),new org.joml.Quaterniond(rotation),new org.joml.Vector3d(),new org.joml.Vector3d(basis.relativePose().scale()));
         return dev.rew1nd.sableschematicapi.survival.BlueprintPlacementPlan.forPose(blueprint,pose);
     }
-    private static List<net.minecraft.world.phys.Vec3> corners(SableBlueprint blueprint,dev.rew1nd.sableschematicapi.survival.BlueprintPlacementPlan plan){
+    private static List<net.minecraft.world.phys.Vec3> corners(SableBlueprint blueprint,dev.rew1nd.sableschematicapi.survival.BlueprintPlacementPlan plan, Map<Integer,Double> sizes){
         var result=new ArrayList<net.minecraft.world.phys.Vec3>();
         for(var part:blueprint.subLevels()){
-            var bounds=part.anchorBounds();var pose=plan.pose(part);
+            var bounds=part.anchorBounds();var pose=PocketBlueprintScale.geometryPose(plan,part,sizes);
             for(double x:new double[]{bounds.minX(),bounds.maxX()})for(double y:new double[]{bounds.minY(),bounds.maxY()})for(double z:new double[]{bounds.minZ(),bounds.maxZ()})result.add(pose.transformPosition(new net.minecraft.world.phys.Vec3(x,y,z)));
         }
         return List.copyOf(result);
     }
     public static net.minecraft.world.phys.AABB bounds(SableBlueprint blueprint,dev.rew1nd.sableschematicapi.survival.BlueprintPlacementPlan plan){
-        net.minecraft.world.phys.AABB result=null;for(var point:corners(blueprint,plan)){var box=new net.minecraft.world.phys.AABB(point,point);result=result==null?box:result.minmax(box);}if(result==null)throw new IllegalArgumentException("empty_bounds");return result;
+        return bounds(blueprint,plan,PocketBlueprintScale.read(blueprint));
+    }
+    static net.minecraft.world.phys.AABB bounds(SableBlueprint blueprint,dev.rew1nd.sableschematicapi.survival.BlueprintPlacementPlan plan, Map<Integer,Double> sizes){
+        net.minecraft.world.phys.AABB result=null;for(var point:corners(blueprint,plan,sizes)){var box=new net.minecraft.world.phys.AABB(point,point);result=result==null?box:result.minmax(box);}if(result==null)throw new IllegalArgumentException("empty_bounds");return result;
     }
     public static dev.sablelife.ownership.BlueprintSpawnPlacement.Geometry geometry(CompoundTag template){
         var blueprint=SableBlueprint.load(template);var zero=net.minecraft.world.phys.Vec3.ZERO;
         var basisPlan=dev.rew1nd.sableschematicapi.survival.BlueprintPlacementPlan.forPose(blueprint,new dev.ryanhcode.sable.companion.math.Pose3d());
         var basis=blueprint.subLevels().stream().filter(p->p.id()==basisPlan.basisSubLevelId()).findFirst().orElseThrow();
         var fixedForward=dev.sablelife.attack.ContactBox.rotate(new org.joml.Quaterniond(basis.relativePose().orientation()),new net.minecraft.world.phys.Vec3(0,0,1));
-        return new dev.sablelife.ownership.BlueprintSpawnPlacement.Geometry(corners(blueprint,plan(blueprint,zero,null)),corners(blueprint,plan(blueprint,zero,new org.joml.Quaterniond())),fixedForward);
+        var sizes=PocketBlueprintScale.read(blueprint);
+        return new dev.sablelife.ownership.BlueprintSpawnPlacement.Geometry(corners(blueprint,plan(blueprint,zero,null),sizes),corners(blueprint,plan(blueprint,zero,new org.joml.Quaterniond()),sizes),fixedForward);
     }
     public record Info(CompoundTag template,int life,int redstone,int blocks,int parts){
         public boolean canActivate(){return life==1&&redstone==0;}
@@ -44,8 +48,9 @@ public final class SpawnTemplateBridge {
         var blueprint=SableBlueprint.load(template);
         var plan=plan(blueprint,net.minecraft.world.phys.Vec3.ZERO,rotated?new org.joml.Quaterniond():null);
         var parts=new ArrayList<dev.sablelife.module.BlueprintProjection.Part>();
+        var sizes=PocketBlueprintScale.read(blueprint);
         for(var part:blueprint.subLevels()){
-            var pose=plan.pose(part);
+            var pose=PocketBlueprintScale.geometryPose(plan,part,sizes);
             var anchor=part.anchorBounds();
             var local=part.localBounds();
             var origin=pose.transformPosition(new net.minecraft.world.phys.Vec3(anchor.minX()-local.minX(),anchor.minY()-local.minY(),anchor.minZ()-local.minZ()));
@@ -78,8 +83,9 @@ public final class SpawnTemplateBridge {
         var blueprint=SableBlueprint.load(template);
         var plan=plan(blueprint,net.minecraft.world.phys.Vec3.ZERO,null);
         var result=new ArrayList<net.minecraft.world.phys.AABB>();
+        var sizes=PocketBlueprintScale.read(blueprint);
         for(var part:blueprint.subLevels()){
-            var pose=plan.pose(part);
+            var pose=PocketBlueprintScale.geometryPose(plan,part,sizes);
             var anchor=part.anchorBounds();
             var local=part.localBounds();
             double dx=anchor.minX()-local.minX(),dy=anchor.minY()-local.minY(),dz=anchor.minZ()-local.minZ();

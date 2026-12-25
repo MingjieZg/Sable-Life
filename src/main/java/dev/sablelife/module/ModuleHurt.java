@@ -17,6 +17,12 @@ public final class ModuleHurt {
     public boolean powered(UUID id) { var s = states.get(id); return s != null && s.active; }
     public void finish(UUID id) { var s=states.get(id); if(s!=null) { s.active=false; s.pending=false; } }
     public void completed(VirtualModule m) { var s=states.get(m.id());if(once(m)&&s!=null&&s.started) finish(m.id()); }
+    // Preserve one-shot action time during a teleport. Timed signals still expire normally.
+    void pauseOnce(VirtualModule module) {
+        if (!once(module)) return;
+        var state = states.get(module.id());
+        if (state != null && state.active && state.started && state.end < Long.MAX_VALUE) state.end++;
+    }
     public boolean start(VirtualModule m) {
         if (!once(m)) return true;
         var s=states.get(m.id()); if(s==null || !s.active || s.started) return false;
@@ -49,7 +55,8 @@ public final class ModuleHurt {
             case "sphere_blast" -> m.value("chargeTime")+2;
             case "laser" -> m.value("chargeTime")+m.value("beamHits")*m.value("hitInterval")+2;
             case "homing" -> m.value("homingDeploy")+m.value("chargeTime")+m.value("homingLife")+2;
-            case "flame" -> m.value("range")/m.value("flameSpeed")+3;
+            case "flame" -> m.value("range")/m.value("flameSpeed")+3
+                    + (FlameSpread.enabled(m) ? Math.min(12800, SurfaceFlight.duration(SurfaceSpread.of(m),m.value("flameSpeed"))) : 0);
             case "pull" -> m.value("pullWarning")+m.value("pullDuration")+6;
             case "quake" -> m.value("warningTime")+m.value("quakeRange")/m.value("quakeSpeed")+(m.value("quakeWaves")-1)*m.value("quakeGap")+16;
             case "ground_strike" -> m.value("warningTime")+Math.max(m.value("strikeRandomCount"),m.value("strikeRange")/m.value("strikeStep")+2)*m.value("waveDelay")+m.value("strikeHeight")/m.value("strikeSpeed")+3;
@@ -61,7 +68,7 @@ public final class ModuleHurt {
             case "linear_movement" -> {
                 if (m.value("linearMode") == 0) yield m.value("chargeTime") + 4;
                 double distance = m.value("moveAim") == 1 ? m.value("moveTargetRange") : m.value("moveDistance");
-                if (ModuleLinearMovement.worldDestination(m) || heart.getLevel() instanceof net.minecraft.server.level.ServerLevel level
+                if (ModuleLinearMovement.worldDestination(m) || m.usesSound() && !m.anchors().isEmpty() || heart.getLevel() instanceof net.minecraft.server.level.ServerLevel level
                         && heart.modules().commandTarget().current(level, CommandTarget.LINEAR_MOVEMENT) != null) {
                     var plan = ModuleLinearMovement.plan(heart, m);
                     distance = plan == null ? 0 : plan.delta().length();

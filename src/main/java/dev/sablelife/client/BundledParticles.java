@@ -158,6 +158,17 @@ public final class BundledParticles {
         @Override public ParticleRenderType getRenderType(){return ShaderParticleCompat.active()?ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT:SOFT;}
         @Override public void render(VertexConsumer out,Camera camera,float partial) {
             var eye=camera.getPosition();float t=Mth.clamp((age+partial)/(float)lifetime,0,1),fade=envelope(age+partial,lifetime);
+            if (kind==1) {
+                // Project velocity into the same camera plane as billboard(). The sprite points along +X.
+                var velocity = new Vector3f((float)xd,(float)yd,(float)zd);
+                camera.rotation().transformInverse(velocity);
+                float speed = Mth.sqrt(velocity.x*velocity.x + velocity.y*velocity.y);
+                float heading = speed < 1e-5F ? angle : (float)Math.atan2(velocity.y,velocity.x);
+                float length = (.42F+.68F*Math.min(1,speed*8))*(1-.38F*t*t);
+                billboard(new net.minecraft.world.phys.Vec3(Mth.lerp(partial,xo,x),Mth.lerp(partial,yo,y),Mth.lerp(partial,zo,z)),
+                        out,camera,quadSize*length,heading,alpha*fade,rCol,gCol,bCol,getLightColor(partial),getU0(),getU1(),getV0(),getV1());
+                return;
+            }
             if(kind>=2){
                 float scale=kind==2||kind==3?.08F+.92F*(kind==2?t:1-t):kind==5?.55F+t*.65F:kind>=6?.7F+.3F*Mth.sin(t*Mth.PI):1;
                 float opacity=kind==5?fade*.45F:fade;
@@ -174,7 +185,6 @@ public final class BundledParticles {
                         for(int i=0;i<3;i++){float bx=ax+.15F+Mth.lerp(blend,previousBranches[branch*3+i],branches[branch*3+i])*.2F,by=ay+sign*(.17F+Math.abs(Mth.lerp(blend,previousBranches[branch*3+i],branches[branch*3+i])));pen.glow(ax,ay,bx,by,.01F,fade*.85F);ax=bx;ay=by;}
                     }
                 }
-                case 1 -> {pen.glow(-.85F,0,.85F,0,.025F,fade);}
 
             }
         }

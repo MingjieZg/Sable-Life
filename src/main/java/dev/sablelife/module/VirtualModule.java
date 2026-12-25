@@ -18,6 +18,7 @@ public final class VirtualModule {
     public static final String DISPLAY_MODEL_OMITTED = "DisplayModelOmitted";
     public static final String ENTITY_PASS_THROUGH = "entity_pass_through";
     public static final String SENSOR_MINE = "sensor_mine";
+    public static final String MOB_MODEL = "mob_model";
     public static final String STEP_ASSIST = "step_assist";
     public static final String ALTITUDE = "altitude_control";
     public static final String LIGHT_SOURCE = "light_source";
@@ -29,12 +30,12 @@ public final class VirtualModule {
     private static final String INTERACTION_USES_STOCK = "InteractionUsesStock";
     private static final String LEGACY_SEQUENCE_RESET_SOURCE = "resetSource";
     private static final String SEQUENCE_RESET_FOLLOWS_CHANNEL = "ResetFollowsChannel";
-    public static final List<String> TYPES = List.of("move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sensor", "navigation", "arena", "armor", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", SENSOR_MINE, LIGHT_SOURCE, ALTITUDE, STEP_ASSIST);
+    public static final List<String> TYPES = List.of("move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sensor", "navigation", "arena", "armor", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", SENSOR_MINE, LIGHT_SOURCE, ALTITUDE, STEP_ASSIST, MOB_MODEL, "chat_sensor", "change_owner", "ender_dodge", "relative_follow", "target_state_sensor", "velocity_sensor", "sound_sensor");
     /** Stable built-in capability order. The picker groups and sorts types for display. */
     public static final List<String> AVAILABLE_TYPES = List.of(
             "move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "damage_accumulation", "sequence", "wireless_redstone", "command", "sensor", "navigation",
             "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon",
-            "arena", "armor", "health_adjustment", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", "sensor_mine", "light_source", "altitude_control", "step_assist");
+            "arena", "armor", "health_adjustment", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", "sensor_mine", "light_source", "altitude_control", "step_assist", "mob_model", "chat_sensor", "change_owner", "ender_dodge", "relative_follow", "target_state_sensor", "velocity_sensor", "sound_sensor");
     public record Emitter(net.minecraft.world.phys.Vec3 position,net.minecraft.world.phys.Vec3 direction,org.joml.Quaterniond rotation,UUID audioOwner){}
     private Emitter emitter;
     public Emitter emitter(){return emitter;}
@@ -47,6 +48,15 @@ public final class VirtualModule {
     public static String particleStage(String key){if(key.equals(ModuleFields.MINE_DEPLOY_PARTICLES))return "MineDeploy";if(key.equals(ModuleFields.MINE_ARC_TRAIL_PARTICLES))return "MineTrail";if(key.equals("fieldBlastParticles"))return "Blast";if(key.startsWith("summon")&&key.endsWith("Particles"))return key.substring(6,key.length()-9);if(key.equals("impactParticles"))return "Impact";if(key.startsWith("pulse")&&key.endsWith("Particles"))return key.substring(5,key.length()-9);if(key.startsWith("move")&&key.endsWith("Particles"))return key.substring(4,key.length()-9);if(key.startsWith("sphere")&&key.endsWith("Particles"))return key.substring(6,key.length()-9);return null;}
     private SignalRules signalRules;
     public SignalRules signalRules(){if(signalRules==null)signalRules=new SignalRules(type);return signalRules;}
+    private ChatRules chatRules;
+    public ChatRules chatRules() {
+        if (chatRules == null) chatRules = new ChatRules();
+        return chatRules;
+    }
+    private boolean ownershipUsed;
+    public boolean ownershipUsed() { return ownershipUsed; }
+    public void markOwnershipUsed() { ownershipUsed=true; }
+
     private final HealthPhaseRules healthPhaseRules=new HealthPhaseRules();
     public HealthPhaseRules healthPhaseRules(){return healthPhaseRules;}
     private final ArmorRules armorRules=new ArmorRules();
@@ -114,8 +124,9 @@ public final class VirtualModule {
     private final String type;
     private String name = "";
     private String group="";
+    int folderPosition=Integer.MAX_VALUE;
     public String group(){return group;}
-    public boolean group(String value){if(!ModuleFolders.valid(value))return false;group=value.trim();return true;}
+    public boolean group(String value){if(!ModuleFolders.valid(value))return false;if(!group.equals(value.trim()))folderPosition=Integer.MAX_VALUE;group=value.trim();return true;}
     private boolean enabled = true;
     private boolean invalidated;
     private boolean detached;
@@ -142,9 +153,10 @@ public final class VirtualModule {
     public boolean coreModule() {
         var addon = ModuleTypes.find(type);
         if (addon != null) return addon.markMode() == dev.sablelife.api.module.ModuleDefinition.MarkMode.NONE;
-        if (type.equals(STEP_ASSIST)) return true;
+        if (type.equals("ender_dodge")) return value("dodgeMarked")==0;
+        if (type.equals(STEP_ASSIST) || type.equals("target_state_sensor") || type.equals("sound_sensor")) return true;
         if (type.equals(ENTITY_PASS_THROUGH)) return value(PASS_THROUGH_WHOLE_BODY) == 1;
-        return SignalRules.supported(type)||type.equals("surface_field")||type.equals("armor")&&value("armorWholeBody")==1||List.of("bgm", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "move_set", "command", "message_display").contains(type);
+        return SignalRules.supported(type)||type.equals("surface_field")||type.equals("armor")&&value("armorWholeBody")==1||List.of("chat_sensor","change_owner","bgm", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "move_set", "command", "message_display").contains(type);
     }
     public boolean area() {
         var addon = ModuleTypes.find(type);
@@ -286,13 +298,14 @@ public final class VirtualModule {
     private long invalidRedstoneFaces;
     private CompoundTag unknown;
     public VirtualModule(String type) {
-        this(UUID.randomUUID(), type);
+        this(UUID.randomUUID(), TargetHealthSensor.canonical(type));
         // The loading constructor keeps historical defaults for saved modules missing these fields.
         switch (type) {
             case "quake", "ground_strike", "homing", "laser", "mortar", "pull" ->
                     settings.putDouble("target", ModuleTargets.CHOICES.indexOf("all"));
             case "grab" -> settings.putDouble("grabTarget", 2);
             case "freeze" -> settings.putDouble("freezeTarget", 2);
+            case "sound_sensor" -> settings.putDouble(SoundCategories.KEY, SoundCategories.MOTION|SoundCategories.DRINK|SoundCategories.ATTACK);
             case LIGHT_SOURCE -> settings.putDouble("lightBrightness", 15);
             default -> {}
         }
@@ -317,7 +330,8 @@ public final class VirtualModule {
         for(var f:ModuleFields.HURT_FIELDS) settings.putDouble(f.key(),f.initial());
         if (!DatapackModules.isDatapackType(type)) ModuleFields.forType(type).forEach(f -> {
             if (ArenaBattleTitle.isTemplate(f.key())) return;
-            if (ModuleFields.arenaAnnouncement(f.key()) || f.choices().equals(List.of("library"))) settings.putString(f.key(), "");
+            if (f.key().equals("modelMob")) { settings.putString(f.key(), "minecraft:villager"); return; }
+            if (f.key().equals("spriteId") || ChatRules.textField(f.key()) || ModelAppearance.text(f.key()) || ModuleFields.arenaAnnouncement(f.key()) || f.choices().equals(List.of("library"))) settings.putString(f.key(), "");
             else settings.putDouble(f.key(), f.initial());
         });
         if(type.equals("mortar")||type.equals("ground_strike")){var child=new VirtualModule("particles");child.editParticle("add","minecraft:explosion");movementParticles.put("Impact",child);}
@@ -365,6 +379,8 @@ public final class VirtualModule {
         if(type.equals("pull")){settings.putString("warningSound","minecraft:block.beacon.activate");settings.putString("pullSound","minecraft:block.beacon.ambient");}
         if (type.equals("ground_strike")) settings.putString("impactSound", "minecraft:entity.generic.explode");
         if (type.equals("quake")) settings.putString("quakeSound", "minecraft:entity.generic.explode");
+        // An existing live channel must not claim a new module before the author configures it.
+        if (type.equals("change_owner")) { trigger = 2; channel = -1; }
         if (type.equals("wireless_redstone")) trigger = 2;
         if (type.equals("trigger_sound")) { trigger = 1; }
         if (type.equals("sound")) {
@@ -399,7 +415,7 @@ public final class VirtualModule {
         return true;
     }
     public static boolean supportsType(String type) {
-        return TYPES.contains(type) || ModuleTypes.find(type) != null;
+        return TYPES.contains(TargetHealthSensor.canonical(type)) || ModuleTypes.find(type) != null;
     }
     public boolean known() { return unknown == null && supportsType(type); }
     private boolean commandApprovalRequired;
@@ -530,10 +546,21 @@ public final class VirtualModule {
         else {var frequencies=new CompoundTag();for(var key:List.of("Red","Blue"))if(redBlue.contains(key))frequencies.put(key,redBlue.get(key).copy());redBlue=frequencies;}
         if(!type.equals("loot"))lootSamples=new CompoundTag();
         else {var samples=new CompoundTag();for(int i=0;i<27;i++)for(var prefix:List.of("Slot","Chance","Weight")){var key=prefix+i;if(lootSamples.contains(key))samples.put(key,lootSamples.get(key).copy());}lootSamples=samples;}
-        impactField(null);summonAttack(null);facingSensor(null);
-        if(type.equals("contact_sensor") || type.equals(SENSOR_MINE))settings.putDouble("sensorChannel",0);
+        impactField(null);summonAttack(null);facingSensor(null);soundLink(null);
+        if(type.equals("contact_sensor") || type.equals("velocity_sensor") || type.equals("sound_sensor") || type.equals(SENSOR_MINE))settings.putDouble("sensorChannel",0);
         if(type.equals("hit_counter")){settings.putDouble("hitChannel",0);hitSource(null,0);}
+        if (type.equals(MOB_MODEL)) settings.putDouble("pilotChannel",0);
+        if (type.equals("target_state_sensor")) settings.putDouble("watchChannel",0);
+        if (type.equals("ender_dodge")) settings.putDouble("dodgeChannel",0);
         if(type.equals("wireless_redstone"))settings.putDouble("redstoneChannel",0);
+        if (ChatControl.supports(type)) {
+            chatRules().unbind();
+            chatRules().remap(java.util.Map.of());
+            if (type.equals("change_owner")) {
+                settings.putDouble("ownerSuccess",0);
+                settings.putDouble("ownerFailure",0);
+            }
+        }
         arenaBuffs.unbind();armorRules.unbind();healthPhaseRules.unbind();
         if(SignalRules.supported(type)){signalRules().unbind();if(type.equals("signal_logic"))settings.putDouble("logicChannel",0);}
         movementParticles.values().forEach(VirtualModule::sanitizeImportedAuthoring);
@@ -542,12 +569,28 @@ public final class VirtualModule {
     public void impactField(UUID id){if(id==null)settings.remove("ImpactFieldId");else settings.putUUID("ImpactFieldId",id);}
     public UUID hitSourceId(){return settings.hasUUID("HitSourceId")?settings.getUUID("HitSourceId"):null;}
     public void hitSource(UUID id,int index){if(id==null)settings.remove("HitSourceId");else settings.putUUID("HitSourceId",id);settings.putDouble("hitSource",index);}
+    public boolean usesSound() {
+        return switch(type) {
+            case "auto_facing" -> value("facingSource")==2;
+            case "navigation" -> value("facingSource")==3;
+            case "linear_movement" -> value("moveAim")==3;
+            default -> false;
+        };
+    }
+    public UUID soundLinkId(){return settings.hasUUID("SoundLinkId") ? settings.getUUID("SoundLinkId") : null;}
+    public void soundLink(UUID id){
+        if(id==null)settings.remove("SoundLinkId");
+        else settings.putUUID("SoundLinkId",id);
+    }
     public UUID facingSensorId() { return settings.hasUUID("FacingSensorId") ? settings.getUUID("FacingSensorId") : null; }
     public void facingSensor(UUID id) {
         if (id == null) settings.remove("FacingSensorId");
         else settings.putUUID("FacingSensorId", id);
     }
     public boolean hasText(String key) { return settings.contains(key, Tag.TAG_STRING); }
+    private java.util.Set<String> soundIds=java.util.Set.of();
+    java.util.Set<String> soundIds(){return soundIds;}
+
     public String text(String key) { return settings.getString(key); }
     boolean sequenceResetFollowsMode() {
         return !settings.contains(LEGACY_SEQUENCE_RESET_SOURCE, Tag.TAG_ANY_NUMERIC);
@@ -560,13 +603,29 @@ public final class VirtualModule {
         boolean changed = false;
         if (channel >= index) { channel = channel == index ? -1 : channel - 1; changed = true; }
         if(type.equals("hit_counter")){int output=(int)value("hitChannel");if(output>index){settings.putDouble("hitChannel",output==index+1?0:output-1);changed=true;}}
+        if (type.equals(MOB_MODEL)) {
+            int output = (int)value("pilotChannel");
+            if (output > index) {
+                settings.putDouble("pilotChannel",output == index+1 ? 0 : output-1);
+                changed = true;
+            }
+        }
+        if (type.equals("chat_sensor")) changed |= chatRules().channelDeleted(index);
+        if (type.equals("change_owner") || type.equals("target_state_sensor") || type.equals("ender_dodge")) for (String key :
+                type.equals("target_state_sensor") ? List.of("watchChannel") : type.equals("ender_dodge") ? List.of("dodgeChannel") : List.of("ownerSuccess","ownerFailure")) {
+            int channel=(int)value(key);
+            if (channel>index) {
+                settings.putDouble(key, channel==index+1 ? 0 : channel-1);
+                changed=true;
+            }
+        }
         if(type.equals("health_phase"))changed|=healthPhaseRules.channelDeleted(index);
         if(type.equals("move_set"))changed|=moveSet.channelDeleted(index);
         if(SignalRules.supported(type)){changed|=signalRules().channelDeleted(index);int c=(int)value("logicChannel");if(type.equals("signal_logic")&&c>index){settings.putDouble("logicChannel",c==index+1?0:c-1);changed=true;}}
         if(type.equals("navigation"))for(String direction:TargetNavigation.DIRECTIONS){String key="navigation"+direction+"Channel";int output=(int)value(key);if(output>index){settings.putDouble(key,output==index+1?0:output-1);changed=true;}}
         if(type.equals("signal_turn"))for(String direction:ModuleSignalTurn.DIRECTIONS){int output=(int)value(direction+"Channel");if(output>index){settings.putDouble(direction+"Channel",output==index+1?0:output-1);changed=true;}}
         if(type.equals("wireless_redstone")){int output=(int)value("redstoneChannel");if(output>index){settings.putDouble("redstoneChannel",output==index+1?0:output-1);changed=true;}}
-        if(type.equals("sensor")||type.equals("contact_sensor")||type.equals(SENSOR_MINE)){int output=(int)value("sensorChannel");if(output>index){settings.putDouble("sensorChannel",output==index+1?0:output-1);changed=true;}}
+        if(type.equals("sensor")||type.equals("contact_sensor") || type.equals("velocity_sensor") || type.equals("sound_sensor")||type.equals(SENSOR_MINE)){int output=(int)value("sensorChannel");if(output>index){settings.putDouble("sensorChannel",output==index+1?0:output-1);changed=true;}}
         if (type.equals("damage_accumulation")) {
             int output=(int)value("accumChannel");
             if(output>index){settings.putDouble("accumChannel",output==index+1?0:output-1);changed=true;}
@@ -591,6 +650,8 @@ public final class VirtualModule {
         return changed;
     }
     public double value(String key) {
+        if (StateConditions.supports(type) && StateConditions.rowKey(key))
+            return signalRules().firstValue(key);
         if (type.equals("hover_anchor") && key.equals("hoverRotation"))
             return ModuleHoverAnchor.Locks.of(this).all() ? 1 : 0;
         if (type.equals("armor") && key.equals("armorWholeBody"))
@@ -612,8 +673,27 @@ public final class VirtualModule {
     }
 
     public boolean edit(String key, double value, String text) {
+        if (type.equals("sound_sensor") && SoundCategories.KEY.equals(key)) {
+            if (!SoundCategories.valid(value,text)) return false;
+            for(int i=0;i<SoundCategories.LEGACY.size();i++)
+                settings.putDouble(SoundCategories.LEGACY.get(i), ((int)value>>i)&1);
+            settings.putDouble(key, (int)value & ~15);
+            if (text.isEmpty()) settings.remove("hearIds"); else settings.putString("hearIds",text);
+            soundIds=text.isEmpty()?java.util.Set.of():java.util.Set.copyOf(java.util.List.of(text.split(",")));
+            return true;
+        }
+        if (StateConditions.supports(type) && StateConditions.rowKey(key))
+            return known() && signalRules().editFirst(key, value);
         if (!known() || !Double.isFinite(value)) return false;
+        if (type.equals("visual_shockwave") && key.equals(SpriteVisual.EDIT)) {
+            var selection = SpriteVisual.Selection.parse(value,text);
+            if (selection == null || !edit("spriteId",1,selection.id())) return false;
+            settings.putDouble("spriteSize", selection.width());
+            settings.putDouble("spriteHeight", selection.height());
+            return true;
+        }
         if (value != 0 && value != 1 && switch (type) {
+            case "part_break" -> key.equals(ModulePartBreak.RELEASE);
             case "auto_facing" -> key.equals("facingHorizontal");
             case "navigation" -> key.equals("horizontalTracking");
             case "gyroscope" -> key.equals("gyroPitch") || key.equals("gyroRoll");
@@ -683,6 +763,36 @@ public final class VirtualModule {
                 var field = ModuleFields.find(type, key); if (field == null) return false;
                 if (type.equals(ALTITUDE) && key.equals("altMode")
                         && (value != Math.rint(value) || value < field.min() || value > field.max())) return false;
+                if (key.equals("spriteId")) {
+                    if (!SpriteVisual.validId(text)) return false;
+                    if (value == 1 && !text.isEmpty()) {
+                        // One edit commits the picker choice while preserving dormant custom IDs.
+                        int index = SpriteVisual.BUILTINS.indexOf(text);
+                        settings.putDouble("spriteTexture", index < 0 ? SpriteVisual.CUSTOM : index);
+                        if (index >= 0) return true;
+                    } else if (value != 0) return false;
+                    settings.putString(key, text);
+                    return true;
+                }
+                if (type.equals("change_owner")) {
+                    if (key.equals("ownerFaction") && value==2 && value("ownerAction")==1) return false;
+                    if (key.equals("ownerAction") && value==1 && text.isEmpty() && value("ownerFaction")==2)
+                        settings.putDouble("ownerFaction",0);
+                }
+                if ((type.equals(MOB_MODEL) || type.equals("ender_dodge") || type.equals("relative_follow") || type.equals("target_state_sensor") || type.equals("velocity_sensor") || type.equals("sound_sensor") || ChatControl.supports(type)) && !field.choices().equals(List.of("library"))) {
+                    if (ChatRules.textField(key)) {
+                        if (value != 0 || !ChatRules.validField(key,text)) return false;
+                        settings.putString(key, text.strip());
+                        return true;
+                    }
+                    if (ModelAppearance.text(key)) {
+                        if (value != 0 || !ModelAppearance.valid(key,text)) return false;
+                        settings.putString(key, key.equals("modelMob") ? MobModels.parse(text).toString() : text);
+                        return true;
+                    }
+                    if (!text.isEmpty() || value < field.min() || value > field.max()
+                            || (field.choice() || key.equals("sensorChannel") || key.equals("sensorPower") || key.equals("pilotChannel") || key.equals("dodgeChannel") || key.equals("watchChannel") || key.equals("watchStrength") || ChatControl.supports(type)) && value != Math.rint(value)) return false;
+                }
                 if (ModuleFields.arenaText(key)) {
                     if (text.length() > ModuleFields.ARENA_ANNOUNCEMENT_LENGTH
                             || text.codePoints().anyMatch(Character::isISOControl)) return false;
@@ -727,6 +837,7 @@ public final class VirtualModule {
         tag.putUUID("Id", id);
         tag.putString("Type", type);
         tag.putString("Group", group);
+        if(folderPosition!=Integer.MAX_VALUE)tag.putInt("FolderPos",folderPosition);
         tag.putString("Name", unknown == null ? name : unknown.getString("Name"));
         tag.putBoolean("Enabled", enabled);
         return tag;
@@ -751,6 +862,8 @@ public final class VirtualModule {
         tag.putInt("Trigger", trigger);
         tag.putInt("Channel", channel);
         if (type.equals("gyroscope") && gyroDown != null) { var down = new CompoundTag(); down.putDouble("X",gyroDown.x); down.putDouble("Y",gyroDown.y); down.putDouble("Z",gyroDown.z); tag.put("GyroDown",down); }
+        if (ChatControl.supports(type)) tag.put("ChatRules",chatRules().save());
+        if (ownershipUsed) tag.putBoolean("OwnershipUsed",true);
         if(type.equals("health_phase"))tag.put("HealthPhaseRules",healthPhaseRules.save());
         if(SignalRules.supported(type))tag.put("SignalRules",signalRules().save());
         if(type.equals("armor"))tag.put("ArmorRules",armorRules.save());
@@ -760,7 +873,7 @@ public final class VirtualModule {
             var center = new CompoundTag(); center.putDouble("X", arenaCenter.x); center.putDouble("Y", arenaCenter.y); center.putDouble("Z", arenaCenter.z);
             center.putString("Dimension", arenaDimension); tag.put("ArenaCenter", center);
         }
-        if (type.equals("move_set")) tag.put("Moves", moveSet.save());
+        if (type.equals("move_set")) { tag.put("Moves", moveSet.save()); moveSet.saveFolders(tag); }
         if (type.equals("command")) tag.put("Commands", commands.save());
         if (type.equals("message_display")) tag.put("Messages", messages().save());
         if (commandApprovalRequired) tag.putBoolean("CommandApprovalRequired", true);
@@ -811,10 +924,10 @@ public final class VirtualModule {
         return tag;
     }
     public static VirtualModule load(CompoundTag tag) {
-        var module = new VirtualModule(tag.hasUUID("Id") ? tag.getUUID("Id") : UUID.randomUUID(), tag.getString("Type"));
+        var module = new VirtualModule(tag.hasUUID("Id") ? tag.getUUID("Id") : UUID.randomUUID(), TargetHealthSensor.canonical(tag.getString("Type")));
         boolean datapack = DatapackModules.isDatapackType(module.type);
         if ((!datapack && !module.known()) || tag.getInt("Version") > 1) { module.unknown = tag.copy(); module.enabled = false; return module; }
-        module.group(tag.getString("Group"));module.edit("name", 0, tag.getString("Name")); module.enabled = tag.getBoolean("Enabled");
+        module.group(tag.getString("Group")); if(tag.contains("FolderPos"))module.folderPosition=Math.clamp(tag.getInt("FolderPos"),0,HeartModules.LIMIT);module.edit("name", 0, tag.getString("Name")); module.enabled = tag.getBoolean("Enabled");
         if (datapack) {
             String name = tag.getString("Name");
             if (name.codePointCount(0, name.length()) <= 40 && name.codePoints().noneMatch(Character::isISOControl)) module.name = name.trim();
@@ -829,6 +942,8 @@ public final class VirtualModule {
         }
         if(SignalRules.supported(module.type)&&tag.contains("SignalRules"))module.signalRules().load(tag.getList("SignalRules",10));
         var saved = tag.getCompound("Settings");
+        if (StateConditions.supports(module.type) && !tag.contains("SignalRules"))
+            TargetHealthSensor.migrate(module, saved);
         // Old Step Assist modules always added a fixed gap above the ledge.
         if (module.type.equals(STEP_ASSIST) && !saved.contains(ModuleFields.STEP_EXTRA, Tag.TAG_ANY_NUMERIC))
             module.settings.putDouble(ModuleFields.STEP_EXTRA, ModuleFields.LEGACY_STEP_EXTRA);
@@ -858,7 +973,13 @@ public final class VirtualModule {
         if(ModuleSurfaceField.impactAttack(module)&&saved.hasUUID("ImpactFieldId"))module.impactField(saved.getUUID("ImpactFieldId"));
         if(module.type.equals("summoned_weapon")&&saved.hasUUID("SummonAttackId"))module.summonAttack(saved.getUUID("SummonAttackId"));
         if(module.type.equals("hit_counter")&&saved.hasUUID("HitSourceId"))module.settings.putUUID("HitSourceId",saved.getUUID("HitSourceId"));
+        if (saved.hasUUID("SoundLinkId") && List.of("linear_movement","navigation","auto_facing").contains(module.type))
+            module.soundLink(saved.getUUID("SoundLinkId"));
         if (SightMemory.sensorSource(module.type) && saved.hasUUID("FacingSensorId")) module.facingSensor(saved.getUUID("FacingSensorId"));
+        if (ChatControl.supports(module.type)) {
+            module.chatRules().load(tag.getCompound("ChatRules"));
+            module.ownershipUsed = module.type.equals("change_owner") && tag.getBoolean("OwnershipUsed");
+        }
         if(module.type.equals("health_phase")){
             if(tag.contains("HealthPhaseRules",9))module.healthPhaseRules.load(tag.getList("HealthPhaseRules",10));
             else for(var key:HealthPhaseRules.FIELDS)if(saved.contains(key))module.edit(key,saved.getDouble(key),"");
@@ -872,6 +993,7 @@ public final class VirtualModule {
             }
         }
         if (!datapack) for (var field : ModuleFields.forType(module.type)) if (saved.contains(field.key())) {
+            if (field.key().equals(SoundCategories.KEY)) continue;
             if (ArenaBattleTitle.isTemplate(field.key()) && !saved.contains(field.key(), Tag.TAG_STRING)) continue;
             if (field.choices().equals(List.of("library"))) module.settings.putString(field.key(), saved.getString(field.key()));
             else if (field.key().equals(ModuleFields.MELEE_VANILLA_KNOCKBACK)) {
@@ -879,7 +1001,26 @@ public final class VirtualModule {
                 if (!saved.contains(field.key(), Tag.TAG_ANY_NUMERIC)) continue;
                 double choice = saved.getDouble(field.key());
                 if (choice == 0 || choice == 1) module.settings.putDouble(field.key(), choice);
-            } else module.edit(field.key(), saved.getDouble(field.key()), ModuleFields.arenaText(field.key()) ? saved.getString(field.key()) : "");
+            } else module.edit(field.key(), saved.getDouble(field.key()), ModuleFields.textInput(field.key()) ? saved.getString(field.key()) : "");
+        }
+        if (module.type.equals("visual_shockwave") && module.value("shockPattern")==HeatHaze.PATTERN) {
+            // The old camera-facing sheet was 84% as wide as it was tall.
+            double height=module.value("visualSize");
+            for (String key : List.of("heatWidth","heatHeight","heatDepth"))
+                if (!saved.contains(key,Tag.TAG_ANY_NUMERIC))
+                    module.settings.putDouble(key,key.equals("heatHeight")?height:Math.max(.1,height*.84));
+        }
+        // Earlier blueprints stored one side length for both axes.
+        if (module.type.equals("visual_shockwave") && !saved.contains("spriteHeight", Tag.TAG_ANY_NUMERIC))
+            module.settings.putDouble("spriteHeight", module.value("spriteSize"));
+        if (module.type.equals("sound_sensor")) {
+            // Legacy masks only contain the four individual switches. Never widen old listeners.
+            double extra=saved.getDouble(SoundCategories.KEY);
+            if (!SoundCategories.valid(extra,saved.getString("hearIds"))
+                    || !module.edit(SoundCategories.KEY, ((int)extra & ~15) | (SoundCategories.mask(module)&15),saved.getString("hearIds"))) {
+                module.edit(SoundCategories.KEY,0,"");
+                com.mojang.logging.LogUtils.getLogger().warn("Invalid Sound Sensor filter on module {}",module.id());
+            }
         }
         if (module.type.equals("sequence") && module.value(ModuleFields.SEQUENCE_RESET_CHANNEL) > 0
                 && !saved.getBoolean(SEQUENCE_RESET_FOLLOWS_CHANNEL)) {
@@ -951,7 +1092,7 @@ public final class VirtualModule {
             var steps = tag.getList("Sequence", 10);
             for (int i = 0; i < Math.min(steps.size(), PulseSequence.LIMIT); i++) { var row = steps.getCompound(i); module.sequence.add(new PulseSequence.Step(row.getBoolean("Wait"), row.getInt("Channel"), row.getInt("Power"), row.getInt("Ticks"))); }
         }
-        if (module.type.equals("move_set")) module.moveSet.load(tag.getList("Moves", 10));
+        if (module.type.equals("move_set")) { module.moveSet.load(tag.getList("Moves", 10)); module.moveSet.loadFolders(tag); }
         if (module.type.equals("command")) module.commands.load(tag.getList("Commands", 10));
         if (module.type.equals("message_display")) module.messages().load(tag.getCompound("Messages"));
         if(!module.movementParticles.isEmpty()){

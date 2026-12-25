@@ -55,14 +55,14 @@ final class MoveSetOrder {
             if (module.type().equals("move_set")) tables.add(Table.of(module, tables.size()));
             if (module.type().equals("sensor") && module.value("trigger") == 4) controlledSensors.add(module.id());
         }
-        if (controlledSensors.isEmpty() || heart.isControlCore()) return List.copyOf(tables);
+        if (controlledSensors.isEmpty()) return List.copyOf(tables);
 
         var dependencies = new HashMap<UUID, Sensor>();
         var inputs = new Sensor[tables.size()];
         for (var entry : tables) {
             var table = entry.module();
             var sensor = table.facingSensorId();
-            if (table.value("facingSource") != 1 || ModuleMoveSet.ignoresTargetAndPhase(table, false) || !controlledSensors.contains(sensor)) continue;
+            if (table.value("facingSource") != 1 || ModuleMoveSet.ignoresTarget(table) || !controlledSensors.contains(sensor)) continue;
             var dependency = dependencies.computeIfAbsent(sensor, ignored -> new Sensor());
             dependency.consumers.add(entry.authoredOrder());
             inputs[entry.authoredOrder()] = dependency;

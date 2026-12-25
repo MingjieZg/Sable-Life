@@ -233,6 +233,8 @@ public final class EntityHitboxGameTests {
     @GameTest(template="combat",batch="armor_damage_types")
     public static void OnePhaseUsesTheMatchingDamageModifier(GameTestHelper h){
         var c=core(h);
+        // Isolate native hurt windows and phase deduplication from the core's separate two-tick timer.
+        h.assertTrue(c.editCore(TestActors.creative(h.getLevel()),"immuneMelee",0,""),"Cannot isolate native melee timing");
         var armor=c.modules().add("armor");
         armor.edit("armorWholeBody",1,"");
         var row=armor.armorRules().add();
@@ -292,8 +294,10 @@ public final class EntityHitboxGameTests {
         h.assertTrue(!BodyDamageBridge.melee(other,c,block(c).getBlockPos(),block(c).getLocation(),50),"Body melee duplicated settled entity melee");hp(h,c,975);h.succeed();
     }
     @GameTest(template = "combat", batch = "hitbox_native_melee_scope", timeoutTicks = 30)
-    public static void IndependentNativeMeleeCallbacksPreserveOrdinaryHurtWindow(GameTestHelper test) {
+    public static void IndependentNativeMeleeCallbacksAndOneOrdinaryPlayerHitPerTick(GameTestHelper test) {
         var heart = core(test);
+        // Isolate native hurt windows and phase deduplication from the core's separate two-tick timer.
+        test.assertTrue(heart.editCore(TestActors.creative(test.getLevel()),"immuneMelee",0,""),"Cannot isolate native melee timing");
         mixed(heart);
         module(heart);
         var receivers = boxes(heart);
@@ -325,7 +329,10 @@ public final class EntityHitboxGameTests {
         test.runAfterDelay(1, () -> {
             receiver.hurt(source, 10);
             damage.flush(heart);
-            hp(test, heart, 976);
+            hp(test, heart, 966);
+            otherReceiver.hurt(source, 10);
+            damage.flush(heart);
+            hp(test, heart, 966);
             test.succeed();
         });
     }
@@ -333,6 +340,8 @@ public final class EntityHitboxGameTests {
     @GameTest(template = "combat", batch = "hitbox_api_melee_hybrid", timeoutTicks = 30)
     public static void PublicMeleePhaseDeduplicatesHybridAndOverlappingReceivers(GameTestHelper test) {
         var heart = core(test);
+        // Isolate native hurt windows and phase deduplication from the core's separate two-tick timer.
+        test.assertTrue(heart.editCore(TestActors.creative(test.getLevel()),"immuneMelee",0,""),"Cannot isolate native melee timing");
         var attacker = TestActors.creative(test.getLevel());
         try {
             mixed(heart);

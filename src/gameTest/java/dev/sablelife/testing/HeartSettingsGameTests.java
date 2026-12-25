@@ -3,6 +3,10 @@ package dev.sablelife.testing;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.sablelife.SableLife;
+import dev.sablelife.SableLifeServerConfig;
+import dev.sablelife.SableLifeServerConfig.ExplosionProtection;
+import dev.sablelife.ownership.BodyProtection;
+import net.minecraft.world.level.Explosion;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.heart.HeartLootMenu;
@@ -25,6 +29,57 @@ import java.util.List;
 @GameTestHolder("sablelife_core_ui_tests")
 @PrefixGameTestTemplate(false)
 public final class HeartSettingsGameTests {
+    @GameTest(template="combat", batch="survival_explosion_policy")
+    @SuppressWarnings("unchecked")
+    public static void survivalExplosionPolicy(GameTestHelper h) {
+        var option = (net.neoforged.neoforge.common.ModConfigSpec.EnumValue<ExplosionProtection>)
+                SableLifeServerConfig.SPEC.getValues().getRaw("survivalHeartCoreExplosionProtection");
+        var original = option.get();
+        var level = h.getLevel();
+        try {
+            option.set(ExplosionProtection.PLAYER_CHOICE);
+            var core = fixture(h,true);
+            var player = TestActors.creative(level);
+            var pos = core.getBlockPos().east();
+            core.depositSurvivalTokens(player,new ItemStack(Items.COPPER_INGOT,10));
+            core.tryActivate(player);
+            player.setGameMode(GameType.SURVIVAL);
+            player.setPos(SableBodyProbe.toWorld(level,core.getBlockPos().getCenter()));
+            var menu = new HeartSettingsMenu(1,player.getInventory(),core);
+            h.assertTrue(menu.action(player,"explosion",1,"") && !BodyProtection.explosionLocked(level,pos),
+                    "Survival edit did not enable explosion destruction");
+            option.set(ExplosionProtection.FORCE_ENABLED);
+            menu.broadcastChanges();
+            h.assertTrue(menu.snapshot().getBoolean("ExplosionLocked") && !menu.snapshot().getBoolean("explosion")
+                    && BodyProtection.explosionLocked(level,pos),"Server protection was not reflected in the open menu");
+            for(int i=0;i<2;i++) h.assertTrue(!menu.action(player,"explosion",0,"") && core.allowExplosion(),
+                    "Forced edit overwrote the player preference");
+            new Explosion(level,null,pos.getX(),pos.getY(),pos.getZ(),4,false,
+                    Explosion.BlockInteraction.DESTROY,List.of(pos)).finalizeExplosion(false);
+            h.assertTrue(level.getBlockState(pos).is(Blocks.IRON_BLOCK),"Protected block was destroyed");
+            var stored = LifeLifecycle.get(level.getServer()).save(new net.minecraft.nbt.CompoundTag(),level.registryAccess());
+            var restored = LifeLifecycle.load(stored,level.registryAccess());
+            h.assertTrue(!restored.explodable(core.creatureId()),"Survival policy lost on reload");
+            option.set(ExplosionProtection.PLAYER_CHOICE);
+            h.assertTrue(restored.explodable(core.creatureId()) && menu.action(player,"explosion",0,"")
+                    && BodyProtection.explosionLocked(level,pos),"Original preference not restored");
+            option.set(ExplosionProtection.FORCE_DISABLED);
+            menu.broadcastChanges();
+            h.assertTrue(menu.snapshot().getBoolean("explosion") && !BodyProtection.explosionLocked(level,pos)
+                    && !menu.action(player,"explosion",1,"") && !core.allowExplosion(),"Forced destruction not enforced");
+            new Explosion(level,null,pos.getX(),pos.getY(),pos.getZ(),4,false,
+                    Explosion.BlockInteraction.DESTROY,List.of(pos)).finalizeExplosion(false);
+            h.assertTrue(level.getBlockState(pos).isAir(),"Block survived forced destruction");
+            var regular = fixture(h,false);
+            var editor = TestActors.creative(level);
+            regular.tryActivate(editor);
+            h.assertTrue(BodyProtection.explosionLocked(level,regular.getBlockPos().east())
+                    && regular.editCore(editor,"explosion",1,""),"Ordinary core affected by survival config");
+            option.set(ExplosionProtection.FORCE_ENABLED);
+            h.assertTrue(!BodyProtection.explosionLocked(level,regular.getBlockPos().east()),"Ordinary core forced protected");
+            h.succeed();
+        } finally { option.set(original); }
+    }
     @GameTest(template = "combat", batch="audit_heartsettingsgametests_nameandbossbarpersistandremaincreativeonly")
     public static void nameAndBossBarPersistAndRemainCreativeOnly(GameTestHelper helper) {
         var heart = fixture(helper); var level = helper.getLevel();
@@ -119,6 +174,93 @@ public final class HeartSettingsGameTests {
             helper.assertTrue(level.getEntitiesOfClass(ItemEntity.class, area).size() == 2, "Core reward duplicated after reload");
             helper.succeed();
         });
+    }
+
+    @GameTest(template="combat",batch="boss_appearance_authority")
+    public static void bossDesignServerChecksAndSchematicRoundTrip(GameTestHelper h) {
+        var core=fixture(h);
+        var level=h.getLevel();
+        var player=TestActors.creative(level);
+        player.setPos(SableBodyProbe.toWorld(level,core.getBlockPos().getCenter()));
+        var menu=new HeartSettingsMenu(3,player.getInventory(),core);
+        var previous=player.containerMenu;
+        try {
+            var revision=menu.snapshot().getUUID("BossRevision");
+            var base=dev.sablelife.boss.BossDesign.vanilla(1);
+            var d=base.skin(100,base.normal().with(dev.sablelife.boss.BossDesign.Option.style,3))
+                    .skin(60,base.normal().with(dev.sablelife.boss.BossDesign.Option.style,dev.sablelife.boss.BossDesign.ARC)
+                            .with(dev.sablelife.boss.BossDesign.Option.edge,1))
+                    .skin(25,base.normal().layer("health",dev.sablelife.boss.BossDesign.Layer.texture("example:jade")));
+            String json=d.encode();
+            h.assertFalse(menu.applyBossDesign(player,revision,json),"Accepted unrelated menu");
+            player.containerMenu=menu;
+            h.assertTrue(menu.applyBossDesign(player,revision,json),"Design was denied");
+            h.assertFalse(menu.applyBossDesign(player,revision,base.encode()),"Duplicate request");
+            var second=new HeartSettingsMenu(4,player.getInventory(),core);
+            player.containerMenu=second;
+            h.assertFalse(second.applyBossDesign(player,revision,base.encode()),"Stale revision");
+            var valid=second.snapshot().getUUID("BossRevision");
+            var bad=new HeartSettingsMenu(5,player.getInventory(),core);
+            player.containerMenu=bad;
+            h.assertFalse(bad.applyBossDesign(player,valid,json.replace("example:jade","example:../file")),"Unsafe ID");
+            var unauthorized=new HeartSettingsMenu(6,player.getInventory(),core);
+            player.containerMenu=unauthorized;
+            player.setGameMode(GameType.SURVIVAL);
+            h.assertFalse(unauthorized.applyBossDesign(player,valid,base.encode()),"Unauthorized edit");
+            player.setGameMode(GameType.CREATIVE);
+            h.assertTrue(json.equals(core.copyConfiguration().getString("BossAppearance")),"Configuration copy changed");
+            var forged=core.copyConfiguration();
+            forged.putString("BossAppearance","{}");
+            h.assertFalse(core.pasteConfiguration(player,forged),"Unvalidated design paste");
+            var body=dev.ryanhcode.sable.Sable.HELPER.getContaining(level,core.getBlockPos());
+            var raw=dev.rew1nd.sableschematicapi.blueprint.SableBlueprintExporter.exportSelected(level,
+                    dev.sablelife.module.ModuleArena.corePosition(core),List.of(body.getUniqueId())).save();
+            var center=h.absolutePos(new BlockPos(4,56,10));
+            level.getChunkAt(center);
+            var spawn=dev.sablelife.compat.photomancy.PhotomancyRespawnBridge.createSpawn(
+                    dev.sablelife.compat.photomancy.SpawnTemplateBridge.inspect(raw).template(),
+                    new net.minecraft.nbt.CompoundTag(),center.getCenter(),new org.joml.Quaterniond());
+            h.assertTrue("DONE".equals(spawn.step(level)),"Schematic spawn failed");
+            var clone=spawn.heart(level);
+            h.assertTrue(json.equals(clone.copyConfiguration().getString("BossAppearance")),"Schematic lost phases");
+            var saved=core.saveWithFullMetadata(level.registryAccess());
+            saved.putString("BossAppearance","future format");
+            var loaded=(HeartBlockEntity)net.minecraft.world.level.block.entity.BlockEntity.loadStatic(
+                    core.getBlockPos(),core.getBlockState(),saved,level.registryAccess());
+            h.assertTrue(loaded.bossBarColor()==net.minecraft.world.BossEvent.BossBarColor.BLUE
+                    && loaded.saveWithFullMetadata(level.registryAccess()).getString("BossAppearance").equals("future format"),
+                    "Unsupported payload must be retained");
+            h.succeed();
+        } finally { player.containerMenu=previous;player.setGameMode(GameType.CREATIVE); }
+    }
+
+    @GameTest(template="combat",batch="boss_appearance_codec")
+    public static void bossPacketsUseBoundedUtf(GameTestHelper h) {
+        var buf=new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(),h.getLevel().registryAccess());
+        try {
+            var id=java.util.UUID.randomUUID();
+            int limit=dev.sablelife.boss.BossDesign.MAX_TEXT;
+            for(String text:List.of("",dev.sablelife.boss.BossDesign.vanilla(6).encode(),"a".repeat(limit))){
+                var edit=new dev.sablelife.boss.BossPackets.Edit(42,id,text);
+                dev.sablelife.boss.BossPackets.Edit.CODEC.encode(buf,edit);
+                h.assertTrue(edit.equals(dev.sablelife.boss.BossPackets.Edit.CODEC.decode(buf)),"Edit round trip");
+                var sync=new dev.sablelife.boss.BossPackets.Sync(id,30,80,text);
+                dev.sablelife.boss.BossPackets.Sync.CODEC.encode(buf,sync);
+                h.assertTrue(sync.equals(dev.sablelife.boss.BossPackets.Sync.CODEC.decode(buf)),"Sync round trip");
+            }
+            boolean blocked=false;
+            try {
+                dev.sablelife.boss.BossPackets.Edit.CODEC.encode(buf,new dev.sablelife.boss.BossPackets.Edit(1,id,"x".repeat(limit+1)));
+            }catch(io.netty.handler.codec.EncoderException expected){blocked=true;}
+            h.assertTrue(blocked,"Oversize encode");
+            buf.clear();
+            buf.writeVarInt(42);buf.writeUUID(id);buf.writeUtf("a".repeat(limit+1));
+            blocked=false;
+            try{dev.sablelife.boss.BossPackets.Edit.CODEC.decode(buf);}
+            catch(io.netty.handler.codec.DecoderException expected){blocked=true;}
+            h.assertTrue(blocked,"Oversize decode");
+            h.succeed();
+        } finally {buf.release();}
     }
 
     @GameTest(template="combat",batch="boss_color_persistence")

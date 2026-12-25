@@ -79,6 +79,98 @@ public final class ContactSensorGameTests {
         var c=core(h,SableLife.HEART.get(),3);var m=sensor(c);categories(m,"contactDetectProjectiles");activate(h,c);var a=arrow(h,ContactSensorGeometry.frame(c,m).center());
         h.assertTrue(query(h,c,m),"Arrow missed");a.getPersistentData().putUUID("SableLifeAttackOwner",c.creatureId());m.edit("contactTargetsOnly",0,"");h.assertTrue(!query(h,c,m),"Own arrow triggered with filters off");a.discard();h.succeed();
     }
+    private static boolean embedded(net.minecraft.world.entity.projectile.AbstractArrow arrow) {
+        return arrow.saveWithoutId(new net.minecraft.nbt.CompoundTag()).getBoolean("inGround");
+    }
+
+    @GameTest(template="combat",batch="contact_arrow_motion",timeoutTicks=50)
+    public static void movingSensorIgnoresLodgedArrowsButSeesFlightAndRelease(GameTestHelper h) {
+        var level=h.getLevel();
+        var p=h.absolutePos(new BlockPos(3,40,3));
+        for(var floor:BlockPos.betweenClosed(p.offset(-1,-1,-1),p.offset(8,-1,5)))
+            level.setBlockAndUpdate(floor,Blocks.STONE.defaultBlockState());
+        var c=core(h,SableLife.HEART.get(),3);
+        var hold=sensor(c);
+        var pulse=sensor(c);
+        for(var m:List.of(hold,pulse)){
+            categories(m,"contactDetectProjectiles");
+            m.edit("startDistance",0,"");
+            for(var key:List.of("contactSizeX","contactSizeY","contactSizeZ"))m.edit(key,8,"");
+        }
+        pulse.edit("sensorChannel",2,"");
+        pulse.edit("contactOutputMode",1,"");
+        pulse.edit("contactPulse",2,"");
+        pulse.edit("contactCooldown",2,"");
+        var move=c.modules().add("linear_movement");
+        move.anchors(List.of(ModuleAnchor.create(c,c.getBlockPos(),Direction.EAST)));
+        move.edit("linearMode",1,"");
+        move.edit("moveDistance",5,"");
+        move.edit("travelSpeed",2,"");
+        move.edit("chargeTime",0,"");
+        move.edit("trigger",0,"");
+        activate(h,c);
+        var start=ModuleArena.corePosition(c);
+        var wall=p.offset(2,0,2);
+        level.setBlockAndUpdate(wall,Blocks.STONE.defaultBlockState());
+        var a=arrow(h,wall.getCenter().add(0,0,2));
+        a.setDeltaMovement(0,0,-.75);
+        h.assertTrue(query(h,c,hold),"Incoming arrow missed before impact");
+        var flying=new java.util.concurrent.atomic.AtomicReference<Arrow>();
+        h.runAfterDelay(7,()->{
+            h.assertTrue(embedded(a)&&!a.isRemoved(),"Arrow did not lodge in the wall");
+            h.assertTrue(!query(h,c,hold)&&c.wireless().output(0)==0&&c.wireless().output(1)==0,
+                    "Embedded arrow sustained or repeated the signal");
+            var next=arrow(h,ModuleArena.corePosition(c).add(-1,0,3));
+            flying.set(next);
+            next.setDeltaMovement(0,0,-.5);
+            var result=ContactSensorQuery.query(level,c,hold);
+            h.assertTrue(result.complete()&&result.projectiles().equals(Set.of(next.getUUID())),
+                    "Expected only the new flying arrow");
+        });
+        h.runAfterDelay(8,()->h.assertTrue(c.wireless().output(0)==15&&c.wireless().output(1)==15,
+                "Fresh flight must drive both contact modes"));
+        h.runAfterDelay(24,()->{
+            h.assertTrue(ModuleArena.corePosition(c).x>start.x+1.5,"Sensor did not move");
+            // The second arrow can still graze the swept volume at a chunk boundary.
+            // Check the lodged arrow by identity with both present, then isolate it for the empty-volume assertion.
+            var result=ContactSensorQuery.query(level,c,hold);
+            h.assertTrue(result.complete() && result.projectiles().stream().allMatch(flying.get().getUUID()::equals),
+                    "Moving sensor detected the lodged arrow alongside the flying arrow");
+            flying.get().discard();
+            h.assertTrue(embedded(a)&&!query(h,c,hold),"Moving sensor detected an embedded arrow");
+            level.setBlockAndUpdate(wall,Blocks.AIR.defaultBlockState());
+        });
+        h.runAfterDelay(27,()->{
+            h.assertTrue(!a.isRemoved()&&!embedded(a)&&ContactSensorQuery.query(level,c,hold).projectiles().contains(a.getUUID()),
+                    "Arrow did not become detectable after release");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="combat",batch="contact_arrow_variants")
+    public static void embeddedArrowVariantsDoNotHideAStationaryFreeArrow(GameTestHelper h) {
+        var c=core(h,SableLife.HEART.get(),3);
+        var m=sensor(c);
+        categories(m,"contactDetectProjectiles");
+        activate(h,c);
+        var center=ContactSensorGeometry.frame(c,m).center();
+        var level=h.getLevel();
+        var spectral=new net.minecraft.world.entity.projectile.SpectralArrow(EntityType.SPECTRAL_ARROW,level);
+        var moduleArrow=new dev.sablelife.attack.ModuleArrow(SableLife.MODULE_ARROW.get(),level);
+        for(var a:List.of(spectral,moduleArrow)){
+            a.setPos(center);
+            var data=a.saveWithoutId(new net.minecraft.nbt.CompoundTag());
+            data.putBoolean("inGround",true);
+            a.load(data);
+            level.addFreshEntity(a);
+        }
+        var free=arrow(h,center);
+        var result=ContactSensorQuery.query(level,c,m);
+        h.assertTrue(result.complete()&&result.projectiles().equals(Set.of(free.getUUID())),
+                "Use the embedded flag even on reload, never zero speed");
+        h.succeed();
+    }
+
     @GameTest(template="combat",batch="contact_swept_arrow") public static void OrdinaryArrowCrossingThinBoxBetweenSamplesIsDetected(GameTestHelper h){
         var c=core(h,SableLife.HEART.get(),3);var m=sensor(c);categories(m,"contactDetectProjectiles");m.edit("contactSizeZ",.05,"");activate(h,c);var center=ContactSensorGeometry.frame(c,m).center();
         var a=arrow(h,center.add(0,0,1.5));a.xo=center.x;a.yo=center.y;a.zo=center.z-1.5;h.assertTrue(query(h,c,m),"3-block arrow crossing missed");a.discard();h.succeed();
@@ -90,6 +182,31 @@ public final class ContactSensorGameTests {
     @GameTest(template="combat",batch="contact_pulse",timeoutTicks=30) public static void PulseHasConfiguredDurationAndPersistentContactDoesNotExtendIt(GameTestHelper h){
         var c=core(h,SableLife.HEART.get(),3);var m=sensor(c);categories(m,"contactDetectMobs");m.edit("contactOutputMode",1,"");m.edit("contactPulse",4,"");activate(h,c);var mob=cow(h,ContactSensorGeometry.frame(c,m).center());c.modules().contactSensor.tick(c);
         h.assertTrue(c.wireless().output(0)==15,"Pulse did not begin");h.runAfterDelay(2,()->h.assertTrue(c.wireless().output(0)==15,"Pulse ended early"));h.runAfterDelay(6,()->{h.assertTrue(c.wireless().output(0)==0,"Contact extended pulse");mob.discard();h.succeed();});
+    }
+    @GameTest(template="combat",batch="contact_fast_restart")
+    public static void noContactReplayAfterRestart(GameTestHelper h) {
+        var c=core(h,SableLife.REDSTONE_CORE.get(),3);
+        var m=sensor(c);
+        categories(m,"contactDetectMobs");
+        m.edit("contactOutputMode",1,"");
+        m.edit("contactPulse",40,"");
+        var player=TestActors.creative(h.getLevel());
+        player.setPos(ModuleArena.corePosition(c));
+        var menu=new dev.sablelife.heart.HeartWirelessMenu(1,player.getInventory(),c);
+        var mob=cow(h,ContactSensorGeometry.frame(c,m).center());
+        h.runAfterDelay(4,()->{
+            h.assertTrue(c.wireless().output(0)==15,"Initial contact pulse missing");
+            mob.discard();
+            h.assertTrue(menu.clickMenuButton(player,7<<16) && menu.clickMenuButton(player,(7<<16)|1),"Restart rejected");
+        });
+        h.runAfterDelay(6,()->{
+            h.assertTrue(c.wireless().output(0)==0,"Contact pulse replayed with no contact");
+            cow(h,ContactSensorGeometry.frame(c,m).center());
+        });
+        h.runAfterDelay(8,()->{
+            h.assertTrue(c.wireless().output(0)==15,"Fresh contact missing");
+            h.succeed();
+        });
     }
     @GameTest(template="combat",batch="contact_disable",timeoutTicks=30) public static void DisableCancelsPulseImmediatelyAndDoesNotClearOtherSignalSources(GameTestHelper h){
         var c = core(h,SableLife.HEART.get(),3);

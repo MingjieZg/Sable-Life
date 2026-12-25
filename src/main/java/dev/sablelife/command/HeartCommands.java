@@ -23,6 +23,7 @@ public final class HeartCommands {
                 .then(Commands.literal("help").executes(context -> HeartCommandHelp.show(context.getSource())))
                 .then(CoreProfileCommands.branch())
                 .then(BlueprintCommands.branch())
+                .then(WildListCommands.branch())
                 .then(DataCopierCommands.branch())
                 .then(Commands.literal("inspect").requires(source -> source.hasPermission(2)).then(Commands.argument("pos", BlockPosArgument.blockPos()).executes(context -> {
                     var heart = heart(context);

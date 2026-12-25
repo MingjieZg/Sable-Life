@@ -20,7 +20,7 @@ import static dev.sablelife.module.InspectionSnapshot.Shape.*;
 final class InspectionGeometry {
     private static final Vec3 FORWARD = new Vec3(0, 0, 1), UP = new Vec3(0, 1, 0);
     private static final Quaterniond IDENTITY = new Quaterniond();
-    private static final Set<String> NO_GEOMETRY = Set.of("move_set", "signal_logic", "combat_event",
+    private static final Set<String> NO_GEOMETRY = Set.of("move_set", "signal_logic", "combat_event", "chat_sensor", "change_owner",
             "health_phase", "hit_counter", "health_adjustment", "sequence", "command", "surface_field", "message_display");
 
     static List<InspectionSnapshot.Piece> pieces(HeartBlockEntity heart, VirtualModule module) {
@@ -111,7 +111,11 @@ final class InspectionGeometry {
                 else part(out, heart, mark);
             }
             case "loot" -> part(out, heart, mark);
-            case "entity_hitbox" -> {
+            case "entity_hitbox", VirtualModule.MOB_MODEL -> {
+                if (module.type().equals(VirtualModule.MOB_MODEL) && (heart.isControlCore() || module.value("pilotBox") == 0)) {
+                    box(out,mark,MobModels.offset(module),uniformly(.15),IDENTITY);
+                    break;
+                }
                 var center = dev.sablelife.combat.EntityHitboxes.center(heart, module);
                 if (center != null) out.add(atWorld(heart, mark, BOX, center,
                         dimensions(module, "hitboxWidth", "hitboxHeight", "hitboxDepth").scale(.5), IDENTITY, true));
@@ -137,7 +141,7 @@ final class InspectionGeometry {
                         .subtract(mark.position(mark.body(heart)).getCenter());
                 box(out, mark, local, new Vec3(module.value("healthBarWidth") / 2, module.value("healthBarHeight") / 2, .04), IDENTITY);
             }
-            case "auto_facing", "signal_turn" -> {
+            case "auto_facing", "relative_follow", "signal_turn" -> {
                 arrow(out, mark, face.scale(.55), face, 3);
                 if (module.type().equals("auto_facing") && module.value("facingSource") == 0)
                     coreShape(out, heart, RING, Vec3.ZERO, uniformly(module.value("facingRange")), aim(UP));
@@ -171,6 +175,12 @@ final class InspectionGeometry {
                 var frame=PhysicsModuleSupport.frame(heart,module);
                 if(frame!=null)out.add(atWorld(heart,mark,ARROW,PhysicsModuleSupport.origin(frame),uniformly(2),
                         aim(ModulePropulsion.direction(frame,module)),module.value("propFrame")==1));
+            }
+            case "velocity_sensor" -> {
+                var frame = PhysicsModuleSupport.frame(heart,module);
+                if (frame != null) for (var axis : VelocitySensor.directions(frame,module))
+                    out.add(atWorld(heart,mark,ARROW,PhysicsModuleSupport.origin(frame),uniformly(2),
+                            aim(axis), module.value("velAxis") < 4));
             }
             case "motion_damping" -> {
                 var frame=PhysicsModuleSupport.frame(heart,module);
@@ -301,6 +311,10 @@ final class InspectionGeometry {
             case 3 -> out.add(atWorld(heart, mark, height > 0 ? FRUSTUM : RING, frame.center(),
                     new Vec3(radius, radius, height), aim(worldDir), false));
             case 4 -> out.add(atWorld(heart, mark, SPHERE, frame.center(), uniformly(radius), IDENTITY, false));
+            case 5,6,8,9 -> out.add(atWorld(heart,mark,FRUSTUM,frame.center(),
+                    new Vec3(module.value("particleStartRadius"),module.value("particleEndRadius"),module.value("particleLength")),aim(worldDir),false));
+            case 7,10,11 -> out.add(atWorld(heart,mark,module.value("particlePattern")==11?SPHERE:RING,frame.center(),
+                    uniformly(Math.max(module.value("particleStartRadius"),module.value("particleEndRadius"))),aim(worldDir),false));
             default -> {}
         }
     }

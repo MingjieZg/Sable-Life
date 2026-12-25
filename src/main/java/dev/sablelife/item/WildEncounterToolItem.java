@@ -15,6 +15,13 @@ import net.minecraft.world.level.Level;
 public final class WildEncounterToolItem extends Item {
     public WildEncounterToolItem(Properties properties) { super(properties); }
 
+    @Override
+    public void appendHoverText(ItemStack stack, TooltipContext context, java.util.List<Component> tooltip,
+                                net.minecraft.world.item.TooltipFlag flag) {
+        tooltip.add(Component.translatable("tooltip.sablelife.wild_use").withStyle(net.minecraft.ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("tooltip.sablelife.wild_access").withStyle(net.minecraft.ChatFormatting.GRAY));
+    }
+
     @Override public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         var tool = player.getItemInHand(hand);
         if (!WildEncounterMenu.allowed(player)) return InteractionResultHolder.fail(tool);

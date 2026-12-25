@@ -1,5 +1,181 @@
 # Updates from 0.1.320 to the current build
 
+## Unreleased
+
+### 0.1.576 (development snapshot)
+
+- After a quick off/on cycle of the wireless master switch, the first Chat Sensor toggle turns the signal on and Contact Sensors no longer replay old pulses. Target State and Velocity Sensors start with fresh samples. Message Display cancels queued messages. Chat rules and message delivery keep their cooldowns.
+- Turning off the wireless master switch immediately clears Sound Sensor memory and cooldowns. Switching it right back on no longer replays an old signal.
+- Sound Sensors ignore sneaking players’ footsteps but still detect actions such as placing blocks. Sounds attached directly to players and tagged as hostile now count as player sounds. ID filters still use the original sound ID.
+- Redstone Core Move Sets can check targets. Existing saves retain their previous behavior. Imported HP phases, per-phase limits and damage taken remain saved but do not affect selection or interrupts on Redstone Cores.
+
+- Redstone Cores support Relative Follow, Target State Sensor, Message Display, Sound and Combat BGM. Message Display is opt-in separately for Redstone and Survival Heart Cores. Both default to a 64-block local radius, a shared one-second cooldown per core and titles enabled.
+- [Message Display](MESSAGE_DISPLAY.md)
+
+- Auto facing, Target alignment and Linear movement keep investigating after Sound Sensor memory expires. A new matching sound redirects them. Gameplay signals still expire on time.
+- Fixed an extra empty field appearing after reloading a Sound Sensor with no sound IDs.
+- Fixed the Apply button briefly turning gray when changing options or switching tabs in the boss bar appearance editor.
+- The Schematic Tool and Wild Encounters now position blueprints using the size of each part saved by Pocket Sized. Wild Encounter previews and clearance checks use those sizes too. Blueprints without saved scales still use the original placement rules.
+- Relative Follow and Auto facing can split horizontal and vertical tracking. Multiple Signal turning modules can control yaw, pitch and roll independently. Existing priorities still apply on each axis.
+- Hover over a Visual Effects pattern to preview it. A block wall makes the distortion from Ring Shockwave, Radial Blur and Heat Haze easier to see. Heat Haze adds rising distortion above a marked vent with independent width, height and depth (0.1–32 blocks each), plus adjustable speed and strength.
+
+- Click Sprite texture in Visual Effects to browse built-in, vanilla and resource pack textures together. Type or scroll to resize the preview, then click Use texture to save the texture and dimensions together. Reset size restores both dimensions to 0.4 blocks without changing the selected texture. Existing blueprints keep their square sprites.
+
+- Fixed an intermittent crash when switching languages from the Heart Core screen with the default font.
+- Sound Sensor now labels the listening mode as a single choice and marks selected events and sound sources with checkmarks. Changes save automatically. Use Back in the upper right to return to module settings.
+
+- Use Related only beside Fit all to isolate a node and its upstream and downstream connections. Show all restores the previous layout and camera. Auto layout is now called Restore.
+
+- Manage Move Set folders on the right while browsing moves on the left. Ctrl-click individual moves or Shift-click a range to assign or ungroup them together. The reorder arrows now match the folder button width and align with the list edge.
+
+- Changing a module or move folder color updates the checkmark and color strip without dimming the panel. Long Module Graph connections now meet the arrowheads horizontally.
+
+- Manage folders beside the live module list. Move folders repeatedly without closing the editor, then use Back to return to Groups. Sound Sensor highlights active choices in green and separates bulk actions from the list. Add sound IDs with Enter or Add, paste several at once, and page through the list to remove individual entries.
+
+### 0.1.558 → 0.1.572 (local test build)
+
+- Sound Sensor supports 12 event categories, including block placement and breaking. The two-pane editor also lets you filter by Minecraft sound source or use a server sound ID whitelist or blacklist. Existing blueprints keep their original filters.
+
+- Organize moves in folders within each Move Set. Manage module folders under Module manager → Groups. Pick a swatch to change the folder color. Contact Sensor, Velocity Sensor and Sound Sensor now appear without the Signal prefix. Restored the full Search modules hint.
+
+- Groups now lists empty folders in sidebar order, so you can assign a module as soon as you create a folder.
+
+- Left- or right-click a module setting with four or more options to pick from a list. Shorter lists still cycle in both directions.
+
+- The read-only Module Graph maps references and signal channels. Search, pan, zoom or jump to a module from the graph. The original list remains available.
+
+- Each Move Set supports 64 moves and 32 actions per move. Organize modules in named, colored folders with independent display order. The original list retains execution order.
+
+- Particle Effect now has a pattern picker with Cone, Fan, Arc, Helix, Vortex, Disc and Hemisphere. Adjust emission angles, radii, size, spin and motion. Density allows up to 128 per type with batched synchronization.
+
+- Flame and Particle Effect can spread along surfaces for up to 128 blocks. Adjust speed, fan width, surface offset, deceleration and fading. Flame can optionally deal spread damage with its own multiplier and distance falloff. It defaults to off. Walls block the spread, and direct and spread hits share a hit interval.
+
+- Sound Sensor detects footsteps, the start of eating, goat horns and TaCZ shots. Filter by owner, then hold a signal or send a pulse. Auto facing, Target alignment and Linear movement can use the last sound position without switching combat targets.
+
+- New cores default to 0.10 seconds of melee protection with separate timers. Other timers start at zero. Existing cores retain their settings.
+
+- Hit invulnerability can use one timer or separate timers for melee, projectiles, explosions and other damage across the body and hitboxes. Ender Dodge supports bullets, optional melee and explosion dodges, and a marked front.
+
+### Boss names and tooltips
+
+- Boss bars now inherit the creature’s name colors and formatting by default. Each HP phase can use a custom color for the name and HP. Previously saved RGB colors still apply. Futuristic is hidden from the picker and still renders in existing designs.
+- The Inspection Tool and Wild Encounter Tool now explain their purpose on hover.
+
+### Boss health bars
+
+- Search and preview textures from enabled resource packs. Replace one layer or apply a complete style with health phases. Restore vanilla while keeping the vanilla color and display distance. See the [resource pack guide](BOSS_RESOURCES.md).
+
+### Ars Nouveau
+
+- Harm, Cut, Crush and Windshear can hit body blocks. Ars Nouveau calculates the damage and applies Amplify. Windshear requires an airborne target, and Crush checks whether the target is underwater. Hitbox-only mode still requires a receiver.
+- Chain Ignite into Flare or Freeze into Cold Snap. Wither keeps its normal pulse timing across overlapping hitboxes. Releasing or unloading the construct clears these temporary spell effects.
+- Lightning, Fangs and Firework rockets with explosion stars can hit structures within their attack areas. A single rocket deals damage only once per construct, even through overlapping hitboxes. Explosion keeps its existing behavior.
+
+### Target State Sensor
+
+- Check for a held item or an empty hand in the main hand, off hand, either hand or both hands. Search by name or ID and select up to 32 items per condition. Matching uses item IDs only.
+
+### Defense settings
+
+- Hit protection starts on the tick after HP drops. Every pellet that lands on the first tick counts. A setting of 0.05 s protects only the next tick.
+- Fixed missed hits on moving hitboxes and missing armor-piercing damage from TaCZ pellets. CBC shells now deal direct damage once across overlapping hitboxes. Impact explosions still count separately. When the shell has a shooter, both direct hits and explosions respect Per Attacker protection.
+
+- Heart Cores can ignore hits for 0–10 seconds after losing HP (off by default). Choose Per Attacker or Global. The body and hitboxes share protection. Ordinary player melee hits can now land once per tick on either, with attack strength still affecting damage.
+
+### Velocity Sensor
+
+- Mark a body or connected part to measure overall speed, movement along world or local X/Y/Z, or angular speed. Set a direction and threshold, then send a fixed wireless signal or scale it from 0 to 15 with speed.
+
+### Particle Effect
+
+- Crescent Shard now tapers to two sharp tips. Streak Spark follows its flight direction with a bright head and a fading tail.
+
+- Click a particle in either list to preview a single sample between the lists. Particles with only a texture or name available remain selectable.
+
+### Relative Follow and Target State Sensor
+
+- Fixed a crash when the language picker tried to draw text while fonts were reloading.
+- Relative Follow adds **Slide along walls** (off by default). When blocked, the machine can still move along clear axes. Ignore Y leaves height to physics or Altitude Control.
+- Relative Follow keeps a marked block two blocks behind the owner or target by default, leaving height alone. Choose a relative height, offset along the line of sight or match orientation alone. Following resumes after Travel, Teleport or Ender Dodge.
+- Target State Sensor combines up to 32 enabled or inverted conditions on one target using All or Any. Detect HP, recent loss, swings, damage, movement and item use. Existing health checks and both Heart Core server switches migrate automatically.
+
+### Message Display and Chat Sensor
+
+- Select a message and use ↑ or ↓ to change its playback order. Its subtitle, duration and delay move with it.
+- Chat Sensor adds **Non-owners** to **Listen to**. It excludes the current permanent owner. If there is no owner, all eligible players in range can trigger the sensor.
+
+### Ender Dodge
+
+- A new Function module can teleport a machine just before an arrow, trident, snowball or egg hits its body or an Entity Hitbox. Select any combination of left, right, forward and backward relative to the incoming shot. Left and right are enabled by default.
+- Configure chance, distance, cooldown, ground support, particles, sound and a success pulse. Blocked destinations give other selected directions a chance. Travel resumes after a dodge. If no destination works, the impact resolves normally.
+
+### Contact Sensor
+
+- Contact Sensor ignores arrows embedded in blocks, including blocks on moving Sable structures. Arrows become detectable again when they come loose.
+
+### Linear movement
+
+- Teleport can interrupt Travel. Keep the original trigger active to resume from the new position for the remaining distance or toward the original destination.
+- The newest eligible Travel trigger replaces the current route. List order breaks ties. A held signal cannot take control back mid-route.
+- Right-click terrain with the Command Wand to redirect Travel while charging or moving. Changing course preserves the remaining distance, charge progress and cooldown. Forced movement turns from the current position.
+
+### Natural spawning
+
+- Choose Any Time, Day or Night per rule. Existing rules default to Any Time. Preview and Test spawn remain available at any hour.
+- Operators can reuse rules across worlds with `/sablelife wild export <name>` and `/sablelife wild import <name>`. Lists cover all dimensions and reference separate blueprint files. Identical rules are skipped. Conflicts or missing blueprints cancel the entire import.
+
+### Visual Effects
+
+- **Particle Sprite** stays attached to a marked face while triggered, including when the part turns. Use a built-in dot, ring, starburst or lightning bolt, or browse and preview Minecraft and resource pack textures. You can still enter a texture ID directly. Static and animated PNGs are supported. Adjust color, size, opacity, brightness, orientation, rotation and local offsets. See the [blinking eye example](../examples/particle-sprite/README.md).
+
+### Chat Sensor, Change Ownership and factions
+
+- **Chat Sensor** is a Signal module. By default it listens to the owner's ordinary chat within 32 blocks. Choose named players, the owner plus named players, faction members, faction members and allies, or everyone nearby. The range is 1–256 blocks in the same dimension. Match bare messages or address a construct by name, custom call sign or squad. Enable broadcasts to accept `All` or `全体`.
+- Each sensor checks up to 64 message rules in order. The first matching rule wins. Use exact, prefix or substring matching to pulse, toggle, turn on or turn off an internal channel. Channel 0 emits only a match event. The module keeps no chat history.
+- **Change Ownership** is a Function module. Choose the nearest player, an empty-handed visitor interacting with the body, the top recent damage dealer, the speaker who matched a specific rule, or a named player. Defaults are 8 blocks, no replacement and one successful use. Clearing an owner requires an explicit trigger and permission to replace. Success and failure can pulse separate channels. A speaker must pass both modules' checks.
+- Keep the original faction by default, clear it, or adopt the new owner's sole eligible public faction once. If adoption fails, both owner and faction stay unchanged. Ownership grants no editing or dismantling privileges. A temporary override blocks permanent changes by modules and addons.
+- Shared configurations retain rules and call signs. Set up listener lists and named candidates locally. New blueprint instances start with unused one-shot modules. Existing saves keep their original owners. Only cores with a Chat Sensor listen for chat.
+- The [Ownership API and chat events](OWNERSHIP_API.md) support queries, validated changes, cancellation and notifications. See the [Java addon example](../examples/ownership-addon).
+
+### Mob Model, hitboxes and the Override Tool
+
+- Choose regional clothing and professions for villagers and zombie villagers. Cats, wolves, horses, parrots, axolotls, foxes, mooshrooms and sheep also have variant selectors.
+- Display Steve, Alex, a player skin by Java username, or a wide or slim resource pack skin. Blueprints store the name or skin ID. For `crew:pilot`, supply a 64×64 PNG of up to 64 KiB at `assets/crew/textures/sablelife/skins/pilot.png`. Missing resources use a default skin. Press F3 + T after restoring the pack.
+- Each pilot on a life core can show its own health bar within 64 blocks. Pilot and Entity Hitbox receivers can play a separate sound when they take damage. Existing blueprints start with these features off.
+- The Override Tool tooltip explains temporary combat allegiance, what happens without a clear faction, and who keeps ownership.
+
+### Advanced Boss Health Bar
+
+- Open **Core Settings → Boss health bar → Appearance** to preview a hit and try different HP levels. Choose Vanilla, Futuristic, Minimal, Capsule, Box, Bevel, Diamond, Arc or Resource Pack. The five new shapes offer Pixel and Smooth edges. Existing Mechanical and Ancient designs still render as before. Customize colors, size, segments, name, health text, opacity, distance, smoothing, damage trails and low-health flashing.
+- Add up to eight HP thresholds. Each phase can have its own style, animations and textures. Healing switches the bar back. These visual effects leave health and combat unchanged.
+- Save full designs as personal presets. Copy, rename, delete or share them as JSON. Applying a preset stores an independent copy on the core.
+- Resource packs can supply background, health, trail, frame and icon textures. Clients missing a texture see the vanilla bar and keep the design. [Example pack and author guide](../examples/bossbar/README.md).
+- Mining and drops now share a row. The chunk count sits with its switch. Existing worlds and blueprints retain their original bar colors and visibility settings.
+
+### Detached parts
+
+- Fixed right-clicking **Handling** to go back one option. Left-click moves forward, and both directions wrap around.
+- Fixed a dying core claiming and deleting newly attached structures after a reload. During the countdown, cleanup follows the original blocks as they move and leaves newly glued or placed blocks alone.
+
+- Ordinary Heart Cores can keep ownership, clean up parts after a delay, or release them as ordinary Sable structures. Released parts no longer receive the core’s protection or transfer damage to it. They survive limb cleanup and the core’s death and grant no limb loot.
+- Part Break gains **Release detached parts**, off by default. When enabled, it overrides the core setting only for parts confirmed to have separated in that break. Reconnected parts, groups containing another core and parts already claimed for loot are excluded.
+- Part Break checks large structures over several ticks and waits longer for larger builds to split. It can release the larger section even when the core moves with the smaller one.
+- Survival Heart Cores cannot release parts. Existing saves and blueprints keep their marks and delays. The previous cleanup toggle maps to Cleanup when on and Keep when off.
+
+### Mob Model
+
+- **Mob Model** attaches a mob to a marked part. Adjust position, rotation and scale on each axis, show a seated pose or track a target with the head.
+- **Pilots** on life cores can have separate hitboxes, HP and damage multipliers. On death, remove the pilot, kill the core or pulse an internal channel. Redstone cores support display only. The manual explains what happens when a part detaches, a chunk unloads or the marked block breaks.
+
+### Server settings
+
+- Server owners can use `survivalHeartCoreExplosionProtection` to protect Survival Heart Core blocks or allow explosions to break them. The default honors the player's setting and restores it after an override. Ordinary Heart Cores and damage to core HP are unaffected.
+
+### Module improvements
+
+- Light Source now previews the configured color, brightness, radius and animation for the player using Preview, even without a trigger.
+- Sensor Mine adds Detonate on expiry, off by default. Mine lifetime and Arming delay start together on placement. A mine that triggers early cannot detonate again.
+
 <a id="01512"></a>
 
 ## 0.1.518
@@ -41,7 +217,7 @@ Changes since 0.1.500 for Minecraft 1.21.1 on NeoForge. Use the same Sable Life 
 
 - Mark a block to maintain a default ground clearance of 10 blocks, follow a target vertically or swim below the local water surface. Set the active medium, ascent and descent speeds, acceleration, tolerance and stability.
 - Look ahead and Natural bobbing are independent and off by default. Ground clearance can sample four points along horizontal travel up to 128 blocks ahead in loaded terrain. Bobbing has adjustable amplitude and period.
-- Signal Contact Sensor can measure 1–128 blocks along a ray. Detect terrain, other Sable structures and liquid surfaces, with held, pulsed or distance-based output. Preview highlights the nearest hit. Existing configurations keep their contact box.
+- Contact Sensor can measure 1–128 blocks along a ray. Detect terrain, other Sable structures and liquid surfaces, with held, pulsed or distance-based output. Preview highlights the nearest hit. Existing configurations keep their contact box.
 - Altitude Control picks an eligible controller for the current medium. Look ahead ignores overhead roofs, and the controller limits compensation when vertical travel is blocked. Saved Hold current height modules keep their behavior until you select a different mode. The mode is hidden for new modules. A physics failure suspends only the affected controller.
 - Rays scan only the part of each structure that they intersect. Preview has its own work limit. Incomplete samples preserve the last confirmed contact so recovery does not emit a second pulse.
 - Air-only target tracking holds above open water if a target dives. A submerged tracker can surface when no other controller can take over.
@@ -125,7 +301,7 @@ Changes since the [0.1.440 stable release](releases/0.1.440_EN.md), including th
 - Output buffer holds the last nonzero strength after output falls to zero. It defaults to 0 seconds, applies to Hold, Pulse, Ramp and inverted output at all destinations, and clears immediately on disable or lifecycle cleanup. In Ramp mode, a positive Release ramp duration takes over and lowers the current strength gradually to zero. A trigger during that fall resumes from the current strength. Entries 125 and 135.
 - Create Redstone Link receivers read the strength already held on their frequency when registering, so a signal that was already on can trigger a pulse.
 
-#### Signal Contact Sensor
+#### Contact Sensor
 
 - Detect terrain, other Sable structures, players, mobs or projectiles using a marked box. Set its start distance, local X, Y and Z dimensions, and horizontal and vertical angles. It can hold output or send a timed pulse on first contact, including during a Move Set window. Its own connected parts and projectiles are excluded. Find it beside Target Sensor in the Add Module catalog. Entry 123.
 
@@ -472,7 +648,7 @@ Adds four features to 0.1.452, entries 130–133. See the [release notes](releas
 
 - Auto Facing adds decimal local left/right and up/down aim-origin offsets in blocks, defaulting to 0, with positive values for left/up and a 0.1-block wheel step. Vertical offset follows Vertical tracking. Collision check defaults Off for new modules while saved values, marks and sensor bindings remain intact. Wireless Redstone Output buffer now scrolls by 1 second while retaining typed decimal precision. Manual253.
 
-- Fixed Signal Contact Sensor appearing at the end of the Add catalog. The All list groups purple signals, red weapons and yellow functions; contact detection sits beside Target Sensor with the same order in filtered categories. Personal presets retain their custom order. This changes only client catalog presentation, preserving capability bits, saves and execution order.
+- Fixed Contact Sensor appearing at the end of the Add catalog. The All list groups purple signals, red weapons and yellow functions; contact detection sits beside Target Sensor with the same order in filtered categories. Personal presets retain their custom order. This changes only client catalog presentation, preserving capability bits, saves and execution order.
 
 - Russian localization from Bill-Fasber (PR #5), with maintainer terminology corrections and translations for current modules/settings. The language picker discovers available translations, marks the active language, fits the window and paginates long lists. Russian keys, formatting and manual references join the existing validators. Manual250.
 
@@ -489,7 +665,7 @@ Adds four features to 0.1.452, entries 130–133. See the [release notes](releas
 
 - Fixed Let it Walk! 0.1.5 leg segments remaining after the main creature dies. Death jobs remember the Walker's exact segment IDs and remove them in bounded batches after the main body. Attached independent cores are retired too; defeating a foot core alone does not remove the main body. Normal release preserves legs, and a foot reclaimed under a new creature ID during the delay is protected. Pending attachment cleanup survives world saves and restarts.
 
-- Added the independent Signal Contact Sensor: check terrain, other Sable structures, players, mobs and projectiles; configure Start distance, local XYZ size and angles. Supports Move Set windows, Hold and timed contact pulses, excluding own connected parts and projectiles. Bilingual manual revision 243.
+- Added the independent Contact Sensor: check terrain, other Sable structures, players, mobs and projectiles; configure Start distance, local XYZ size and angles. Supports Move Set windows, Hold and timed contact pulses, excluding own connected parts and projectiles. Bilingual manual revision 243.
 
 - Added an independent administrator blueprint command: `/sablelife blueprint spawn <name> <true|false> [x y z]`, with name completion, default surface placement and optional exact coordinates. Its queue and failure cleanup are separate from module and Arena records.
 - Added `/sablelife help`; bare `/sablelife` also lists every command and its concise purpose. Both manuals document the command workflow. Manual revision 242.

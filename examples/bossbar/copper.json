@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "distance": 64,
+  "normal": {
+    "settings": {
+      "style": 5,
+      "width": 160,
+      "height": 8,
+      "display": 2,
+      "trail": 1,
+      "smooth": 1
+    },
+    "layers": {
+      "background": {
+        "id": "copper:back",
+        "tint": 16777215,
+        "width": 0,
+        "height": 0,
+        "x": 0,
+        "y": 0
+      },
+      "health": {
+        "id": "copper:jade",
+        "tint": 16777215,
+        "width": 0,
+        "height": 0,
+        "x": 0,
+        "y": 0
+      },
+      "trail": {
+        "id": "copper:amber",
+        "tint": 16777215,
+        "width": 0,
+        "height": 0,
+        "x": 0,
+        "y": 0
+      },
+      "frame": {
+        "id": "copper:brass",
+        "tint": 16777215,
+        "width": 172,
+        "height": 14,
+        "x": 0,
+        "y": 0
+      },
+      "icon": {
+        "id": "copper:gem",
+        "tint": 16777215,
+        "width": 14,
+        "height": 14,
+        "x": 0,
+        "y": 0
+      }
+    }
+  },
+  "phases": [
+    {
+      "at": 25,
+      "skin": {
+        "settings": {
+          "style": 1,
+          "flash": 1,
+          "display": 2,
+          "trail": 1
+        },
+        "layers": {}
+      }
+    }
+  ]
+}

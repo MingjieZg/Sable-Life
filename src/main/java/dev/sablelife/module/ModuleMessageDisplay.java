@@ -40,17 +40,35 @@ public final class ModuleMessageDisplay {
         long due;
     }
 
-    private record Audience(ServerLevel level, Vec3 center, double radiusSquared, boolean global, boolean survival, Component name) {
+    // One clock per core, also used by sequences that outlive the core on death.
+    static final class Cooldown {
+        private long last = -MessageProgram.MAX_DURATION;
+        private final Map<UUID, Long> sent = new HashMap<>();
+
+        long reserve(UUID id, MessageLimits limits, long now) {
+            if (limits.ticks() == 0) return now;
+            long ready = (limits.shared() ? last : sent.getOrDefault(id, -(long) MessageProgram.MAX_DURATION)) + limits.ticks();
+            if (ready > now) return ready;
+            last = now;
+            sent.put(id, now);
+            return now;
+        }
+    }
+
+    private final Cooldown cooldown = new Cooldown();
+
+    private record Audience(ServerLevel level, Vec3 center, double radius, boolean global,
+                            boolean survival, boolean control, Component name, UUID id, Cooldown cooldown) {
         static Audience from(ServerLevel level, HeartBlockEntity heart, VirtualModule module) {
-            boolean global = !heart.isSurvivalCore() && !heart.isControlCore() && module.value("messageGlobal") != 0;
-            var center = global ? Vec3.ZERO : SableBodyProbe.toWorld(level, heart.getBlockPos().getCenter());
-            double radius = module.value("messageRadius");
-            return new Audience(level, center, radius * radius, global, heart.isSurvivalCore(), heart.displayName());
+            return new Audience(level, SableBodyProbe.toWorld(level, heart.getBlockPos().getCenter()),
+                    module.value("messageRadius"), module.value("messageGlobal") != 0,
+                    heart.isSurvivalCore(), heart.isControlCore(), heart.displayName(), module.id(),
+                    heart.modules().messages().cooldown);
         }
 
         boolean enabled() {
             return survival ? SableLifeServerConfig.survivalModuleEnabled("message_display")
-                    : SableLifeServerConfig.moduleEnabled(false, "message_display");
+                    : SableLifeServerConfig.moduleEnabled(control, "message_display");
         }
     }
 
@@ -58,11 +76,12 @@ public final class ModuleMessageDisplay {
         void sendNext(MinecraftServer server, long now) {
             if (!audience.enabled()) return;
             var message = messages.get(next);
-            send(audience, message);
-            if (next + 1 < messages.size()) {
+            long ready = send(audience, message, now);
+            int index = ready > now ? next : next + 1;
+            if (index < messages.size()) {
                 deathPlaybacks.computeIfAbsent(server, ignored -> new TreeMap<>())
-                        .computeIfAbsent(now + message.delayAfter(), ignored -> new ArrayList<>())
-                        .add(new DeathPlayback(audience, messages, next + 1));
+                        .computeIfAbsent(ready > now ? ready : now + message.delayAfter(), ignored -> new ArrayList<>())
+                        .add(new DeathPlayback(audience, messages, index));
             }
         }
     }
@@ -100,6 +119,7 @@ public final class ModuleMessageDisplay {
 
     void clear() { playback.clear(); }
     void reset(UUID id) { playback.remove(id); }
+    void removed(UUID id) { reset(id); cooldown.sent.remove(id); }
 
     void tick(HeartBlockEntity heart, List<VirtualModule> modules) {
         if (modules.isEmpty() || !(heart.getLevel() instanceof ServerLevel level)
@@ -107,7 +127,7 @@ public final class ModuleMessageDisplay {
             clear();
             return;
         }
-        long now = level.getGameTime();
+        long now = level.getServer().overworld().getGameTime();
         for (VirtualModule module : modules) {
             if (!HeartModules.status(module, heart).equals("valid")) {
                 reset(module.id());
@@ -126,8 +146,13 @@ public final class ModuleMessageDisplay {
                 }
             }
             if (run.next < run.pending.size() && now >= run.due) {
-                var message = run.pending.get(run.next++);
-                send(Audience.from(level, heart, module), message);
+                var message = run.pending.get(run.next);
+                long ready = send(Audience.from(level, heart, module), message, now);
+                if (ready > now) {
+                    run.due = ready;
+                    continue;
+                }
+                run.next++;
                 if (run.next == run.pending.size()) {
                     run.pending = List.of();
                     run.next = 0;
@@ -144,14 +169,21 @@ public final class ModuleMessageDisplay {
                 .filter(message -> !message.text().getString().isBlank()).toList();
     }
 
-    private static void send(Audience audience, Message message) {
+    private static long send(Audience audience, Message message, long now) {
+        var limits = SableLifeServerConfig.messageLimits(audience.control(), audience.survival());
+        if (message.mode() == MessageProgram.TITLE && !limits.title()) return now;
+        long ready = audience.cooldown().reserve(audience.id(), limits, now);
+        if (ready > now) return ready;
         var level = audience.level();
-        var players = audience.global() ? level.getServer().getPlayerList().getPlayers() : level.players();
+        boolean global = audience.global() && limits.global();
+        double radius = Math.min(audience.radius(), limits.range());
+        if (!global && (!Double.isFinite(radius) || radius < 1)) return now;
+        var players = global ? level.getServer().getPlayerList().getPlayers() : level.players();
         var displayText = message.mode() == MessageProgram.CHAT
                 ? Component.literal("[").append(audience.name()).append("] ").append(message.text())
                 : message.text();
         for (var player : players) {
-            if (!audience.global() && player.distanceToSqr(audience.center()) > audience.radiusSquared()) continue;
+            if (!global && player.distanceToSqr(audience.center()) > radius * radius) continue;
             if (message.mode() == MessageProgram.TITLE) {
                 player.connection.send(new ClientboundSetTitlesAnimationPacket(0, message.duration(), 0));
                 player.connection.send(new ClientboundSetSubtitleTextPacket(message.subtitle()));
@@ -160,5 +192,6 @@ public final class ModuleMessageDisplay {
                 player.displayClientMessage(displayText, message.mode() == MessageProgram.ACTION_BAR);
             }
         }
+        return now;
     }
 }

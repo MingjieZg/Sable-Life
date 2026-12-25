@@ -19,7 +19,7 @@ public final class SurfaceFieldPickerScreen extends Screen {
     @Override protected void init(){
         w=Math.min(460,width-16);h=Math.min(330,height-16);x=(width-w)/2;y=(height-h)/2;
         addRenderableWidget(LifeUiStyle.button(tr("back"),x+w-68,y+8,60,20,this::onClose));
-        String searchKey = allowed.contains("surface_field") ? "field_search" : allowed.contains("sensor") ? "sensor_search" : "summon_search";
+        String searchKey = allowed.contains("surface_field") ? "field_search" : (allowed.contains("sensor") || allowed.contains("sound_sensor")) ? "sensor_search" : "summon_search";
         search=addRenderableWidget(new EditBox(font,x+8,y+36,w-16,20,tr(searchKey)));search.setHint(tr(searchKey));search.setMaxLength(80);search.setValue(query);
         search.setResponder(q->{query=q;page=0;rebuildWidgets();setFocused(search);search.setFocused(true);});
         var choices=modules.stream().filter(m->allowed.contains(m.type())&&(name(m)+" #"+(modules.indexOf(m)+1)).toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))).toList();

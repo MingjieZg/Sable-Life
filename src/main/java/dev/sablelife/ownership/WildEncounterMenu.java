@@ -176,7 +176,7 @@ public final class WildEncounterMenu extends AbstractContainerMenu {
                         if(!selected.equals(settings.getString("File")))return;
                         var rule=encounters.snapshot(dimension,selected);
                         if(settings.contains("Lifetime"))rule.putInt("Lifetime",settings.getInt("Lifetime"));
-                        apply(encounters,rule,WildEncounters.Conditions.readEditor(settings));
+                        apply(encounters,rule,editorConditions(settings,rule));
                         status="saved";ruleRevision++;
                     }
                     case "copy" -> {
@@ -244,7 +244,7 @@ public final class WildEncounterMenu extends AbstractContainerMenu {
                 }
                 case "save_rule","save_preview_rule","save_try_rule" -> {
                     settings.putBoolean("Enabled",rule.getBoolean("Enabled"));
-                    configure(encounters,file,settings,WildEncounters.Conditions.readEditor(settings));
+                    configure(encounters,file,settings,editorConditions(settings,rule));
                     status="saved";
                     if(!operation.equals("save_rule")){
                         boolean preview=operation.equals("save_preview_rule");
@@ -263,6 +263,13 @@ public final class WildEncounterMenu extends AbstractContainerMenu {
             error=failure.getMessage()==null?failure.getClass().getSimpleName():failure.getMessage();
             ruleRevision++;
         }
+    }
+
+    private static WildEncounters.Conditions editorConditions(CompoundTag settings, CompoundTag existing) {
+        // Clients predating the time selector must not reset an existing restriction.
+        if (!settings.contains("Time"))
+            settings.putString("Time", WildEncounters.SpawnTime.load(existing.getCompound("Conditions")).id);
+        return WildEncounters.Conditions.readEditor(settings);
     }
 
     private void apply(WildEncounters encounters, CompoundTag settings, WildEncounters.Conditions conditions) throws IOException{

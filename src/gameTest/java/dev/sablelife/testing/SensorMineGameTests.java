@@ -752,6 +752,66 @@ public final class SensorMineGameTests {
         });
     }
 
+    @GameTest(template = "combat", batch = "sensor_mine_timer", timeoutTicks = 105)
+    public static void TimedMineCountsFromLandingAndUsesDeployedSettings(GameTestHelper h) {
+        var f = fixture(h);
+        h.runAfterDelay(4, () -> {
+            var mine = authorMine(h, f);
+            String key = ModuleFields.MINE_DETONATE_ON_EXPIRY;
+            var legacy = mine.save();
+            legacy.getCompound("Settings").remove(key);
+            h.assertTrue(mine.value(key) == 0 && VirtualModule.load(legacy).value(key) == 0, "Unexpected timer default");
+            var menu = new HeartDashboardMenu(1, f.author().getInventory(), f.core());
+            var edit = new ModuleNetworking.Action(1, f.core().modules().revision(), mine.id(), "edit", key, 1, "");
+            h.assertTrue(action(menu, f.author(), edit) && VirtualModule.load(mine.save()).value(key) == 1,
+                    "Timer did not survive editor packet and save");
+            configure(h, mine, Map.of("mineDeployMode", 1, "mineDeployTime", 16, "mineLifetime", 20,
+                    "mineArmDelay", 35, "minePulse", 6, "blastDamage", 0));
+            activate(h, f);
+            f.power(true);
+            h.startSequence().thenWaitUntil(() -> expectCount(h, f, 1)).thenExecute(() -> {
+                mine.edit(key, 0, "");
+                h.runAfterDelay(32, () -> {
+                    expectCount(h, f, 1);
+                    h.assertTrue(f.pulse() == 0, "Flight counted toward mine lifetime");
+                });
+                h.runAfterDelay(37, () -> {
+                    expectCount(h, f, 0);
+                    h.assertTrue(f.pulse() > 0, "Expiry did not trigger without a target during arming");
+                });
+                h.runAfterDelay(45, () -> {
+                    expectCount(h, f, 0);
+                    h.assertTrue(f.pulse() == 0, "Expired mine repeated its pulse");
+                    h.succeed();
+                });
+            });
+        });
+    }
+
+    @GameTest(template = "combat", batch = "sensor_mine_timer_early", timeoutTicks = 85)
+    public static void EarlyTriggerConsumesTimedMine(GameTestHelper h) {
+        var f = fixture(h);
+        h.runAfterDelay(4, () -> {
+            var mine = authorMine(h, f);
+            configure(h, mine, Map.of(ModuleFields.MINE_DETONATE_ON_EXPIRY, 1, "mineLifetime", 20,
+                    "mineArmDelay", 2, "minePulse", 5, "blastDamage", 0));
+            activate(h, f);
+            f.power(true);
+            h.startSequence().thenWaitUntil(() -> expectCount(h, f, 1)).thenExecute(() -> {
+                var target = mob(h, EntityType.COW, positions(f, mine).getFirst());
+                h.runAfterDelay(5, () -> {
+                    expectCount(h, f, 0);
+                    h.assertTrue(f.pulse() > 0, "Proximity trigger blocked by timer");
+                    target.discard();
+                });
+                h.runAfterDelay(21, () -> {
+                    h.assertTrue(f.pulse() == 0, "Proximity trigger was repeated at expiry");
+                    h.succeed();
+                });
+            });
+        });
+    }
+
     @GameTest(template = "combat", batch = "sensor_mine_expiry_cleanup", timeoutTicks = 100)
     public static void ExpiryDoesNotDetonateOrRecirculateHeldTrigger(GameTestHelper h) {
         var f = fixture(h);

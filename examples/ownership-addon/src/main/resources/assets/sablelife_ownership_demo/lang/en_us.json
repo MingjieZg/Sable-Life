@@ -1,0 +1,4 @@
+{
+  "ownership_demo.denied": "Could not claim core (%s)",
+  "ownership_demo.changed": "You are now this core's owner."
+}

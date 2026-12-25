@@ -12,10 +12,23 @@ public final class NumericWheelSteps {
     private static final Set<String> WHOLE=Set.of("grabCount","slashCount","slashRed","slashGreen","slashBlue","damage","blastDamage","arrows","burn","rolls","density","beamHits","meleeHitLimit","strikeRays","strikeRandomCount","quakeWaves","homingCount","sensorChannel","accumChannel","phaseChannel","resetChannel","redstoneChannel","dispatchWeight","hitThreshold","hitSource","hitChannel","phaseUpper","phaseLower");
     private static final Set<String> BLOCKS=Set.of("moveTargetRange","castTargetRange","slashLength","slashSpeed","sphereDistance","range","radius","innerRadius","targetRange","facingRange","arenaRadius","warningRange","bgmRadius","quakeRange","quakeDetectRange","strikeRange","strikeHeight","strikeStep","beamLength","pullRadius","pullLength","dispatchNear","dispatchFar");
     public static double module(String type,String key,double scale,double minimum){
+        if (type.equals("visual_shockwave") && key.startsWith("heat")) return .1;
+        if (key.startsWith("sprite")) return key.equals("spriteRoll") ? 1 : .05;
+        if (type.equals("velocity_sensor")) return key.equals("velLimit") || key.equals("velFull") ? .1 : 1;
+        if (type.equals("sound_sensor") || type.equals("chat_sensor") || type.equals("change_owner")) return scale == 20 ? .05 : 1;
+        if (type.equals(VirtualModule.MOB_MODEL)) {
+            if (key.startsWith("modelScale") || key.equals("pilotMultiplier") || key.startsWith("hitbox")) return .05;
+            if (Set.of("modelX","modelY","modelZ").contains(key)) return .05;
+            if (key.startsWith("displayRot")) return 5;
+            return 1;
+        }
         if (ModuleFields.signalStrengthField(key)) return 1;
         if (type.equals("armor") && Set.of(ArmorWeakPoint.RADIUS, ArmorWeakPoint.OFFSET_U, ArmorWeakPoint.OFFSET_V).contains(key)) return .05;
         if(type.equals("auto_facing")&&(key.equals("facingOffsetLeft")||key.equals("facingOffsetUp")))return .1;
         if(type.equals("wireless_redstone")&&key.equals("redstoneBufferTime"))return 1;
+        if (type.equals("target_state_sensor") || type.equals("relative_follow"))
+            return scale == 20 ? .05 : key.equals("followTolerance") ? .05 : key.startsWith("follow") ? .25 : 1;
+        if (type.equals("ender_dodge")) return scale == 20 ? .05 : key.equals("dodgeDistance") ? .5 : 1;
         if (type.equals(VirtualModule.STEP_ASSIST)) return scale == 20 || key.equals(ModuleFields.STEP_EXTRA) ? .05 : .25;
         if (type.equals("altitude_control")) return switch (key) {
             case "altPeriod", "altTolerance", "altAmplitude", "altRise", "altFall", "altAccel" -> .1;
@@ -76,6 +89,13 @@ public final class NumericWheelSteps {
             case "minePulse", "mineArmDelay", "displaySize", "displayX", "displayY", "displayZ" -> .05;
             default -> scale != 1 ? .1 : 1;
         };
+        if(type.equals("particles")) {
+            if(key.startsWith("particleAngle") || key.equals("particleSpin") || key.equals("particleArcAngle"))return 5;
+            if(key.equals("particleGravity") || key.equals("particleNoise"))return .01;
+            if(key.equals("particleAccel"))return 1;
+        }
+        if(key.equals("surfaceLift"))return .01;
+        if(Set.of("spreadSpeed","spreadAmount","spreadSlowdown","spreadDistance","spreadMultiplier","spreadFalloff").contains(key))return 1;
         if(type.equals("freeze")&&Set.of("freezeHeight","fieldLength","fieldWidth").contains(key))return 1;
         if(scale!=1)return .1;
         if(WHOLE.contains(key)||BLOCKS.contains(key)||key.endsWith("Radius")&&minimum>=1)return 1;
@@ -87,6 +107,7 @@ public final class NumericWheelSteps {
         if(DeathPresentation.OFFSET_Y.equals(key))return .5;
         if(key.equals(CoreOverrideSettings.CHARGE)||key.equals(CoreOverrideSettings.DURATION)||key.equals(CoreOverrideSettings.COOLDOWN)
                 ||key.equals(CoreOverrideSettings.OUTPUT_CHANNEL)||key.equals("crushDisableChannel"))return 1;
+        if(key.startsWith("immune"))return .05;
         if(key.equals("knockbackResistance")||key.equals("health")||key.equals("defenseThreshold")||key.equals("regen")||key.equals("regenPercent"))return 5;
         if(key.equals("limbCleanupDelay")||key.equals("voidDeathHeight")||key.equals("regenDelay")||key.equals("deathEffectRadius"))return 1;
         if(key.equals("xp")||key.equals("defenseMaximum")||key.endsWith("Count"))return 1;

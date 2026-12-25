@@ -12,7 +12,7 @@ import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import java.util.*;
 
-/** One active facing controller per connected machine, shared with Travel; Teleport keeps exclusive pose ownership. */
+/** One active facing controller per axis, shared with Travel; Teleport keeps exclusive pose ownership. */
 public final class ModuleAutoFacing {
     private final Map<UUID,String> states=new HashMap<>();private long tick=Long.MIN_VALUE;
     private static final class FacingLock {
@@ -30,6 +30,7 @@ public final class ModuleAutoFacing {
         return ModuleTargets.matches(target,module);
     }
     public static LivingEntity selectTarget(ServerLevel level,HeartBlockEntity heart,VirtualModule module,Vec3 pivot){
+        if (module.usesSound()) return null;
         if (module.value("facingSource") == 1) {
             var shared = heart.modules().events().previewSensorAim(heart, module.facingSensorId());
             var target = shared == null || !shared.visible() ? null : linkedTarget(level, heart, module, shared);
@@ -67,6 +68,11 @@ public final class ModuleAutoFacing {
             if (aim == null || SightMemory.enabled(module)
                     && !SensorGeometry.commandVisible(level, heart, pivot, aim.point(), order.lifeId())) return null;
             return aim.point();
+        }
+        if (module.usesSound()) {
+            memories.remove(module.id());
+            sourceLinks.remove(module.id());
+            return heart.modules().sounds().destination(heart,module,true);
         }
         if (module.value("facingSource") == 1) {
             memories.remove(module.id());
@@ -167,18 +173,24 @@ public final class ModuleAutoFacing {
 
     public void tick(HeartBlockEntity heart,boolean movementBusy){tick(heart,movementBusy,false);}
     public void tick(HeartBlockEntity heart,boolean movementBusy,boolean preserveTranslation){
-        tick(heart,movementBusy,preserveTranslation,false);
+        tick(heart,movementBusy,preserveTranslation,false,false);
     }
-    void tick(HeartBlockEntity heart,boolean movementBusy,boolean preserveTranslation,boolean pitchClaimed){
+    void tick(HeartBlockEntity heart,boolean movementBusy,boolean preserveTranslation,boolean yawClaimed,boolean pitchClaimed){
         if(!(heart.getLevel() instanceof ServerLevel level))return;
         if(!heart.operational()||!heart.wireless().master()){clear();return;}
         if (revision != heart.modules().revision()) { memories.clear(); sourceLinks.clear(); }
         revision = heart.modules().revision();
-        if(tick==level.getGameTime())return;tick=level.getGameTime();boolean controlled=false;var keep=new HashSet<UUID>();
+        if(tick==level.getGameTime())return;tick=level.getGameTime();var keep=new HashSet<UUID>();
+        Quaterniond pending=null;
+        Vec3 pendingPivot=null;
+        List<LinearMovementGeometry.Body> bodies=null, destination=null;
+        boolean checkCollision=false;
         var hover = heart.modules().hoverAnchor();
         var locks = hover.locks();
         for(var module:heart.modules().all()){
-            if(!module.type().equals("auto_facing"))continue;keep.add(module.id());
+            boolean follow = module.type().equals(RelativeFollow.TYPE);
+            if(follow ? heart.modules().follow().direction(module)==null : !module.type().equals("auto_facing"))continue;
+            keep.add(module.id());
             boolean horizontal = module.value("facingHorizontal") == 1;
             boolean vertical = module.value("facingVertical") == 1;
             if ((!horizontal && !vertical) || !HeartModules.triggered(module, heart)) {
@@ -187,24 +199,30 @@ public final class ModuleAutoFacing {
                 states.put(module.id(), !horizontal && !vertical ? "axes_off" : "idle");
                 continue;
             }
-            horizontal &= !locks.yaw();
+            boolean controlled=(!horizontal || yawClaimed) && (!vertical || pitchClaimed);
+            horizontal &= !locks.yaw() && !yawClaimed;
             vertical &= !locks.pitch() && !pitchClaimed;
-            if (!horizontal && !vertical) { states.put(module.id(),"busy"); continue; }
+            if (!horizontal && !vertical && !controlled) { states.put(module.id(),"busy"); continue; }
             if ((movementBusy || controlled) && !memories.containsKey(module.id()) && !sourceLinks.containsKey(module.id())) { states.put(module.id(), "busy"); continue; }
             var center=SableBodyProbe.toWorld(level,heart.getBlockPos().getCenter());
-            var target=facingPoint(level,heart,module,center);
+            var aim=follow ? null : facingPoint(level,heart,module,center);
             var pivot=hover.active() ? hover.rotationPivot(heart) : center;
             if (pivot==null) { states.put(module.id(),"blocked"); continue; }
             if(movementBusy||controlled){states.put(module.id(),"busy");continue;}
-            if(target==null){states.put(module.id(),"no_target");continue;}controlled=true;
+            var target=follow ? pivot.add(heart.modules().follow().direction(module)) : aim;
+            if(target==null){states.put(module.id(),"no_target");continue;}
+            yawClaimed |= horizontal;
+            pitchClaimed |= vertical;
             var anchor=module.anchors().getFirst();var marked=anchor.body(heart);if(marked==null)continue;
             var orientation=new Quaterniond(marked.logicalPose().orientation());
+            if (pending!=null) orientation.premul(pending);
             var localFront=Vec3.atLowerCornerOf(anchor.face().getNormal());
             var front=ContactBox.rotate(orientation,localFront);
             if(!vertical&&front.x*front.x+front.z*front.z<1e-8){states.put(module.id(),"front_invalid");continue;}
-            var bodies=LinearMovementGeometry.capture(heart);if(bodies.isEmpty()){states.put(module.id(),"blocked");continue;}
+            if (bodies==null) bodies=LinearMovementGeometry.capture(heart);
+            if(bodies.isEmpty()){states.put(module.id(),"blocked");continue;}
             double radius=AutoFacingGeometry.radius(bodies,pivot);
-            double degrees=module.value("facingCollision")==0?module.value("facingSpeed")/20:Math.min(module.value("facingSpeed")/20,Math.toDegrees(4/radius));
+            double degrees=(!follow && module.value("facingCollision")==0)?module.value("facingSpeed")/20:Math.min(module.value("facingSpeed")/20,Math.toDegrees(4/radius));
             var desired = target.subtract(pivot);
             Quaterniond turn;
             if (!horizontal) {
@@ -218,7 +236,10 @@ public final class ModuleAutoFacing {
             }
             if (turn == null) { states.put(module.id(), "offset_unreachable"); continue; }
             double angle=2*Math.acos(Math.min(1,Math.abs(turn.w)));if(angle<1e-5){states.put(module.id(),"tracking");continue;}
-            boolean clear=module.value("facingCollision")==0||AutoFacingGeometry.clearTurn(level,bodies,pivot,turn,radius),verticalBlocked=false;
+            boolean collision=follow || module.value("facingCollision")!=0 || checkCollision;
+            if (pending!=null) turn.mul(pending);
+            boolean clear=!collision || (pending==null ? AutoFacingGeometry.clearTurn(level,bodies,pivot,turn,radius)
+                    : AutoFacingGeometry.clearCombinedTurn(level,bodies,pivot,turn,radius)),verticalBlocked=false;
             if(!clear && vertical && horizontal){
                 // A blocked pitch must not veto an otherwise safe horizontal turn.
                 var horizontalOffset=AutoFacingGeometry.aimOffset(orientation,localFront,module.value("facingOffsetLeft"),0);
@@ -232,10 +253,24 @@ public final class ModuleAutoFacing {
             if(!clear||physics==null){states.put(module.id(),CollisionWorkBudget.exhausted(level)?"budget":"blocked");continue;}
             var rotated=AutoFacingGeometry.rotated(bodies,pivot,turn);
             if(!LinearMovementGeometry.loadedDestination(level,rotated)){states.put(module.id(),"blocked");continue;}
-            for(var body:rotated){var velocity=(preserveTranslation?physics.getPipeline().getLinearVelocity(body.body(),new Vector3d()):new Vector3d(body.body().latestLinearVelocity));physics.getPipeline().resetVelocity(body.body());physics.getPipeline().teleport(body.body(),body.position(),body.rotation());physics.getPipeline().addLinearAndAngularVelocity(body.body(),velocity,new Vector3d());}
-            heart.modules().movementTurned(heart,pivot,turn);
-            dev.sablelife.ownership.LoadedCoreIndex.geometryChanged(level);
+            pending=turn;
+            pendingPivot=pivot;
+            destination=rotated;
+            checkCollision=collision;
             states.put(module.id(),verticalBlocked?"vertical_blocked":"tracking");
-        }states.keySet().retainAll(keep);memories.keySet().retainAll(keep);sourceLinks.keySet().retainAll(keep);
+        }
+        if (pending!=null) {
+            var pipeline=dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem.get(level).getPipeline();
+            for (var body:destination) {
+                var velocity=preserveTranslation ? pipeline.getLinearVelocity(body.body(),new Vector3d())
+                        : new Vector3d(body.body().latestLinearVelocity);
+                pipeline.resetVelocity(body.body());
+                pipeline.teleport(body.body(),body.position(),body.rotation());
+                pipeline.addLinearAndAngularVelocity(body.body(),velocity,new Vector3d());
+            }
+            heart.modules().movementTurned(heart,pendingPivot,pending);
+            dev.sablelife.ownership.LoadedCoreIndex.geometryChanged(level);
+        }
+        states.keySet().retainAll(keep);memories.keySet().retainAll(keep);sourceLinks.keySet().retainAll(keep);
     }
 }

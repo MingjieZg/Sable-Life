@@ -9,6 +9,51 @@ import org.objectweb.asm.tree.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WeaponMixinContractTest {
+    @Test void arsRequiresBothDispatchSignatures() {
+        String base = "com/hollingsworth/arsnouveau/api/spell/AbstractEffect";
+        String harm = "com/hollingsworth/arsnouveau/common/spell/effect/EffectHarm";
+        var classes = new HashMap<String,byte[]>();
+        assertFalse(check("ArsHarmMixin",base,classes).compatible());
+        classes.put(base, effectStub(base,WeaponMixinContract.ARS_BLOCK,WeaponMixinContract.ARS_RESOLVE));
+        classes.put(harm, effectStub(harm,WeaponMixinContract.ARS_ENTITY));
+        assertTrue(check("ArsHarmMixin",base,classes).compatible());
+        classes.put(harm, effectStub(harm,"onResolveEntity()V"));
+        assertFalse(check("ArsHarmMixin",base,classes).compatible());
+        classes.put(harm, effectStub(harm,WeaponMixinContract.ARS_ENTITY,WeaponMixinContract.ARS_BLOCK));
+        assertFalse(check("ArsHarmMixin",base,classes).compatible());
+    }
+
+    @Test void arsAreaHooksRejectMissingOrChangedQueries() {
+        String target = "com/hollingsworth/arsnouveau/common/entity/EntityEvokerFangs";
+        var node = new ClassNode();
+        new ClassReader(effectStub(target, "tick()V")).accept(node,0);
+        var query = new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "net/minecraft/world/level/Level",
+                "getEntitiesOfClass","(Ljava/lang/Class;Lnet/minecraft/world/phys/AABB;)Ljava/util/List;",false);
+        assertFalse(ArsContracts.matches("ArsFangsMixin",node,k -> null));
+        node.methods.getFirst().instructions.insert(query);
+        assertTrue(ArsContracts.matches("ArsFangsMixin",node,k -> null));
+        assertFalse(ArsContracts.matches("ArsLightningMixin",node,k -> null));
+        assertFalse(ArsContracts.matches("ArsRocketMixin",node,k -> null));
+        query.desc = "(Ljava/lang/Class;)Ljava/util/List;";
+        assertFalse(ArsContracts.matches("ArsFangsMixin",node,k -> null));
+    }
+
+    private static byte[] effectStub(String name,String... methods) {
+        var out = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        out.visit(Opcodes.V21,Opcodes.ACC_PUBLIC,name,null,name.endsWith("/EffectHarm")
+                ? "com/hollingsworth/arsnouveau/api/spell/AbstractEffect" : "java/lang/Object",null);
+        for (var signature : methods) {
+            int i = signature.indexOf('(');
+            var m = out.visitMethod(Opcodes.ACC_PUBLIC,signature.substring(0,i),signature.substring(i),null,null);
+            m.visitCode();
+            m.visitInsn(Opcodes.RETURN);
+            m.visitMaxs(0,0);
+            m.visitEnd();
+        }
+        out.visitEnd();
+        return out.toByteArray();
+    }
+
     private static Map<String,byte[]> installed() throws Exception {
         var classes=new HashMap<String,byte[]>();
         try(var paths=Files.list(Path.of(".dev/test-mods"))){
@@ -37,6 +82,22 @@ class WeaponMixinContractTest {
         hooks.forEach((hook,target)->assertTrue(check(hook,target,classes).compatible(),hook+": "+check(hook,target,classes).reason()));
         assertTrue(check("CannonBodyDamageMixin","rbasamoyai/createbigcannons/munitions/autocannon/AbstractAutocannonProjectile",classes).compatible());
         assertTrue(check("CannonMountCleanupMixin","rbasamoyai/createbigcannons/cannon_control/fixed_cannon_mount/FixedCannonMountBlockEntity",classes).compatible());
+    }
+    @Test void cannonReceiverRequiresNativeDamageMethod() throws Exception {
+        String target="rbasamoyai/createbigcannons/munitions/AbstractCannonProjectile";
+        var classes=installed();
+        assertFalse(check("CannonReceiverMixin",target,Map.of()).compatible());
+        assertTrue(check("CannonReceiverMixin",target,classes).compatible());
+        edit(classes,target,node->node.methods.removeIf(m->m.name.equals("getEntityDamage")));
+        assertFalse(check("CannonReceiverMixin",target,classes).compatible());
+    }
+    @Test void taczBoundsRequireNativeHelper() throws Exception {
+        String target="com/tacz/guns/util/HitboxHelper";
+        var classes=installed();
+        assertFalse(check("TaczReceiverBoundsMixin",target,Map.of()).compatible());
+        assertTrue(check("TaczReceiverBoundsMixin",target,classes).compatible());
+        edit(classes,target,node->node.methods.removeIf(m->m.name.equals("getFixedBoundingBox")));
+        assertFalse(check("TaczReceiverBoundsMixin",target,classes).compatible());
     }
     @Test void missingModsAreSkipped(){
         assertFalse(check("TaczBodyDamageMixin",BULLET,Map.of()).compatible());

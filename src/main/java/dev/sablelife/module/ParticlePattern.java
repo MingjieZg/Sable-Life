@@ -28,6 +28,8 @@ public final class ParticlePattern {
             half = dev.sablelife.module.ModuleCombat.halfSize(heart, module);
         } else local = local.add(Vec3.atLowerCornerOf(anchor.face().getNormal()).scale(.55));
         if(module.value("particlePattern")<=1){half=expandedHalf(module,half,forward);local=local.add(forward.scale(module.value("particleExpandLength")/2));}
+        rotation.rotateXYZ(Math.toRadians(module.value("particleAngleX")), Math.toRadians(module.value("particleAngleY")),
+                Math.toRadians(module.value("particleAngleZ")));
         var center = body.logicalPose().transformPosition(local).add(ContactBox.rotate(rotation, forward).scale(module.value("startDistance")));
         return new Frame(center, rotation, half, forward);
     }
@@ -42,11 +44,17 @@ public final class ParticlePattern {
         return switch(key) {
             case "particleExpandLength","particleExpandWidth","particleExpandHeight" -> shape<=1;
             case "particleRadius" -> shape==3||shape==4;
+            case "particleStartRadius" -> shape>=5 && (travels(m) || shape==10);
+            case "particleEndRadius" -> shape>=5;
+            case "particleArcAngle" -> shape==6 || shape==7;
+            case "particleTurns" -> shape==8 || shape==9;
+            case "particleSpin" -> shape>=3;
+            case "particleAccel", "particleGravity", "particleNoise" -> travels(m);
             case "particleRingHeight" -> shape==3;
-            case "particleLength" -> shape==2;
+            case "particleLength" -> shape==2 || shape==5 || shape==6 || shape==8 || shape==9;
             case "particleLineMode" -> shape==2&&m.value("particlePropagation")==0;
             case "particleFill" -> shape==4&&!travels(m);
-            case "particlePropagation" -> shape>=2;
+            case "particlePropagation" -> shape>=2 && shape!=5 && shape!=6 && shape!=8 && shape!=9;
             case "particleSpeed" -> travels(m);
             case "particleDistribution" -> (shape!=1||expanded(m))&&!(shape==2&&travels(m));
             case "drift" -> !travels(m);
@@ -54,7 +62,13 @@ public final class ParticlePattern {
         };
     }
     public static boolean spray(VirtualModule m) { return m.value("particlePattern") == 2 && m.value("particleLineMode") == 1; }
-    public static boolean travels(VirtualModule m){return m.value("particlePattern")>=2&&(m.value("particlePropagation")!=0||spray(m));}
+    public static boolean travels(VirtualModule m) {
+        return switch ((int)m.value("particlePattern")) {
+            case 5,6,8,9 -> true;
+            case 2,3,4,7,10,11 -> m.value("particlePropagation")!=0 || spray(m);
+            default -> false;
+        };
+    }
     public static ParticleTravelPacket travel(VirtualModule m,ModuleParticles.Entry particle,Vec3 center,Quaterniond rotation,Vec3 forward,int index,int count,RandomSource random){
         int shape=(int)m.value("particlePattern");
         var sampled=shape==2?forward.scale(m.value("particleLength")):sample(m,Vec3.ZERO,forward,index,count,random);
@@ -66,7 +80,7 @@ public final class ParticlePattern {
         double distance=shape==2?m.value("particleLength"):m.value("particleRadius");
         int ticks=Math.clamp((int)Math.ceil(distance/m.value("particleSpeed")),1,12800);
         int life=particle.ticks()==0?ticks+1:Math.min(particle.ticks(),ticks+1);
-        return new ParticleTravelPacket(particle.id(),reverse?edge:origin,reverse?origin:edge,ticks,life,particle.size(),particle.color());
+        return new ParticleTravelPacket(particle.id(),reverse?edge:origin,reverse?origin:edge,ticks,life,particle.size(),particle.color(),SurfaceSpread.of(m));
     }
     public static void emit(net.minecraft.server.level.ServerLevel level,VirtualModule m,ModuleParticles.Entry particle,Vec3 center,Quaterniond rotation,Vec3 forward,int index,int count,RandomSource random,ServerPlayer only){
         if(travels(m)){
@@ -84,7 +98,8 @@ public final class ParticlePattern {
         return switch ((int) m.value("particlePattern")) {
             case 0,1 -> frame.half.length(); case 2 -> travels(m)&&m.value("particlePropagation")!=2 ? 0 : m.value("particleLength");
             case 3 -> Math.hypot(m.value("particleRadius"),m.value("particleRingHeight"));
-            case 4 -> m.value("particleRadius"); default -> 0;
+            case 4 -> m.value("particleRadius");
+            default -> Math.max(m.value("particleStartRadius"),m.value("particleEndRadius"));
         };
     }
     /** Random sphere interiors are uniform by volume, rather than clustered at the center. */
@@ -93,6 +108,11 @@ public final class ParticlePattern {
         double fraction = (index + .5) / Math.max(1, count);
         double angle = stochastic ? random.nextDouble() * Math.PI * 2 : index * Math.PI * (3 - Math.sqrt(5));
         int shape = (int) m.value("particlePattern");
+        if(shape>=5) {
+            if (!travels(m)) return ParticleCurve.placed(m, forward,index,count,random);
+            var curve=ParticleCurve.create(m,null,Vec3.ZERO,new Quaterniond(),forward,index,count,random);
+            return curve.point((index+.5)*curve.ticks()/count);
+        }
         if(shape==1&&half.lengthSqr()==0)return Vec3.ZERO;
         if (shape == 0 || shape == 1) {
             if (stochastic) return new Vec3((random.nextDouble()*2-1)*half.x, (random.nextDouble()*2-1)*half.y, (random.nextDouble()*2-1)*half.z);
@@ -152,15 +172,15 @@ public final class ParticlePattern {
                 double angle=Math.PI*2*i/32;var a=plane==2?up:side;var b=plane==0?up:forward;
                 outline(player,frame.center.add(ContactBox.rotate(frame.rotation,a.scale(Math.cos(angle)*radius).add(b.scale(Math.sin(angle)*radius)))));
             }
+        } else if (shape>=5) {
+            var rng=RandomSource.create(10);
+            for (int i=0;i<48;i++) {
+                var offset=sample(m,frame.half(),forward,i,48,rng);
+                outline(player,frame.center.add(ContactBox.rotate(frame.rotation(),offset)));
+            }
         } else outline(player,frame.center);
-        int count=Math.min(Math.min(32,(int)m.value("density")),256/Math.max(1,m.particles().size()));var random=player.level().random;
-        // Only the requesting player receives actual effect particles during Preview.
-        for(var original:m.particleEntries())for(int i=0;i<count;i++) {
-            if(travels(m)){emit((net.minecraft.server.level.ServerLevel)player.level(),m,original,frame.center,frame.rotation,forward,i,count,random,player);continue;}
-            var position=frame.center.add(ContactBox.rotate(frame.rotation,sample(m,frame.half,forward,i,count,random)));
-            var velocity=velocity(m,frame.rotation,forward,random);var style=emissionStyle(m,original);
-            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new ModuleNetworking.ParticleVisual(style.id(),position,0,velocity,1,style.ticks(),style.size(),style.color()));
-        }
+        int count=Math.min((int)m.value("density"),256/Math.max(1,m.particles().size()));
+        ParticleBurst.send((net.minecraft.server.level.ServerLevel)player.level(),m,frame,frame.center,frame.rotation,count,player);
         player.displayClientMessage(net.minecraft.network.chat.Component.translatable("dashboard.sablelife.particle_pattern_help"),true);
     }
     private ParticlePattern() {}

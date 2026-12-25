@@ -15,7 +15,7 @@ import java.util.*;
 @EventBusSubscriber(modid="sablelife_tests",value=Dist.CLIENT)
 public final class ManualColorsClientPreview {
     private static final Screen PARENT=new Screen(Component.literal("Manual colors preview")){};
-    private static final String[] CHAPTERS=Boolean.getBoolean("sablelife.briefManualPreview")?new String[]{"core","wireless_channels","move_set"}:new String[]{"getting_started","wireless_channels","arrow","visual_shockwave"};
+    private static final String[] CHAPTERS=Boolean.getBoolean("sablelife.briefManualPreview")?new String[]{"core","wireless_channels","move_set","auto_facing","signal_turn","relative_follow"}:new String[]{"getting_started","wireless_channels","arrow","visual_shockwave"};
     private static int phase,ticks,chapterTabs;private static String language="";private static ManualScreen screen;
     private static java.util.concurrent.CompletableFuture<?> reload;
     private static java.lang.reflect.Field field(String key)throws Exception{var f=ManualScreen.class.getDeclaredField(key);f.setAccessible(true);return f;}
@@ -87,7 +87,7 @@ public final class ManualColorsClientPreview {
             String chapter=CHAPTERS[phase%CHAPTERS.length];
             screen=new ManualScreen(PARENT,chapter);mc.setScreen(screen);ticks=0;
             if(phase%CHAPTERS.length==0){audit();screen=new ManualScreen(PARENT,chapter);mc.setScreen(screen);}
-            field("tab").setInt(screen,0);screen.init(mc,mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight());return;
+            field("tab").setInt(screen,chapter.equals("auto_facing")?1:0);screen.init(mc,mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight());return;
         }
         if(++ticks==12){var folder=mc.gameDirectory.toPath().resolve("screenshots");java.nio.file.Files.createDirectories(folder);
             String chapter=CHAPTERS[phase%CHAPTERS.length];

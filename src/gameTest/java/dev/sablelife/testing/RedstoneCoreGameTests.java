@@ -67,16 +67,97 @@ public final class RedstoneCoreGameTests {
     @GameTest(template="combat",batch="redstone_legacy_retention")
     public static void LegacyModulesRemainStoredWithoutRunning(GameTestHelper h){
         var core=fixture(h,false);var author=player(h,core);var menu=new HeartDashboardMenu(1,author.getInventory(),core);
-        var legacy=core.modules().add("sound");legacy.edit("ambient",0,"minecraft:entity.ravager.roar");legacy.anchors(List.of(ModuleAnchor.create(core,core.getBlockPos(),Direction.NORTH)));
-        var before=legacy.text("ambient");RedstoneCorePolicy.sanitize(core);
-        h.assertTrue(core.modules().find(legacy.id())==legacy&&!legacy.enabled()&&legacy.text("ambient").equals(before),"Legacy configuration lost");
+        var legacy=core.modules().add("melee");legacy.edit("name",0,"Legacy melee");legacy.anchors(List.of(ModuleAnchor.create(core,core.getBlockPos(),Direction.NORTH)));
+        var before=legacy.text("name");RedstoneCorePolicy.sanitize(core);
+        h.assertTrue(core.modules().find(legacy.id())==legacy&&!legacy.enabled()&&legacy.text("name").equals(before),"Legacy configuration lost");
         legacy.edit("enabled",1,"");core.modules().tick(core);
         h.assertTrue(!HeartModules.triggered(legacy,core)&&core.modules().events().emittedSounds()==0,"Legacy module bypassed runtime restriction");
         h.assertTrue(!menu.action(author,core.modules().revision(),legacy.id(),"copy","",0,""),"Forbidden legacy module copied");
         h.assertTrue(menu.action(author,core.modules().revision(),legacy.id(),"remove","",0,""),"Legacy module could not be removed");h.succeed();
     }
+    @GameTest(template="combat",batch="redstone_move_import")
+    public static void importedLifeRulesDoNotBlockRedstoneMoves(GameTestHelper h) {
+        var core = fixture(h,false);
+        var player = player(h,core);
+        var source = new HeartBlockEntity(core.getBlockPos(), SableLife.HEART.get().defaultBlockState());
+        source.setLevel(h.getLevel());
+        var relay = source.modules().add("wireless_redstone");
+        var table = source.modules().add("move_set");
+        var set = table.moveSet();
+        h.assertTrue(set.edit("add",0,"",source.modules()) && set.edit("action_add",0,"0|"+relay.id(),source.modules()), "Source setup");
+        var rules = set.get(0).config();
+        rules.edit("dispatchDamage",1,"");
+        rules.edit("dispatchDamageScope",1,"");
+        rules.edit("phaseLower",80,"");
+        rules.edit("dispatchStageLimit",1,"");
+        rules.edit("target",1,"");
+        h.assertTrue(core.pasteConfiguration(player, source.copyConfiguration()), "Life to redstone import failed");
+        var output = core.modules().all().getFirst();
+        output.anchors(List.of(ModuleAnchor.create(core,core.getBlockPos().east(),Direction.UP)));
+        var imported = core.modules().all().getLast();
+        var menu = new HeartDashboardMenu(1,player.getInventory(),core);
+        var move = imported.moveSet().get(0);
+        h.assertTrue(move.config().damageEnabled() && move.config().value("dispatchStageLimit")==1
+                && move.config().value("phaseLower")==80, "Import discarded original settings");
+        for (String key : List.of("phaseUpper","phaseLower","dispatchStageLimit","dispatchDamage","dispatchDamageScope","damage_clear"))
+            h.assertTrue(!menu.action(player,core.modules().revision(),imported.id(),"move_set",key,0,"0"),"Life-only edit "+key);
+        h.assertTrue(menu.action(player,core.modules().revision(),imported.id(),"move_set","dispatchFar",6,"0"), "Stale damage locked Auto targeting");
+        var runtime = new ModuleMoveSet();
+        runtime.tick(core);
+        h.assertTrue(!runtime.powered(output.id()),"Auto found a target with only life conditions");
+        var cow = EntityType.COW.create(h.getLevel());
+        cow.setNoAi(true); cow.setNoGravity(true);
+        cow.setPos(ModuleArena.corePosition(core).add(0,0,3));
+        h.getLevel().addFreshEntity(cow);
+        runtime.tick(core);
+        h.assertTrue(runtime.powered(output.id()),"Imported damage blocked target selection: "+runtime.snapshot(imported,core));
+        var row = runtime.snapshot(imported,core).getList("Rows",10).getCompound(0);
+        h.assertTrue(!row.contains("DamageProgress") && row.getString("Status").equals("ready"),"Life-only diagnostics blocked move");
+        h.assertTrue(menu.action(player,core.modules().revision(),imported.id(),"move_set","dispatchTargetGate",3,"0"),"Absence edit refused");
+        runtime = new ModuleMoveSet();
+        runtime.tick(core);
+        h.assertTrue(!runtime.powered(output.id()), "No-target move ran with cow present");
+        cow.discard();
+        runtime.tick(core);
+        h.assertTrue(runtime.powered(output.id()), "No-target move failed after cow left");
+        for (int mode : List.of(2,1,0)) {
+            h.assertTrue(menu.action(player,core.modules().revision(),imported.id(),"edit","ignoreConditions",mode,""), "Mode rejected "+mode);
+            h.assertTrue(ModuleMoveSet.ruleLocked(imported,"dispatchNear",true)==(mode!=0)
+                    && ModuleMoveSet.ruleLocked(imported,"dispatchDamage",true)
+                    && ModuleMoveSet.ruleLocked(imported,"dispatchStageLimit",true), "Mode permissions "+mode);
+        }
+        h.assertTrue(menu.action(player,core.modules().revision(),imported.id(),"move_set","selection_mode",1,"0")
+                && menu.action(player,core.modules().revision(),imported.id(),"move_set","dispatchTargetGate",2,"0"),
+                "Cannot configure target-free priority move");
+        h.assertTrue(ModuleMoveSet.ruleLocked(imported,move,"dispatchInterrupt",true)
+                && !menu.action(player,core.modules().revision(),imported.id(),"move_set","dispatchInterrupt",1,"0"),
+                "Imported damage or phase limit enabled an unconditional interrupt");
+        h.assertTrue(menu.action(player,core.modules().revision(),imported.id(),"move_set","dispatchTargetGate",1,"0")
+                && menu.action(player,core.modules().revision(),imported.id(),"move_set","dispatchInterrupt",1,"0"),
+                "Explicit target condition could not interrupt");
+        h.assertTrue(!menu.action(player,core.modules().revision(),imported.id(),"edit","ignoreConditions",3,""),
+                "Invalid condition mode accepted");
+        for (int mode : List.of(0,2,1,0)) {
+            if (imported.value("ignoreConditions") != mode)
+                h.assertTrue(menu.action(player,core.modules().revision(),imported.id(),"edit","ignoreConditions",mode,""), "Mode switch");
+            var selection = new ModuleMoveSet();
+            selection.tick(core);
+            h.assertTrue(selection.powered(output.id()) == (mode!=0), "Wrong target requirement in mode "+mode);
+            h.assertTrue(ModuleMoveSet.ruleLocked(imported,move,"dispatchInterrupt",true) == (mode!=0),
+                    "Hidden conditions allowed interrupt in mode "+mode);
+        }
+        var saved = core.saveWithoutMetadata(h.getLevel().registryAccess());
+        var restored = new HeartBlockEntity(core.getBlockPos(),core.getBlockState());
+        restored.loadWithComponents(saved,h.getLevel().registryAccess());
+        h.assertTrue(restored.modules().all().getLast().value("ignoreConditions")==0,"Explicit Check all was migrated");
+        saved.remove("RedstoneMoveConditions");
+        restored.loadWithComponents(saved,h.getLevel().registryAccess());
+        h.assertTrue(restored.modules().all().getLast().value("ignoreConditions")==2,"Legacy target-free selection lost");
+        h.succeed();
+    }
+
     @GameTest(template="combat",batch="redstone_move_set")
-    public static void MoveSetForcesTargetFreeSelection(GameTestHelper h){
+    public static void MoveSetSupportsTargetFreeSelection(GameTestHelper h){
         var core=fixture(h,false);var author=player(h,core);var menu=new HeartDashboardMenu(1,author.getInventory(),core);
         var relay=core.modules().add("wireless_redstone");
         relay.anchors(List.of(ModuleAnchor.create(core,core.getBlockPos().east(),Direction.UP)));
@@ -86,7 +167,7 @@ public final class RedstoneCoreGameTests {
         h.assertTrue(menu.action(author,core.modules().revision(),table.id(),"move_set","add",0,""),"Move editor rejected");
         h.assertTrue(menu.action(author,core.modules().revision(),table.id(),"move_set","action_add",0,"0|"+relay.id()),"Relay could not be scheduled");
         table.moveSet().get(0).config().edit("phaseUpper",1,"");
-        h.assertTrue(!menu.action(author,core.modules().revision(),table.id(),"edit","ignoreConditions",0,""),"Ignore conditions was editable");
+        h.assertTrue(menu.action(author,core.modules().revision(),table.id(),"edit","ignoreConditions",2,""),"Target-free mode rejected");
         h.assertTrue(!menu.action(author,core.modules().revision(),table.id(),"move_set","dispatchNear",5,"0"),"Target condition was editable");
         h.assertTrue(menu.action(author,core.modules().revision(),table.id(),"move_set","dispatchCooldown",40,"0"),"Timing was locked");
         RedstoneCorePolicy.sanitize(core);
@@ -138,7 +219,7 @@ public final class RedstoneCoreGameTests {
         var input=net.minecraft.world.item.crafting.CraftingInput.of(3,3,items.stream().map(net.minecraft.world.item.ItemStack::new).toList());
         var result=recipe.assemble(input,h.getLevel().registryAccess());h.assertTrue(recipe.matches(input,h.getLevel())&&result.is(SableLife.REDSTONE_CORE_ITEM.get())&&result.getCount()==1,"Specified recipe mismatch");h.succeed();
     }
-    private static HeartBlockEntity fixture(GameTestHelper h,boolean duplicate){
+    static HeartBlockEntity fixture(GameTestHelper h,boolean duplicate){
         var level=h.getLevel();var pos=h.absolutePos(new BlockPos(3,6,3));level.setBlockAndUpdate(pos,SableLife.REDSTONE_CORE.get().defaultBlockState());level.setBlockAndUpdate(pos.east(),duplicate?SableLife.HEART.get().defaultBlockState():Blocks.IRON_BLOCK.defaultBlockState());
         var body=SubLevelAssemblyHelper.assembleBlocks(level,pos,List.of(pos,pos.east()),new BoundingBox3i(pos.getX(),pos.getY(),pos.getZ(),pos.getX()+1,pos.getY(),pos.getZ()));return (HeartBlockEntity)level.getBlockEntity(body.getPlot().getCenterBlock());
     }

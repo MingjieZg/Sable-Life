@@ -45,7 +45,9 @@ public final class CorePatternBehaviorGameTests {
         var tests=new ArrayList<TestFunction>();
         for(int kind:new int[]{0,2})for(int shape=0;shape<2;shape++){
             int k=kind,s=shape;String flame="flame_"+k+"_"+s;
-            tests.add(new TestFunction(flame,flame,"sablelife_core_pattern_behavior_tests:combat",60,0,true,h->flame(h,k,s)));
+            tests.add(new TestFunction(flame,flame,"sablelife_core_pattern_behavior_tests:combat",60,0,true,h->flame(h,k,s,false,false)));
+            tests.add(new TestFunction(flame+"_spread",flame+"_spread","sablelife_core_pattern_behavior_tests:combat",60,0,true,h->flame(h,k,s,true,false)));
+            tests.add(new TestFunction(flame+"_burn",flame+"_burn","sablelife_core_pattern_behavior_tests:combat",60,0,true,h->flame(h,k,s,true,true)));
             for(int placement=0;placement<2;placement++){
                 int p=placement;String freeze="freeze_"+k+"_"+s+"_"+p;
                 tests.add(new TestFunction(freeze,freeze,"sablelife_core_pattern_behavior_tests:combat",60,0,true,h->freeze(h,k,s,p)));
@@ -53,8 +55,10 @@ public final class CorePatternBehaviorGameTests {
         }
         return tests;
     }
-    private static void flame(GameTestHelper h,int kind,int shape){
+    private static void flame(GameTestHelper h,int kind,int shape,boolean spread,boolean damage){
         var f=fixture(h,kind);var m=module(f,"flame");m.edit("flameShape",shape,"");m.edit("flameFanAngle",120,"");
+        if (damage) m.edit("spreadDamage",1,"");
+        if (spread) { m.edit("surfaceSpread",1,""); m.edit("spreadDistance",128,""); }
         m.edit("range",6,"");m.edit("width",.75,"");m.edit("flameSpeed",4,"");m.edit("damage",7,"");m.edit("burn",0,"");m.edit("interval",100,"");
         var origin=ModuleCombat.origin(f.core,m,true);
         var front=pig(h,origin.add(3,0,0));var side=pig(h,origin.add(2.5,0,3));var behind=pig(h,origin.add(-3,0,0));var pigs=List.of(front,side,behind);

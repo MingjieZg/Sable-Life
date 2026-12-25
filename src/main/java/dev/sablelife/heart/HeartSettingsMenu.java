@@ -150,15 +150,25 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         }
         tag.putBoolean("SurvivalCore",heart.isSurvivalCore());tag.putBoolean("ReleaseAllowed",viewer.isCreative()&&!heart.isControlCore());
         tag.putBoolean("LiveControls", heart.canToggleBreaking(viewer));
+        if (!heart.isControlCore()) {
+            tag.putUUID("BossRevision",heart.presentation().revision());
+            tag.putString("BossDesign",heart.presentation().json());
+            tag.putBoolean("BossInvalid",!heart.presentation().valid());
+        }
         tag.putString("name", heart.creatureName()); tag.putFloat("health", heart.health().maximum());
         tag.putDouble("delay", heart.health().deathDelay() / 20.); tag.putInt("xp", heart.displayedExperience());tag.putBoolean("xpLevels",heart.deathExperienceLevels());tag.putInt("xpPoints",heart.deathExperience());
-        tag.putBoolean("explosion", heart.allowExplosion()); tag.putInt("MiningMode",heart.miningMode()); tag.putBoolean("miningDrops", heart.miningDrops()); tag.putBoolean("bossbar", heart.showBossBar());
+        var protection = heart.explosionPolicy();
+        tag.putBoolean("explosion", protection.allowsDestruction(heart.allowExplosion()));
+        tag.putBoolean("ExplosionLocked", protection != dev.sablelife.SableLifeServerConfig.ExplosionProtection.PLAYER_CHOICE);
+        tag.putInt("MiningMode",heart.miningMode()); tag.putBoolean("miningDrops", heart.miningDrops()); tag.putBoolean("bossbar", heart.showBossBar());
         tag.putBoolean("limbCleanup", heart.limbCleanup().enabled()); tag.putInt("limbCleanupDelay", heart.limbCleanup().delay());
+        tag.putInt("limbCleanupMode",heart.limbCleanup().mode());
         tag.putBoolean("killHeal",heart.killHeal());tag.putBoolean("survivalInteraction",heart.allowSurvivalInteraction());tag.putBoolean("lifeAttacks",heart.allowLifeAttacks());tag.putInt("bossbarColor",heart.bossBarColor().ordinal());
         tag.putInt("voidDeathHeight",heart.voidDeathHeight());tag.putBoolean("VoidDeathDefault",heart.defaultVoidDeathHeight());
         tag.putBoolean("forceChunkLoading",heart.forceChunkLoading());tag.putBoolean("ChunkLoadingEditable",heart.canEditChunkLoading(viewer));
         tag.putString("ChunkLoadingStatus",dev.sablelife.ownership.CoreChunkLoading.status(heart));tag.putInt("ChunkLoadingCount",dev.sablelife.ownership.CoreChunkLoading.count(heart));
         tag.putDouble("regenPercent",heart.regenPercentPerSecond());tag.putDouble("regen",heart.regenPerSecond()); tag.putDouble("regenDelay",heart.regenDelay()/20.);
+        heart.hitImmunity().snapshot(tag);
         tag.putDouble("knockbackResistance",heart.knockbackResistance());
         var crush=heart.terrainSettings();tag.put("Crush",crush.save());tag.putBoolean("crushEnabled",crush.enabled());tag.putBoolean("crushFloor",crush.floor());tag.putBoolean("crushDebris",crush.debris());tag.putBoolean("crushDrops",crush.drops());tag.putDouble("crushDelay",crush.delay()/20.);
         tag.putInt("crushDisableChannel", crush.disableChannel());
@@ -213,6 +223,17 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
     @Override public boolean stillValid(Player player) {
         return heart == null || heart.canAccessEditor(player)
             && heart.editorInRange(player, 64);
+    }
+    private long lastBossEdit=Long.MIN_VALUE;
+    public boolean applyBossDesign(Player player,UUID revision,String text) {
+        if (heart==null || player!=viewer || player.containerMenu!=this || !stillValid(player)) return false;
+        long now=player.level().getGameTime();
+        if(now==lastBossEdit) return false;
+        lastBossEdit=now;
+        boolean accepted=heart.editAppearance(player,revision,text);
+        refresh();
+        super.broadcastChanges();
+        return accepted;
     }
     public boolean action(Player player, String key, double value, String text) {
         if (heart == null || !stillValid(player)) return false;

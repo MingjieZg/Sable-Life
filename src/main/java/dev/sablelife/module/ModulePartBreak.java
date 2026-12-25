@@ -14,6 +14,7 @@ import net.minecraft.server.level.ServerLevel;
 
 public final class ModulePartBreak {
     public static final int MAX_CELLS = 512;
+    public static final String RELEASE = "partBreakRelease";
     static final String SOUND = "partBreakSound";
 
     private record Setup(List<ModuleAnchor> cut, ModuleAnchor watch, boolean byDamage, double threshold) {}
@@ -117,7 +118,10 @@ public final class ModulePartBreak {
         var soundPoint = sound.audible() ? body.logicalPose().transformPosition(from.getCenter().lerp(to.getCenter(), 0.5)) : null;
         var ownership = BodyOwnership.get(level);
         boolean removed = false;
-        for (var pos : BlockPos.betweenClosed(min, max)) removed |= ownership.breakMarkedBlock(level, pos, heart.creatureId(), body);
+        boolean release = module.value(RELEASE) == 1 && !heart.isSurvivalCore() && !heart.isControlCore();
+        var positions = BlockPos.betweenClosed(min, max);
+        if (release) removed = heart.limbCleanup().breakAndTrack(level, heart, body, positions);
+        else for (var pos : positions) removed |= ownership.breakMarkedBlock(level,pos,heart.creatureId(),body);
         SableBodyProbe.invalidate(level);
         // The break can invalidate the module immediately. Let the one-shot mix finish on its own.
         if (removed && soundPoint != null) ModuleAudio.play(level, UUID.randomUUID(), sound, soundPoint);

@@ -51,6 +51,20 @@ public record LightSourceState(ResourceLocation dimension, UUID id, UUID bodyId,
         @Override public Type<Extended> type() { return TYPE; }
     }
 
+    /** Short-lived editor state. Never replaces the live light with the same module ID. */
+    public record Preview(LightSourceState state) implements CustomPacketPayload {
+        public static final Type<Preview> TYPE = new Type<>(
+                ResourceLocation.fromNamespaceAndPath(SableLife.MOD_ID, "light_source_preview"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Preview> CODEC =
+                LightSourceState.CODEC.map(Preview::new, Preview::state);
+
+        @Override public Type<Preview> type() { return TYPE; }
+    }
+
+    public int colorAt(double time) {
+        return mode == 2 ? timeline.colorAt(Math.max(0, time - startTick), loop) : color;
+    }
+
     private static void encode(RegistryFriendlyByteBuf buf, LightSourceState state) {
         buf.writeResourceLocation(state.dimension);
         buf.writeUUID(state.id);

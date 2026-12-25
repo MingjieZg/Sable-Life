@@ -72,7 +72,7 @@ public final class ReleaseNetworkServer {
             }
         }catch(Throwable failure){failure.printStackTrace();finish(server,false,failure.toString());}
     }
-    private static HeartBlockEntity make(ServerLevel level,BlockPos pos,boolean survival){
+    static HeartBlockEntity make(ServerLevel level,BlockPos pos,boolean survival){
         for(var floor:BlockPos.betweenClosed(pos.offset(-3,-1,-3),pos.offset(3,-1,3)))level.setBlockAndUpdate(floor,Blocks.STONE.defaultBlockState());
         level.getChunk(pos);level.setBlockAndUpdate(pos,(survival?SableLife.SURVIVAL_LIFE_CORE.get():SableLife.HEART.get()).defaultBlockState());level.setBlockAndUpdate(pos.east(),Blocks.IRON_BLOCK.defaultBlockState());
         var b=SubLevelAssemblyHelper.assembleBlocks(level,pos,List.of(pos,pos.east()),new BoundingBox3i(pos.getX(),pos.getY(),pos.getZ(),pos.getX()+1,pos.getY(),pos.getZ()));

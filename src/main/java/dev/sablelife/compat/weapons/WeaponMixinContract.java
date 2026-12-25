@@ -19,6 +19,25 @@ public final class WeaponMixinContract {
     public static final String NTGL_MELEE_ATTACK = "tryMeleeAttack(Lcom/nukateam/ntgl/common/data/WeaponData;)V";
     public static final String NTGL_MELEE_TARGET_CHECK = "Ljava/util/ArrayList;isEmpty()Z";
 
+    private static final String ARS = "com/hollingsworth/arsnouveau/";
+    private static final String ARS_ARGS = "Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/LivingEntity;"
+            + "L" + ARS + "api/spell/SpellStats;L" + ARS + "api/spell/SpellContext;L" + ARS + "api/spell/SpellResolver;)V";
+    public static final String ARS_RESOLVE = "onResolve(" + HIT_RESULT + ARS_ARGS;
+    public static final String ARS_BLOCK = "onResolveBlock(" + BLOCK_HIT + ARS_ARGS;
+    static final String ARS_ENTITY = "onResolveEntity(Lnet/minecraft/world/phys/EntityHitResult;" + ARS_ARGS;
+
+    private static boolean arsHarm(ClassNode base, Function<String,byte[]> provider) {
+        var harm = read(ARS + "common/spell/effect/EffectHarm", provider);
+        // Only fill an empty block handler. A future native implementation must win.
+        return harm != null && base.name.equals(harm.superName)
+                && base.methods.stream().anyMatch(m -> (m.name + m.desc).equals(ARS_RESOLVE) && concrete(m,false))
+                && base.methods.stream().anyMatch(m -> (m.name + m.desc).equals(ARS_BLOCK) && concrete(m,false)
+                        && Arrays.stream(m.instructions.toArray()).noneMatch(i -> i.getOpcode() >= 0 && i.getOpcode() != Opcodes.RETURN))
+                && harm.methods.stream().noneMatch(m -> (m.name + m.desc).equals(ARS_BLOCK))
+                && harm.methods.stream().anyMatch(m -> (m.name + m.desc).equals(ARS_ENTITY)
+                        && concrete(m,false) && (m.access & Opcodes.ACC_PUBLIC) != 0);
+    }
+
     public record Result(boolean compatible,String reason){}
     public static Result inspect(String mixin,String target,Function<String,byte[]> provider){
         try {
@@ -26,6 +45,11 @@ public final class WeaponMixinContract {
             if(node==null)return new Result(false,"Target class is absent");
             String hook = mixin.substring(mixin.lastIndexOf('.') + 1);
             boolean valid=switch(hook){
+                case "ArsIceShardMixin","ArsLightningMixin","ArsFangsMixin","ArsRocketMixin","ArsFireworkMixin",
+                     "ArsBoltAimMixin","ArsFangAimMixin" -> ArsContracts.matches(hook,node,provider);
+                case "ArsHarmMixin" -> arsHarm(node,provider);
+                case "TaczReceiverBoundsMixin" -> node.methods.stream().anyMatch(m -> method(m, "getFixedBoundingBox",
+                        "(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;)Lnet/minecraft/world/phys/AABB;", true));
                 case "TaczBodyDamageMixin" -> node.methods.stream().anyMatch(m->method(m,"onHitBlock","(Lnet/minecraft/world/phys/BlockHitResult;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;)V",false)
                         &&hasCall(m,"net/minecraft/world/entity/projectile/Projectile","onHitBlock","(Lnet/minecraft/world/phys/BlockHitResult;)V"));
                 case "TaczBreachingDamageMixin" -> taczBreaching(node, provider);
@@ -45,6 +69,8 @@ public final class WeaponMixinContract {
                         &&field(node,"meleeDamage","F",provider,new HashSet<>())
                         &&field(node,"maxTargets","I",provider,new HashSet<>());
                 case "CannonMountCleanupMixin" -> node.methods.stream().anyMatch(m->method(m,"disassemble","()V",false))&&field(node,"running","Z",provider,new HashSet<>());
+                case "CannonReceiverMixin" -> node.methods.stream().anyMatch(m -> method(m, "getEntityDamage",
+                        "(Lnet/minecraft/world/entity/Entity;)Lnet/minecraft/world/damagesource/DamageSource;", false));
                 case "CannonBodyDamageMixin" -> node.methods.stream().anyMatch(m->{
                     if(!m.name.equals("calculateBlockPenetration")||!concrete(m,false))return false;
                     var args=Type.getArgumentTypes(m.desc);var result=Type.getReturnType(m.desc);

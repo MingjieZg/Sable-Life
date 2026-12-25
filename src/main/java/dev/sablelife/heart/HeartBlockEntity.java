@@ -13,6 +13,7 @@ import dev.sablelife.module.ArmorWeakPoint;
 import dev.sablelife.module.InteractionStock;
 import dev.sablelife.module.VirtualModule;
 import dev.sablelife.combat.RecentIncomingDamage;
+import dev.sablelife.combat.ImpactKind;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.ownership.BodyOwnership;
 import dev.sablelife.ownership.LifeLifecycle;
@@ -282,10 +283,14 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     public boolean healFromPlayerKill(){return killHeal&&!isControlCore()&&!isSurvivalCore()&&health.state()==HeartState.ALIVE&&operational()&&adjustOwnHealth(health.maximum(),false);}
     private boolean allowSurvivalInteraction;
     public boolean allowSurvivalInteraction(){return isSurvivalCore()||allowSurvivalInteraction;}
+    private final HitImmunity hitImmunity = new HitImmunity();
+    public HitImmunity hitImmunity() { return hitImmunity; }
     private final AdaptiveDefense adaptiveDefense=new AdaptiveDefense();
     public AdaptiveDefense adaptiveDefense(){return adaptiveDefense;}
     private CompoundTag defenseConfiguration(){var tag=new CompoundTag();tag.putBoolean("Enabled",adaptiveDefense.enabled());tag.putDouble("Threshold",adaptiveDefense.threshold());tag.putDouble("Maximum",adaptiveDefense.maximum());tag.putInt("Window",adaptiveDefense.window());return tag;}
-    private void loadDefense(CompoundTag parent){double resistance=parent.getDouble("KnockbackResistance");knockbackResistance=Double.isFinite(resistance)?Math.clamp(resistance,0,100):0;var tag=parent.getCompound("AdaptiveDefense");double threshold=tag.contains("Threshold")?tag.getDouble("Threshold"):100,maximum=tag.contains("Maximum")?tag.getDouble("Maximum"):80;int window=tag.contains("Window")?tag.getInt("Window"):20;
+    private void loadDefense(CompoundTag parent){
+        hitImmunity.load(parent);
+        double resistance=parent.getDouble("KnockbackResistance");knockbackResistance=Double.isFinite(resistance)?Math.clamp(resistance,0,100):0;var tag=parent.getCompound("AdaptiveDefense");double threshold=tag.contains("Threshold")?tag.getDouble("Threshold"):100,maximum=tag.contains("Maximum")?tag.getDouble("Maximum"):80;int window=tag.contains("Window")?tag.getInt("Window"):20;
         if(!adaptiveDefense.configure(tag.getBoolean("Enabled"),threshold,maximum,window))adaptiveDefense.configure(false,100,80,20);adaptiveDefense.reset();}
     private float regenPerSecond;
     private double regenPercentPerSecond;
@@ -313,6 +318,19 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     private BossEvent.BossBarColor bossBarColor=BossEvent.BossBarColor.RED;
     private String creatureName = "";
     private ServerBossEvent bossBar;
+    private final dev.sablelife.boss.BossPresentation presentation=new dev.sablelife.boss.BossPresentation();
+    dev.sablelife.boss.BossPresentation presentation(){return presentation;}
+    boolean editAppearance(Player player,UUID expected,String text) {
+        if(isControlCore() || !canToggleBreaking(player) || !canAccessEditor(player)
+                || !presentation.valid() || !presentation.revision().equals(expected)) return false;
+        try {
+            presentation.set(dev.sablelife.boss.BossDesign.decode(text));
+        } catch(IllegalArgumentException invalid) {return false;}
+        bossBarColor=presentation.color();
+        if(bossBar!=null) bossBar.setColor(bossBarColor);
+        setChanged();
+        return true;
+    }
     private final HeartWireless wireless = new HeartWireless(this);
     private final dev.sablelife.module.HeartModules modules = new dev.sablelife.module.HeartModules(this);
     private final InteractionStock interactionStock = new InteractionStock(this);
@@ -586,6 +604,10 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         tag.putBoolean("AllowBreaking",miningMode==1);
     }
     public boolean allowExplosion() { return allowExplosion; }
+    dev.sablelife.SableLifeServerConfig.ExplosionProtection explosionPolicy() {
+        return isSurvivalCore() ? dev.sablelife.SableLifeServerConfig.survivalHeartCoreExplosionProtection()
+                : dev.sablelife.SableLifeServerConfig.ExplosionProtection.PLAYER_CHOICE;
+    }
     public boolean allowLifeAttacks() { return isSurvivalCore() || allowLifeAttacks; }
     public boolean acceptsLifeAttack(UUID attacker) { return attacker == null || !attacker.equals(creatureId) && allowLifeAttacks() && CoreRelations.damageAllowed(this,attacker); }
     public int chance(int slot) { return deathChances[slot]; }
@@ -629,6 +651,8 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     private void loadBossBarColor(CompoundTag tag){
         try{bossBarColor=BossEvent.BossBarColor.valueOf(tag.getString("BossBarColor"));}
         catch(IllegalArgumentException invalid){bossBarColor=BossEvent.BossBarColor.RED;}
+        presentation.load(tag,bossBarColor);
+        bossBarColor=presentation.color();
     }
     public String creatureName() { return creatureName; }
     public Component displayName() { return creatureName.isBlank() ? Component.translatable("entity.sablelife.creature") : CreatureNames.formatted(creatureName); }
@@ -650,7 +674,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     public CompoundTag copyConfiguration() {
         var saved = saveWithoutMetadata(level.registryAccess()); var result = new CompoundTag();
         result.putInt("Version", 1);
-        for (String key : java.util.List.of("Relations", "MaxHealth", "DeathDelay", "RegenPerSecond", "RegenPercentPerSecond", "RegenDelay", "AdaptiveDefense", "KnockbackResistance", "VoidDeathHeight", "ForceChunkLoading", "AllowBreaking", "MiningMode", "MiningDrops", "AllowExplosion", "AllowLifeAttacks", "AllowSurvivalInteraction", "KillHeal", "TerrainBreaking", "DeathChances", "DeathWeights", "DeathWeighted", "DeathRolls", "ShowBossBar", "BossBarColor", "CreatureName", "DeathLoot", "DeathExperience", "DeathExperienceLevels", "DeathTemplateMode", "DeathTemplates", "Wireless"))
+        for (String key : java.util.List.of("Relations", "MaxHealth", "DeathDelay", "RegenPerSecond", "RegenPercentPerSecond", "RegenDelay", "AdaptiveDefense", "KnockbackResistance", "VoidDeathHeight", "ForceChunkLoading", "AllowBreaking", "MiningMode", "MiningDrops", "AllowExplosion", "AllowLifeAttacks", "AllowSurvivalInteraction", "KillHeal", "TerrainBreaking", "DeathChances", "DeathWeights", "DeathWeighted", "DeathRolls", "ShowBossBar", "BossBarColor", dev.sablelife.boss.BossPresentation.TAG, "CreatureName", "DeathLoot", "DeathExperience", "DeathExperienceLevels", "DeathTemplateMode", "DeathTemplates", "Wireless"))
             if (saved.contains(key)) result.put(key, saved.get(key).copy());
         result.getCompound("Relations").remove(BlueprintFaction.TAG);
         result.getCompound("TerrainBreaking").remove(ManualFootProtection.AREAS_TAG);
@@ -672,14 +696,19 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     }
     public boolean pasteConfiguration(Player player, CompoundTag data) {
         if (!canEdit(player) || data.getInt("Version") != 1) return false;
+        // Validate a copied design before applying any other settings or refunding stock.
+        if(data.contains(dev.sablelife.boss.BossPresentation.TAG)) {
+            try { dev.sablelife.boss.BossDesign.decode(data.getString(dev.sablelife.boss.BossPresentation.TAG)); }
+            catch(IllegalArgumentException invalid) {return false;}
+        }
         var copiedRelations=data.getCompound("Relations");
         if(player instanceof net.minecraft.server.level.ServerPlayer sp&&copiedRelations.hasUUID("Faction")){
             var registry=FactionRegistry.get(sp.server);var id=copiedRelations.getUUID("Faction");
             if(registry.contains(id)&&!registry.canAssign(sp,id))return false;
         }
-        boolean allowLocalMessages = isSurvivalCore() && dev.sablelife.SableLifeServerConfig.survivalModuleEnabled("message_display");
+        boolean allowConfiguredMessages = (isSurvivalCore() || isControlCore()) && dev.sablelife.module.ModuleAvailability.enabled(this, "message_display");
         if (!dev.sablelife.module.AuthoringLimits.configuration(data)
-                || !player.canUseGameMasterBlocks() && dev.sablelife.module.AuthoringLimits.containsOperatorModules(data, allowLocalMessages)) return false;
+                || !player.canUseGameMasterBlocks() && dev.sablelife.module.AuthoringLimits.containsOperatorModules(data, allowConfiguredMessages)) return false;
         float maximum = data.getFloat("MaxHealth");
         if (!Float.isFinite(maximum) || maximum < 1 || maximum > HeartHealth.MAX_CONFIGURED_HEALTH) return false;
         // Decode first, then replace the target's authoring settings in one server operation.
@@ -687,12 +716,13 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         if (incoming.size() > dev.sablelife.module.HeartModules.LIMIT) return false;
         for (int i = 0; i < incoming.size(); i++) {
             var tag = incoming.getCompound(i).copy();
-            if (player.canUseGameMasterBlocks() || allowLocalMessages && tag.getString("Type").equals("message_display"))
+            if (player.canUseGameMasterBlocks() || allowConfiguredMessages && tag.getString("Type").equals("message_display"))
                 tag.remove("CommandApprovalRequired");
             for (String key : java.util.List.of("GyroDown", "Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "ArenaCenter", "ImportSource", "RewardOwner", "Invalidated", "Detached",
                     ArmorWeakPoint.RECTANGLE_ANCHORS, VirtualModule.ARMOR_RECTANGLE_INVALIDATED, VirtualModule.ARMOR_RECTANGLE_DETACHED)) tag.remove(key);
             var newId = java.util.UUID.randomUUID();
             UUID sourceId = tag.hasUUID("CopySourceId") ? tag.getUUID("CopySourceId") : null;
+            dev.sablelife.module.ChatControl.sanitizePortable(tag);
             tag.remove("CopySourceId"); tag.putUUID("Id", newId);
             if (dev.sablelife.module.VirtualModule.load(tag).known()) {
                 if (sourceId != null) copiedIds.put(sourceId, newId);
@@ -702,6 +732,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         for (int i = 0; i < copiedModules.size(); i++) {
             var copied = dev.sablelife.module.VirtualModule.load(copiedModules.getCompound(i));
             if (copied.type().equals("move_set")) copied.moveSet().remap(copiedIds);
+            if (copied.type().equals("change_owner")) copied.chatRules().remap(copiedIds);
             if(copied.impactFieldId()!=null)copied.impactField(copiedIds.getOrDefault(copied.impactFieldId(),copied.impactFieldId()));
             if(copied.summonAttackId()!=null)copied.summonAttack(copiedIds.getOrDefault(copied.summonAttackId(),copied.summonAttackId()));
             if(copied.hitSourceId()!=null)copied.hitSource(copiedIds.getOrDefault(copied.hitSourceId(),copied.hitSourceId()),0);
@@ -719,6 +750,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         var configurationRelations = copiedRelations.copy();
         configurationRelations.remove(BlueprintFaction.TAG);
         relations.load(configurationRelations);
+        if (level instanceof ServerLevel server) OwnershipService.resolveOnline(this, server);
         if (canEditOverride(player)) {
             loadOverrideSettings(data);
             overrideSettings = overrideSettings.remapProtection(copiedIds);
@@ -764,12 +796,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
             }
             return true;
         }
-        if (key.equals("ownerName")) {
-            if (!(controlCore ? canEdit(player) : canToggleBreaking(player)) || !relations.ownerName(text)) return false;
-            if (controlCore) setChanged();
-            else changed();
-            return true;
-        }
+        if (key.equals("ownerName")) return OwnershipService.manual(this, player, text);
         if(controlCore)return false;
         if(isSurvivalCore()&&!SurvivalLifeCorePolicy.allowsSetting(key))return false;
         if(key.equals("targetPriority")){if(!canToggleBreaking(player)||!Double.isFinite(value)||value<0||value>3||value!=Math.rint(value))return false;relations.priority((int)value);changed();return true;}
@@ -818,6 +845,8 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
             String name = text.trim();
             if (name.codePointCount(0, name.length()) > 64 || name.codePoints().anyMatch(Character::isISOControl)) return false;
             creatureName = name;
+        } else if (key.startsWith("immune")) {
+            if (isSurvivalCore() || !canToggleBreaking(player) || !text.isEmpty() || !hitImmunity.edit(key,value)) return false;
         } else if(key.equals("knockbackResistance")){
             if(!canToggleBreaking(player)||!Double.isFinite(value)||value<0||value>100)return false;
             knockbackResistance=value;
@@ -849,9 +878,14 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
             if (!canToggleBreaking(player) || !deathPresentation.edit(key, value, text)) return false;
         } else if(key.equals("bossbarColor")) {
             if(!canToggleBreaking(player)||!Double.isFinite(value)||value!=Math.rint(value)||value<0||value>=BossEvent.BossBarColor.values().length)return false;
-            bossBarColor=BossEvent.BossBarColor.values()[(int)value];if(bossBar!=null)bossBar.setColor(bossBarColor);
-        } else if (key.equals("limbCleanup") || key.equals("limbCleanupDelay")) {
-            if (!canToggleBreaking(player) || !limbCleanup.edit(key, value)) return false;
+            bossBarColor=BossEvent.BossBarColor.values()[(int)value];
+            if(presentation.valid()) {
+                var d=presentation.design();
+                presentation.set(d.skin(100,d.normal().with(dev.sablelife.boss.BossDesign.Option.vanillaColor,(int)value)));
+            }
+            if(bossBar!=null)bossBar.setColor(bossBarColor);
+        } else if (key.equals("limbCleanupMode") || key.equals("limbCleanup") || key.equals("limbCleanupDelay")) {
+            if (isControlCore() || isSurvivalCore() || !canToggleBreaking(player) || !limbCleanup.edit(key, value)) return false;
         } else if (key.equals("miningDrops")) {
             if (!canToggleBreaking(player) || (value != 0 && value != 1)) return false;
             miningDrops = value == 1;
@@ -866,6 +900,8 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
                     LifeLifecycle.get(((ServerLevel) level).getServer()).setExplodable(creatureId, allowExplosion);
                 }
             } else if (key.equals("explosion")) {
+                if (explosionPolicy() != dev.sablelife.SableLifeServerConfig.ExplosionProtection.PLAYER_CHOICE
+                        || (value != 0 && value != 1)) return false;
                 allowExplosion = value != 0;
                 if (health.state() == HeartState.ALIVE) LifeLifecycle.get(((ServerLevel) level).getServer()).setExplodable(creatureId, allowExplosion);
             } else if (key.equals("lifeAttacks")) { allowLifeAttacks = value != 0; } else { showBossBar = value != 0; if (!showBossBar) clearBossBar(); }
@@ -1005,6 +1041,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
 
     @Override public void onLoad() {
         super.onLoad();
+        if (level instanceof ServerLevel server) OwnershipService.resolveOnline(this, server);
         var faction = relations.faction();
         if (level instanceof ServerLevel server && relations.blueprintFaction() != null && faction != null
                 && !FactionRegistry.get(server.getServer()).known(faction)) {
@@ -1102,12 +1139,13 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         blueprintConnections.clear();
         boundBody = root;
         boolean activated = health.activate();
-        adaptiveDefense.reset();
+        if (activated) modules.mobModels.reset();
+        adaptiveDefense.reset(); hitImmunity.reset();
         dev.sablelife.ownership.LoadedCoreIndex.geometryChanged((ServerLevel)level);
         wireless.start();
         BodyOwnership.get((ServerLevel) level).capture(this);
         LifeLifecycle.get(((ServerLevel) level).getServer()).setBreakable(creatureId, allowBreaking());
-        LifeLifecycle.get(((ServerLevel) level).getServer()).setExplodable(creatureId, allowExplosion);
+        LifeLifecycle.get(((ServerLevel) level).getServer()).setExplodable(creatureId, allowExplosion, isSurvivalCore());
         LifeLifecycle.get(((ServerLevel) level).getServer()).setMiningDrops(creatureId, miningDrops());
         LifeLifecycle.get(((ServerLevel) level).getServer()).setInteractionAllowed(creatureId,allowSurvivalInteraction());
         ownershipCaptured = true;
@@ -1154,7 +1192,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
                             @Nullable DamageSource source, @Nullable UUID creatureAttacker, @Nullable BlockHitResult preciseHit) {
         if (!(level instanceof ServerLevel) || health.state() != HeartState.ALIVE || dev.sablelife.combat.EntityHitboxes.blocksStructure(this)) return false;
         return damageFromHit(hit, dev.sablelife.module.ModuleArmor.damage(this, hit, amount, hitType, preciseHit),
-                attacker, source, creatureAttacker);
+                attacker, source, creatureAttacker, hitType);
     }
     public boolean damage(float amount) { return damageFromHit(null, amount); }
     /** Applies a settled hit whose part armor, if any, has already been evaluated. */
@@ -1167,26 +1205,47 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
 
     public boolean damageFromHit(BlockPos hit, float amount, @Nullable Entity attacker,
                                  @Nullable DamageSource source, @Nullable UUID creatureAttacker) {
+        return damageFromHit(hit,amount,attacker,source,creatureAttacker,dev.sablelife.module.ArmorRules.HitType.OTHER);
+    }
+    private boolean damageFromHit(BlockPos hit,float amount,@Nullable Entity attacker,@Nullable DamageSource source,
+                                  @Nullable UUID creatureAttacker,dev.sablelife.module.ArmorRules.HitType hint){
         if(level==null||level.isClientSide||health.state()!=HeartState.ALIVE||!Float.isFinite(amount)||amount<=0)return false;
+        var kind=ImpactKind.classify(source,attacker,hint,level.getGameTime());
+        if (!isSurvivalCore() && hitImmunity.ticks(kind)>0 &&
+                hitImmunity.blocked(kind,RecentIncomingDamage.attacker(creatureAttacker, source, attacker), level.getGameTime()))
+            return false;
+        if (kind.dodge!=null && modules().dodgeDamage(this,kind,attacker,source,creatureAttacker))return false;
         float reduced=isSurvivalCore()?amount:adaptiveDefense.apply(amount,level.getGameTime());
         // Preserve positive health loss when adaptive mitigation would round a valid hit to zero at high HP.
         if(adaptiveDefense.enabled())reduced=Math.min(amount,Math.max(reduced,Math.ulp(health.current())));
-        return applyDamage(reduced, attacker, source, creatureAttacker, hit, true);
+        return applyDamage(reduced, attacker, source, creatureAttacker, hit, kind);
+    }
+
+    /** A critical pilot bypasses mitigation but keeps the normal death and attacker attribution path. */
+    public void pilotDeath(DamageSource source) {
+        if (!isControlCore() && health.state() == HeartState.ALIVE)
+            applyDamage(health.current(), source.getEntity(), source, null, null, null);
     }
 
     /** Physical destruction of the core must end life regardless of combat defenses. */
     public boolean forceDeath() {
-        return applyDamage(health.maximum(), null, null, null, null, false);
+        return applyDamage(health.maximum(), null, null, null, null, null);
     }
 
     private boolean applyDamage(float amount, @Nullable Entity attacker, @Nullable DamageSource source,
-                                @Nullable UUID creatureAttacker, @Nullable BlockPos hit, boolean recordBodyDamage) {
+                                @Nullable UUID creatureAttacker, @Nullable BlockPos hit, @Nullable ImpactKind kind) {
+        boolean recordBodyDamage=kind!=null;
         if (!(level instanceof ServerLevel server)) return false;
         var deathPulses=!isSurvivalCore()&&health.state()==HeartState.ALIVE&&Float.isFinite(amount)&&amount>=health.current()?DeathSignals.prepare(this):java.util.List.<DeathSignals.Pulse>of();
         float previousHealth=health.current();
         if(!health.hurt(amount))return false;
+        if (recordBodyDamage && hitImmunity.ticks(kind) > 0 && !isSurvivalCore() && health.current() < previousHealth)
+            hitImmunity.record(kind,RecentIncomingDamage.attacker(creatureAttacker, source, attacker), server.getGameTime());
         var death = coreDeathEvent(server);
         if(health.current()<previousHealth){
+            if (health.state() == HeartState.ALIVE && (source != null || attacker != null)
+                    && creatureAttacker == null && !(source instanceof dev.sablelife.attack.CreatureAttackSource))
+                dev.sablelife.module.ChatControl.damage(this, source, attacker, (double)previousHealth - health.current());
             if (relations.targetDamagePriority() && health.state() == HeartState.ALIVE) {
                 UUID id = RecentIncomingDamage.attacker(creatureAttacker, source, attacker);
                 if (id != null && !id.equals(creatureId)) {
@@ -1263,7 +1322,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         dev.sablelife.ownership.ArenaRespawns.releaseAfterNaturalRemoval(this);
         modules.clearRuntime();
         terrainBreaker.clear();
-        adaptiveDefense.reset();
+        adaptiveDefense.reset(); hitImmunity.reset();
         wireless.stop();
         clearBossBar();
         pulseSignal = 0;
@@ -1287,7 +1346,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
             if(miningMode==2)LifeLifecycle.get(((ServerLevel)level).getServer()).setBreakable(creatureId,true);
             // Register death before stopping signals: mounted controllers can react synchronously.
             LifeLifecycle.get(((ServerLevel) level).getServer()).schedule(this);
-            adaptiveDefense.reset();modules.clearRuntime();
+            adaptiveDefense.reset(); hitImmunity.reset();modules.clearRuntime();
             wireless.stop();
             pulseSignal = 0;
         }
@@ -1334,6 +1393,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     }
 
     private void releaseLife(float remainingHealth) {
+        modules.mobModels.reset();
         clearRecentDamage();
         var nextCreature=UUID.randomUUID();
         CoreOverride.release(this, nextCreature);
@@ -1353,7 +1413,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         blueprintConnections.clear();
         health = HeartHealth.restore(health.maximum(),remainingHealth,isSurvivalCore()?0:health.deathDelay(),HeartState.DORMANT,0);
         combatMusicHits = 0; regenWait=regenDelay; regenProgress=0;
-        creatureId = nextCreature;adaptiveDefense.reset();
+        creatureId = nextCreature;adaptiveDefense.reset(); hitImmunity.reset();
         boundBody = null;
         pulseSignal = 0;
         if(level.getBlockState(worldPosition).getBlock()==getBlockState().getBlock())
@@ -1415,7 +1475,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         if (!heart.ownershipCaptured && heart.health.state() != HeartState.DORMANT) {
             BodyOwnership.get((ServerLevel) level).capture(heart);
             LifeLifecycle.get(((ServerLevel) level).getServer()).setBreakable(heart.creatureId, heart.allowBreaking());
-            LifeLifecycle.get(((ServerLevel) level).getServer()).setExplodable(heart.creatureId, heart.allowExplosion);
+            LifeLifecycle.get(((ServerLevel) level).getServer()).setExplodable(heart.creatureId, heart.allowExplosion, heart.isSurvivalCore());
             LifeLifecycle.get(((ServerLevel) level).getServer()).setMiningDrops(heart.creatureId, heart.miningDrops());
             LifeLifecycle.get(((ServerLevel) level).getServer()).setInteractionAllowed(heart.creatureId,heart.allowSurvivalInteraction());
             heart.ownershipCaptured = true;
@@ -1442,24 +1502,38 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         bossBar.setProgress(Math.clamp(health.current() / health.maximum(), 0, 1));
         var center = SableBodyProbe.toWorld(server, worldPosition.getCenter());
         var nearby = new HashSet<ServerPlayer>();
+        int distance=presentation.design().distance();
         for (var player : server.players()) {
-            if (!player.isSpectator() && SableBodyProbe.toWorld(server, player.position()).distanceToSqr(center) <= 64 * 64) {
+            if (!player.isSpectator() && SableBodyProbe.toWorld(server, player.position()).distanceToSqr(center) <= distance * distance) {
                 nearby.add(player);
-                bossBar.addPlayer(player);
+                if (!bossBar.getPlayers().contains(player)) {
+                    bossBar.addPlayer(player);
+                    presentation.joined(bossBar,player,health.current(),health.maximum());
+                }
             }
         }
-        for (var player : java.util.List.copyOf(bossBar.getPlayers())) if (!nearby.contains(player)) bossBar.removePlayer(player);
+        for (var player : java.util.List.copyOf(bossBar.getPlayers())) if (!nearby.contains(player)) {
+            presentation.left(bossBar,player);
+            bossBar.removePlayer(player);
+        }
+        presentation.changed(bossBar,health.current(),health.maximum());
     }
     private void clearBossBar() {
-        if (bossBar != null) { bossBar.removeAllPlayers(); bossBar = null; }
+        if (bossBar != null) {
+            for(var player:bossBar.getPlayers()) presentation.left(bossBar,player);
+            bossBar.removeAllPlayers();
+            bossBar = null;
+        }
     }
-    @Override public void invalidate() { clearRecentDamage();dev.sablelife.module.ModuleSignals.forget(this);dev.sablelife.ownership.LoadedCoreIndex.remove(this);wireless.stop(); modules.suspendRuntime();terrainBreaker.clear(); adaptiveDefense.reset(); clearBossBar(); super.invalidate();dev.sablelife.compat.sable.SableBodyProbe.invalidate(level); }
-    @Override public void onChunkUnloaded() { clearRecentDamage();dev.sablelife.module.ModuleSignals.forget(this);dev.sablelife.ownership.LoadedCoreIndex.remove(this);clearBossBar();wireless.stop(); modules.suspendRuntime();terrainBreaker.clear(); adaptiveDefense.reset(); super.onChunkUnloaded();dev.sablelife.compat.sable.SableBodyProbe.invalidate(level); }
+    @Override public void invalidate() { clearRecentDamage();dev.sablelife.module.ModuleSignals.forget(this);dev.sablelife.ownership.LoadedCoreIndex.remove(this);wireless.stop(); modules.suspendRuntime();terrainBreaker.clear(); adaptiveDefense.reset(); hitImmunity.reset(); clearBossBar(); super.invalidate();dev.sablelife.compat.sable.SableBodyProbe.invalidate(level); }
+    @Override public void onChunkUnloaded() { clearRecentDamage();dev.sablelife.module.ModuleSignals.forget(this);dev.sablelife.ownership.LoadedCoreIndex.remove(this);clearBossBar();wireless.stop(); modules.suspendRuntime();terrainBreaker.clear(); adaptiveDefense.reset(); hitImmunity.reset(); super.onChunkUnloaded();dev.sablelife.compat.sable.SableBodyProbe.invalidate(level); }
 
     /** Restore an active creature after an Arena reset; never revive a dying core. */
     public void restoreFullHealth() {
         if (!(level instanceof ServerLevel)||health.state()!=HeartState.ALIVE)return;
-        adaptiveDefense.reset();regenWait = 0; regenProgress = 0;
+        adaptiveDefense.reset(); hitImmunity.reset();regenWait = 0; regenProgress = 0;
+        modules.mobModels.reset();
+        setChanged();
         if(heal(health.maximum()))changed();
     }
 
@@ -1484,6 +1558,12 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         health=HeartHealth.restore(health.maximum(),target,0,HeartState.ALIVE,0);
         survivalTokenBalance-=cost;
         return true;
+    }
+
+    void ownerChanged() {
+        dev.sablelife.module.CoreOverrideTargets.reset(this);
+        if (isControlCore()) setChanged();
+        else changed();
     }
 
     private void changed() {
@@ -1542,6 +1622,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         tag.putFloat("Health", health.current());
         tag.putInt("DeathDelay", health.deathDelay());
         tag.putDouble("RegenPercentPerSecond",regenPercentPerSecond);tag.putFloat("RegenPerSecond",regenPerSecond); tag.putInt("RegenDelay",regenDelay);
+        hitImmunity.save(tag);
         tag.putDouble("KnockbackResistance",knockbackResistance);tag.put("AdaptiveDefense",defenseConfiguration());tag.putInt("RegenWait",regenWait); tag.putInt("RegenProgress",regenProgress);
         tag.putInt("RemainingDeathTicks", health.remainingDeathTicks());
         tag.putBoolean("AllowLifeAttacks",allowLifeAttacks);tag.putBoolean("AllowSurvivalInteraction",allowSurvivalInteraction);tag.putBoolean("KillHeal",killHeal);tag.put("TerrainBreaking",terrainSettings.save());
@@ -1550,6 +1631,7 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         tag.putBoolean("ForceChunkLoading",forceChunkLoading);
         writeMiningMode(tag); tag.putBoolean("MiningDrops", miningDrops); tag.put("DetachedLimbCleanup", limbCleanup.save()); tag.putBoolean("AllowExplosion", allowExplosion);
         tag.putBoolean("ShowBossBar", showBossBar);tag.putString("BossBarColor",bossBarColor.name());
+        presentation.save(tag);
         tag.putString("CreatureName", creatureName);
         tag.putString("DeathLoot", deathLoot.toString());
         tag.putInt("DeathExperience", deathExperience);tag.putBoolean("DeathExperienceLevels",deathExperienceLevels);
@@ -1562,6 +1644,9 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         tag.put("DeathTemplates", savedTemplates);
         tag.put("Wireless", wireless.save(registries));
         tag.put("VirtualModules", modules.save());
+        if (isControlCore()) tag.putBoolean("RedstoneMoveConditions", true);
+        var pilots = modules.mobModels.save();
+        if (!pilots.isEmpty()) tag.put(dev.sablelife.module.MobModels.HEALTH, pilots);
         var altitude = modules.saveAltitude();
         if (!altitude.isEmpty()) tag.put("AltitudeHold", altitude);
         interactionStock.save(tag, registries);
@@ -1609,7 +1694,16 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         loadRegen(tag); loadDefense(tag);
         wireless.load(tag.getCompound("Wireless"), registries);
         modules.load(tag.getCompound("VirtualModules"));
+        // Before target checks were editable, saved mode 0 on this core ran like mode 2.
+        // Only migrate old block data. Imported presets and copied designs carry their own choices.
+        if (isControlCore() && !tag.getBoolean("RedstoneMoveConditions")) {
+            for (var table : modules.all()) {
+                if (table.type().equals("move_set") && table.value("ignoreConditions") == 0)
+                    table.edit("ignoreConditions", 2, "");
+            }
+        }
         modules.loadAltitude(tag.getCompound("AltitudeHold"));
+        modules.mobModels.load(tag.getCompound(dev.sablelife.module.MobModels.HEALTH), modules);
         interactionStock.load(tag, registries);
         if(isSurvivalCore())SurvivalLifeCorePolicy.sanitize(this);
         if(isControlCore()){health=new HeartHealth(DEFAULT_MAX_HEALTH,DEFAULT_DEATH_DELAY);ownershipCaptured=false;RedstoneCorePolicy.sanitize(this);}

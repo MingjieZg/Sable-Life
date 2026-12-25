@@ -25,6 +25,8 @@ public final class ModuleLoot {
             if (body == null || body.isRemoved() || !server.hasChunkAt(anchor.position(body))) continue;
             // Includes the marked rigid body and its still-connected children, but cannot include Heart.
             var chain = SubLevelHelper.getConnectedChain(body); if (chain.contains(root)) continue;
+            if (!heart.isSurvivalCore() && chain.stream().anyMatch(member ->
+                    heart.limbCleanup().reserves(member.getUniqueId()))) continue;
             var ownership = BodyOwnership.get(server); var pos = anchor.position(body);
             if (!heart.creatureId().equals(ownership.owner(pos))) continue;
             var id = UUID.nameUUIDFromBytes((heart.creatureId() + ":loot:" + module.id()).getBytes(StandardCharsets.UTF_8));

@@ -6,6 +6,7 @@ import net.minecraft.server.level.ServerLevel;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import java.util.*;
+import net.minecraft.world.phys.Vec3;
 
 /** Rotates a connected machine from directional signals or a single horizontal turn per activation. */
 public final class ModuleSignalTurn {
@@ -13,7 +14,9 @@ public final class ModuleSignalTurn {
     private final Map<UUID,String> states=new HashMap<>();
     private final Map<UUID, RandomTurn> randomTurns = new HashMap<>();
     private long lastTick=Long.MIN_VALUE;
-    private boolean controlled;
+    private boolean controlled,yawClaimed,pitchClaimed,rollClaimed;
+    boolean claimsYaw() { return controlled && yawClaimed; }
+    boolean claimsPitch() { return controlled && pitchClaimed; }
     public String state(UUID id){return states.getOrDefault(id,"idle");}
     public void clear(){states.clear();randomTurns.clear();lastTick=Long.MIN_VALUE;controlled=false;}
 
@@ -66,7 +69,8 @@ public final class ModuleSignalTurn {
         if(!(heart.getLevel() instanceof ServerLevel level)||!heart.operational()||!heart.wireless().master()){clear();return false;}
         if(lastTick==level.getGameTime())return recovery == null && controlled;
         lastTick=level.getGameTime();controlled=false;var keep=new HashSet<UUID>();
-        boolean combinedApplied = false;
+        yawClaimed=pitchClaimed=rollClaimed=false;
+        Axis[] axes=null;
         var hover = heart.modules().hoverAnchor();
         var locks = hover.locks();
         for(var module:heart.modules().all()){
@@ -81,7 +85,7 @@ public final class ModuleSignalTurn {
                 finishHurtTurn(heart, module);
                 continue;
             }
-            if (movementBusy || controlled || (recovery != null && module.value("turnWithGyro") != 1)) {
+            if (movementBusy || (yawClaimed && pitchClaimed && rollClaimed) || (recovery != null && module.value("turnWithGyro") != 1)) {
                 states.put(module.id(), "busy");
                 continue;
             }
@@ -96,75 +100,108 @@ public final class ModuleSignalTurn {
                 roll = SignalTurnGeometry.rate(input(heart,module,"turnClockwise"), input(heart,module,"turnCounterclockwise"), speed);
             }
             if (yaw == 0 && pitch == 0 && roll == 0) { states.put(module.id(), random ? "no_speed" : "no_input"); continue; }
-            if (locks.yaw()) yaw=0;
-            if (locks.pitch()) pitch=0;
-            if (locks.roll()) roll=0;
+            if (locks.yaw() || yawClaimed) yaw=0;
+            if (locks.pitch() || pitchClaimed) pitch=0;
+            if (locks.roll() || rollClaimed) roll=0;
             if (yaw==0 && pitch==0 && roll==0) { states.put(module.id(),"busy"); continue; }
             controlled = true;
-            var anchor = module.anchors().getFirst();
-            var marked = anchor.body(heart);
-            var bodies = recovery == null ? LinearMovementGeometry.capture(heart) : recovery.bodies();
-            var physics = SubLevelPhysicsSystem.get(level);
-            if(marked==null||bodies.isEmpty()||physics==null){states.put(module.id(),"blocked");continue;}
-            var pivot = recovery == null ? hover.rotationPivot(heart) : recovery.pivot();
-            if (pivot == null) pivot = SableBodyProbe.toWorld(level, heart.getBlockPos().getCenter());
-            double radius = recovery == null ? AutoFacingGeometry.radius(bodies, pivot) : recovery.radius();
-            double scale = 1;
-            boolean collision = module.value("turnCollision") == 1 || (recovery != null && recovery.collision());
-            double magnitude=Math.sqrt(yaw*yaw+pitch*pitch+roll*roll);
-            if(collision)scale=Math.min(1,Math.toDegrees(4/radius)*20/magnitude);
-            SignalTurnGeometry.Frame frame = null;
-            Quaterniond turn;
-            if (random) {
-                turn = new Quaterniond().rotationY(Math.toRadians(yaw * scale / 20));
-            } else {
-                var pose = new Quaterniond(marked.logicalPose().orientation());
-                if (recovery != null) pose.premul(recovery.turn());
-                frame = SignalTurnGeometry.frame(pose, anchor.face());
-                turn = SignalTurnGeometry.turn(frame, yaw, pitch, roll, scale);
-            }
-            boolean partial = false;
-            if (recovery != null) {
-                turn.mul(recovery.turn());
-                if (collision && !AutoFacingGeometry.clearCombinedTurn(level, bodies, pivot, turn, radius)) {
-                    states.put(module.id(), CollisionWorkBudget.exhausted(level) ? "budget" : "blocked");
-                    continue;
-                }
-            } else if(collision&&!AutoFacingGeometry.clearTurn(level,bodies,pivot,turn,radius)){
-                if (random) { states.put(module.id(), CollisionWorkBudget.exhausted(level) ? "budget" : "blocked"); continue; }
-                // A blocked vertical/roll axis must not stop a clear horizontal rotation.
-                turn=new Quaterniond();partial=true;
-                for(int axis=0;axis<3;axis++){
-                    var step=SignalTurnGeometry.turn(frame,axis==0?yaw:0,axis==1?pitch:0,axis==2?roll:0,scale);
-                    var candidate=new Quaterniond(step).mul(turn);
-                    if(AutoFacingGeometry.clearTurn(level,bodies,pivot,candidate,radius))turn=candidate;
-                }
-                if(2*Math.acos(Math.min(1,Math.abs(turn.w)))<1e-6){states.put(module.id(),CollisionWorkBudget.exhausted(level)?"budget":"blocked");continue;}
-            }
-            var rotated = AutoFacingGeometry.rotated(bodies, pivot, turn);
-            if (recovery != null) {
-                if (!LinearMovementGeometry.loadedDestination(level, rotated)) {
-                    states.put(module.id(), "blocked");
-                    continue;
-                }
-                ModuleGyroscope.applyRecovery(physics, rotated, preserveTranslation, recovery.correctionAxis());
-                combinedApplied = true;
-            } else {
-                for(var body:rotated){
-                    var velocity=(preserveTranslation?physics.getPipeline().getLinearVelocity(body.body(),new Vector3d()):new Vector3d(body.body().latestLinearVelocity));physics.getPipeline().resetVelocity(body.body());physics.getPipeline().teleport(body.body(),body.position(),body.rotation());physics.getPipeline().addLinearAndAngularVelocity(body.body(),velocity,new Vector3d());
-                }
-            }
-            heart.modules().movementTurned(heart,pivot,turn);
-            dev.sablelife.ownership.LoadedCoreIndex.geometryChanged(level);
-            if (randomTurn != null) {
-                randomTurn.remainingDegrees -= yaw * scale / 20;
-                states.put(module.id(), randomTurn.complete() ? "random_done" : "random_turning");
-                if (randomTurn.complete()) finishHurtTurn(heart, module);
-            } else states.put(module.id(),partial?"partial":"turning");
+            yawClaimed |= yaw!=0;
+            pitchClaimed |= pitch!=0;
+            rollClaimed |= roll!=0;
+            var anchor=module.anchors().getFirst();
+            var marked=anchor.body(heart);
+            if (marked==null) { states.put(module.id(),"blocked"); continue; }
+            var pose=new Quaterniond(marked.logicalPose().orientation());
+            if (recovery!=null) pose.premul(recovery.turn());
+            var frame=SignalTurnGeometry.frame(pose,anchor.face());
+            if (axes==null) axes=new Axis[3];
+            if (yaw!=0) axes[0]=new Axis(module,random ? new Vec3(0,1,0) : frame.up(),yaw,randomTurn);
+            if (pitch!=0) axes[1]=new Axis(module,frame.right(),pitch,null);
+            if (roll!=0) axes[2]=new Axis(module,frame.front(),roll,null);
         }
         states.keySet().retainAll(keep);
         randomTurns.keySet().retainAll(keep);
-        return recovery == null ? controlled : combinedApplied;
+        boolean applied=axes!=null && apply(heart,level,axes,preserveTranslation,recovery);
+        return recovery==null ? controlled : applied;
+    }
+
+    private record Axis(VirtualModule module, Vec3 direction, double rate, RandomTurn random) {}
+
+    private boolean blocked(Axis[] axes,String reason) {
+        for (var axis:axes) if (axis!=null) states.put(axis.module.id(),reason);
+        return false;
+    }
+
+    // Each owner supplies its own marked frame. Combine angular velocities before moving the
+    // connected structure so recovery, collision checks and Travel see just one signal turn.
+    private boolean apply(HeartBlockEntity heart,ServerLevel level,Axis[] axes,boolean preserveTranslation,
+                          ModuleGyroscope.Recovery recovery) {
+        var bodies=recovery==null ? LinearMovementGeometry.capture(heart) : recovery.bodies();
+        var physics=SubLevelPhysicsSystem.get(level);
+        if (bodies.isEmpty() || physics==null) return blocked(axes,"blocked");
+        var pivot=recovery==null ? heart.modules().hoverAnchor().rotationPivot(heart) : recovery.pivot();
+        if (pivot==null) pivot=SableBodyProbe.toWorld(level,heart.getBlockPos().getCenter());
+        double radius=recovery==null ? AutoFacingGeometry.radius(bodies,pivot) : recovery.radius();
+        boolean collision=recovery!=null && recovery.collision();
+        Vec3 velocity=Vec3.ZERO;
+        double maxRate=0;
+        for (var axis:axes) if (axis!=null) {
+            collision |= axis.module.value("turnCollision")==1;
+            velocity=velocity.add(axis.direction.scale(axis.rate));
+            maxRate=Math.max(maxRate,Math.abs(axis.rate));
+        }
+        double scale=collision ? Math.min(1,Math.toDegrees(4/radius)*20/Math.max(maxRate,velocity.length())) : 1;
+        var turn=SignalTurnGeometry.rotation(velocity,scale);
+        int accepted=7;
+        if (recovery!=null) {
+            turn.mul(recovery.turn());
+            if (collision && !AutoFacingGeometry.clearCombinedTurn(level,bodies,pivot,turn,radius))
+                return blocked(axes,CollisionWorkBudget.exhausted(level)?"budget":"blocked");
+        } else if (collision && !AutoFacingGeometry.clearTurn(level,bodies,pivot,turn,radius)) {
+            accepted=0;
+            turn.identity();
+            for (int i=0;i<axes.length;i++) {
+                var axis=axes[i];
+                if (axis==null) continue;
+                var step=SignalTurnGeometry.rotation(axis.direction.scale(axis.rate),scale);
+                var candidate=step.mul(turn);
+                if (AutoFacingGeometry.clearTurn(level,bodies,pivot,candidate,radius)) {
+                    turn=candidate;
+                    accepted|=1<<i;
+                }
+            }
+            if (accepted==0) return blocked(axes,CollisionWorkBudget.exhausted(level)?"budget":"blocked");
+        }
+        var rotated=AutoFacingGeometry.rotated(bodies,pivot,turn);
+        if (!LinearMovementGeometry.loadedDestination(level,rotated)) return blocked(axes,"blocked");
+        if (recovery!=null) ModuleGyroscope.applyRecovery(physics,rotated,preserveTranslation,recovery.correctionAxis());
+        else {
+            var pipeline=physics.getPipeline();
+            for (var body:rotated) {
+                var velocityBefore=preserveTranslation ? pipeline.getLinearVelocity(body.body(),new Vector3d())
+                        : new Vector3d(body.body().latestLinearVelocity);
+                pipeline.resetVelocity(body.body());
+                pipeline.teleport(body.body(),body.position(),body.rotation());
+                pipeline.addLinearAndAngularVelocity(body.body(),velocityBefore,new Vector3d());
+            }
+        }
+        heart.modules().movementTurned(heart,pivot,turn);
+        dev.sablelife.ownership.LoadedCoreIndex.geometryChanged(level);
+        for (int i=0;i<axes.length;i++) {
+            var axis=axes[i];
+            if (axis==null) continue;
+            var module=axis.module;
+            if (axis.random!=null && (accepted&1)!=0) {
+                axis.random.remainingDegrees-=axis.rate*scale/20;
+                states.put(module.id(),axis.random.complete()?"random_done":"random_turning");
+                if (axis.random.complete()) finishHurtTurn(heart,module);
+            } else {
+                int owned=0;
+                for (int j=0;j<axes.length;j++) if (axes[j]!=null && axes[j].module==module) owned|=1<<j;
+                states.put(module.id(),(owned&accepted)==0?"blocked":(owned&accepted)==owned?"turning":"partial");
+            }
+        }
+        return true;
     }
 
     private void finishHurtTurn(HeartBlockEntity heart, VirtualModule module) {

@@ -1,0 +1,20 @@
+sourceSets {
+    ownershipAddon {
+        java.srcDir('examples/ownership-addon/src/main/java')
+        resources.srcDir('examples/ownership-addon/src/main/resources')
+    }
+}
+neoForge.addModdingDependenciesTo(sourceSets.ownershipAddon)
+
+def ownershipJar = tasks.register('ownershipAddonJar', Jar) {
+    from sourceSets.ownershipAddon.output
+    archiveBaseName = 'sablelife-ownership-demo'
+    archiveVersion = '1.0.0'
+}
+
+dependencies {
+    ownershipAddonCompileOnly files(tasks.named('jar'))
+    if (providers.gradleProperty('ownershipAddonTests').getOrElse('false') == 'true') {
+        gameTestRuntimeOnly files(ownershipJar)
+    }
+}

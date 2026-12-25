@@ -57,7 +57,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class PartBreakGameTests {
     private static final String DOOR_BREAK_SOUND = "minecraft:entity.zombie.break_wooden_door";
     private static final String CUSTOM_BREAK_SOUND = "minecraft:block.note_block.bass";
-    private static HeartBlockEntity fixture(GameTestHelper h, boolean survival) {
+    static HeartBlockEntity fixture(GameTestHelper h, boolean survival) {
         var level = h.getLevel();
         var origin = h.absolutePos(new BlockPos(4, 40, 4));
         var coreBlock = survival ? SableLife.SURVIVAL_LIFE_CORE.get() : SableLife.HEART.get();
@@ -70,14 +70,14 @@ public final class PartBreakGameTests {
         return core;
     }
 
-    private static void activate(GameTestHelper h, HeartBlockEntity core) {
+    static void activate(GameTestHelper h, HeartBlockEntity core) {
         var actor = TestActors.creative(h.getLevel());
         if (core.isSurvivalCore()) core.depositSurvivalTokens(actor, new ItemStack(Items.COPPER_INGOT, 10));
         core.tryActivate(actor);
         h.assertTrue(core.health().state() == HeartState.ALIVE, "Fixture could not activate");
     }
 
-    private static ModuleAnchor mark(HeartBlockEntity core, BlockPos pos) {
+    static ModuleAnchor mark(HeartBlockEntity core, BlockPos pos) {
         return ModuleAnchor.create(core, pos, Direction.UP);
     }
 
@@ -205,7 +205,7 @@ public final class PartBreakGameTests {
         });
     }
 
-    private static boolean dashboardAction(HeartDashboardMenu menu, Player player, ModuleNetworking.Action request) {
+    static boolean dashboardAction(HeartDashboardMenu menu, Player player, ModuleNetworking.Action request) {
         var packet = roundTrip(player, request);
         return menu.action(player, packet.revision(), packet.module(), packet.operation(), packet.key(), packet.value(), packet.text());
     }
@@ -430,6 +430,15 @@ public final class PartBreakGameTests {
 
     @GameTest(template = "combat", batch = "part_break_swivel")
     public static void BreakingANativeSwivelDisconnectsTheWatchedArmAndItsMove(GameTestHelper h) throws ReflectiveOperationException {
+        nativeSwivel(h,false);
+    }
+
+    @GameTest(template = "combat", batch = "part_break_swivel_release")
+    public static void ReleaseAnArmCutFromANativeSwivel(GameTestHelper h) throws ReflectiveOperationException {
+        nativeSwivel(h,true);
+    }
+
+    private static void nativeSwivel(GameTestHelper h,boolean release) throws ReflectiveOperationException {
         if (!ModList.get().isLoaded("simulated")) {
             h.succeed();
             return;
@@ -459,6 +468,7 @@ public final class PartBreakGameTests {
         cut.edit("partBreakThreshold", 10, "");
         cut.anchors(List.of(mark(core, pos.east())));
         cut.watchedPart(mark(core, armBlock));
+        if (release) cut.edit("partBreakRelease",1,"");
         var attack = core.modules().add("arrow");
         attack.anchors(List.of(mark(core, armBlock)));
         var table = core.modules().add("move_set");
@@ -475,6 +485,17 @@ public final class PartBreakGameTests {
         h.assertTrue(level.getBlockState(pos.east()).isAir() && level.getBlockState(armBlock).is(Blocks.IRON_BLOCK)
                 && !SubLevelHelper.getConnectedChain(root).contains(arm)
                 && ModuleMoveSet.status(move, core).equals("unavailable"), "The cut did not leave an intact detached arm with an unavailable move");
+        if (release) {
+            var marked=armBlock;
+            h.runAfterDelay(6,()->{
+                var owners=dev.sablelife.ownership.BodyOwnership.get(level);
+                h.assertTrue(!arm.isRemoved() && owners.owner(marked)==null && attack.invalidated()
+                        && core.creatureId().equals(owners.owner(pos)), "Lost or retained the native detached arm");
+                System.out.println("PART_BREAK_SWIVEL_RELEASE: passed");
+                h.succeed();
+            });
+            return;
+        }
         System.out.println("PART_BREAK_NATIVE_SWIVEL: passed");
         h.succeed();
     }

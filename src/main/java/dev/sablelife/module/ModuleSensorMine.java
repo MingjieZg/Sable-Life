@@ -71,12 +71,13 @@ public final class ModuleSensorMine {
     }
 
     private record MineSettings(int target, double detectionRadius, double blastRadius, float damage,
-                                boolean breaksBlocks, double knockback, double verticalLaunchSpeed,
+                                boolean detonateOnExpiry, boolean breaksBlocks, double knockback, double verticalLaunchSpeed,
                                 List<ModuleEffects.Entry> effects, MineBlastVisual blastVisual) {
         static MineSettings capture(HeartBlockEntity heart, VirtualModule module) {
             double radius = module.value("blastRadius");
             return new MineSettings((int) module.value("target"), module.value("mineDetectRadius"),
-                    radius, (float) module.value("blastDamage"), module.value("blastBlocks") == 1,
+                    radius, (float) module.value("blastDamage"), module.value(ModuleFields.MINE_DETONATE_ON_EXPIRY) == 1,
+                    module.value("blastBlocks") == 1,
                     module.value(ModuleFields.MINE_KNOCKBACK),
                     QuakeGeometry.launchSpeed(module.value(ModuleFields.MINE_VERTICAL_LAUNCH)),
                     ModuleEffects.forCore(heart, module), MineBlastVisual.capture(module, radius));
@@ -413,21 +414,24 @@ public final class ModuleSensorMine {
             boolean expired = now >= batch.expiresAt;
             for (var mines = batch.mines.iterator(); mines.hasNext();) {
                 var mine = mines.next();
-                if (expired || !level.hasChunkAt(mine.position)) {
+                if (!level.hasChunkAt(mine.position) || (expired && !batch.settings.detonateOnExpiry())) {
                     discard(mine);
                     mines.remove();
                     continue;
                 }
-                if (now < batch.armsAt) continue;
-                if (!batch.armed) {
-                    batch.armed = true;
-                    ModuleAudio.play(level, state.audioId(), state.source.soundTimeline("mineArmSound"), mine.point);
+                // Lifetime and arming both start at placement. Arming only gates proximity scans.
+                if (!expired) {
+                    if (now < batch.armsAt) continue;
+                    if (!batch.armed) {
+                        batch.armed = true;
+                        ModuleAudio.play(level, state.audioId(), state.source.soundTimeline("mineArmSound"), mine.point);
+                    }
+                    if (scans == 0 || now < mine.nextScan) continue;
+                    mine.nextScan = now + SCAN_INTERVAL;
+                    scans--;
+                    if (targets(level, heart, mine.point, batch.settings.detectionRadius(), batch.settings.target()).isEmpty())
+                        continue;
                 }
-                if (scans == 0 || now < mine.nextScan) continue;
-                mine.nextScan = now + SCAN_INTERVAL;
-                scans--;
-                if (targets(level, heart, mine.point, batch.settings.detectionRadius(), batch.settings.target()).isEmpty())
-                    continue;
 
                 discard(mine);
                 mines.remove();

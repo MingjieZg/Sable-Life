@@ -54,6 +54,7 @@ public final class WildRuleInputGameTests {
             var settings = registry.snapshot(level, file);
             settings.putString("File", file);
             settings.putString("Environment", "underwater");
+            settings.putString("Time", "night");
             settings.putString("SpawnAnnouncement", "Reef [shark] {test");
             int expected = settings.getCompound("Conditions").getInt("WaterDepth");
             for (String operation : new String[]{"conditions", "save_rule"}) {
@@ -78,6 +79,15 @@ public final class WildRuleInputGameTests {
                 send(h, menu, author, operation, maximum);
                 send(h, menu, author, operation, maximum);
                 expected++;
+                var restricted = registry.snapshot(level, file);
+                h.assertTrue(restricted.getCompound("Conditions").getString("Time").equals("night"), "Time field lost");
+                var invalid = settings.copy();
+                invalid.putString("Time", "invalid");
+                send(h, menu, author, operation, invalid.toString());
+                h.assertTrue(registry.snapshot(level, file).equals(restricted), "Unknown time accepted");
+                invalid.remove("Time");
+                send(h, menu, author, operation, invalid.toString());
+                h.assertTrue(registry.snapshot(level, file).equals(restricted), "Legacy edit lost time");
                 h.assertTrue(registry.snapshot(level, file).getCompound("Conditions").getInt("WaterDepth") == expected,
                         operation + " could not save the maximum valid input after rejection");
                 try {

@@ -122,7 +122,9 @@ public final class RecentIncomingDamage {
         if (source instanceof CreatureAttackSource attack && attack.creatureOwner() != null) return attack.creatureOwner();
         if (source == null) return entityAttacker(legacyAttacker);
         var direct = entityAttacker(source.getDirectEntity());
-        return direct != null ? direct : entityAttacker(source.getEntity());
+        if (direct != null) return direct;
+        var indirect = entityAttacker(source.getEntity());
+        return indirect != null ? indirect : BodyExplosionDamage.cannonOwner(source);
     }
 
     private static @Nullable UUID entityAttacker(@Nullable Entity entity) {

@@ -32,21 +32,74 @@ import java.util.Map;
 public final class LightSourceGameTests {
     private static io.netty.channel.embedded.EmbeddedChannel connect(net.minecraft.server.level.ServerPlayer player,
             List<LightSourceState> received, boolean extended) {
+        return connect(player, received, extended, null);
+    }
+
+    private static io.netty.channel.embedded.EmbeddedChannel connect(net.minecraft.server.level.ServerPlayer player,
+            List<LightSourceState> received, boolean extended, List<Object> preview) {
         var transport = new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND);
         var channel = new io.netty.channel.embedded.EmbeddedChannel(transport);
         var channels = net.neoforged.neoforge.network.registration.ChannelAttributes.getOrCreateAdHocChannels(transport);
         channels.add(LightSourceState.TYPE.id());
+        if (preview != null) channels.add(LightSourceState.Preview.TYPE.id());
         if (extended) channels.add(LightSourceState.Extended.TYPE.id());
         player.connection = new net.minecraft.server.network.ServerGamePacketListenerImpl(player.serverLevel().getServer(),
                 transport, player, net.minecraft.server.network.CommonListenerCookie.createInitial(player.getGameProfile(),false)) {
             @Override public void send(net.minecraft.network.protocol.Packet<?> packet) {
                 if (packet instanceof net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket p) {
+                    if (preview != null) preview.add(p.payload());
                     if (p.payload() instanceof LightSourceState state) received.add(state);
                     if (p.payload() instanceof LightSourceState.Extended update) received.add(update.state());
                 }
             }
         };
         return channel;
+    }
+
+    @GameTest(template="combat", batch="light_preview")
+    public static void PreviewUsesConfiguredLightAndOnlyReachesEditor(GameTestHelper h) {
+        var level = h.getLevel();
+        var core = ContactSensorGameTests.core(h, SableLife.HEART.get(), 4);
+        var mark = ModuleAnchor.create(core, core.getBlockPos(), Direction.UP);
+        var lamp = core.modules().add(VirtualModule.LIGHT_SOURCE);
+        lamp.anchors(List.of(mark));
+        lamp.edit("lightRadius", 48, "");
+        lamp.edit("lightMode", 2, "");
+        lamp.edit("lightTimeline", 0, "ff0000,10,20;0000ff,10,20");
+        var editor = TestActors.creative(level);
+        var other = TestActors.creative(level);
+        editor.setPos(mark.world(core, false));
+        other.setPos(editor.position());
+        var sent = new java.util.ArrayList<Object>();
+        var bystander = new java.util.ArrayList<Object>();
+        var a = connect(editor, new java.util.ArrayList<>(), true, sent);
+        var b = connect(other, new java.util.ArrayList<>(), true, bystander);
+        level.players().add(editor);
+        level.players().add(other);
+        try {
+            var menu = new HeartDashboardMenu(6, editor.getInventory(), core);
+            h.assertTrue(menu.action(editor, core.modules().revision(), lamp.id(), "preview", "", 0, ""),
+                    "Dashboard rejected light preview");
+            var preview = sent.stream().filter(LightSourceState.Preview.class::isInstance)
+                    .map(LightSourceState.Preview.class::cast).findFirst().orElseThrow();
+            var state = preview.state();
+            h.assertTrue(state.radius() == 48 && state.bodyId().equals(mark.bodyId())
+                    && state.colorAt(state.startTick()+20) == 0x800080 && bystander.isEmpty()
+                    && sent.stream().anyMatch(p -> p instanceof dev.sablelife.module.MarkOutline o && o.color()==0xFF0000),
+                    "Wrong preview geometry, color or recipient");
+            var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+            try {
+                LightSourceState.Preview.CODEC.encode(buf, preview);
+                h.assertTrue(preview.equals(LightSourceState.Preview.CODEC.decode(buf)) && !buf.isReadable(),
+                        "Preview payload mismatch");
+            } finally { buf.release(); }
+        } finally {
+            level.players().remove(editor);
+            level.players().remove(other);
+            a.finishAndReleaseAll();
+            b.finishAndReleaseAll();
+        }
+        h.succeed();
     }
 
     @GameTest(template="combat", batch="light_mixed_viewers")
@@ -228,6 +281,11 @@ public final class LightSourceGameTests {
         var body = SubLevelAssemblyHelper.assembleBlocks(level, point, List.of(point, point.east()),
                 new BoundingBox3i(point.getX(), point.getY(), point.getZ(), point.getX() + 1, point.getY(), point.getZ()));
         var core = (HeartBlockEntity) level.getBlockEntity(body.getPlot().getCenterBlock());
+        GameTestCoreTicks.whenReady(test, core, () -> checkLightTriggers(test, core));
+    }
+
+    private static void checkLightTriggers(GameTestHelper test, HeartBlockEntity core) {
+        var level = test.getLevel();
         var module = core.modules().add(VirtualModule.LIGHT_SOURCE);
         var mark = ModuleAnchor.create(core, core.getBlockPos().east(), Direction.UP);
         test.assertTrue(mark != null, "Could not mark the moving lamp face");
@@ -250,10 +308,18 @@ public final class LightSourceGameTests {
         module.edit("trigger", 4, "");
         table.moveSet().edit("action_duration", .2, "0|0", core.modules());
         table.moveSet().edit("dispatchRest", 600, "0", core.modules());
+        // The default move requires a target. Don't depend on a neighbouring test's mobs.
+        var target = net.minecraft.world.entity.EntityType.COW.create(level);
+        target.setNoAi(true);
+        target.setNoGravity(true);
+        target.setPos(SableBodyProbe.toWorld(level, core.getBlockPos().getCenter()).add(0, 0, -3));
+        test.assertTrue(level.addFreshEntity(target), "Could not spawn the light test's target");
+        test.assertTrue(table.moveSet().get(0).config().targetPresent(core), "No target for the light move");
         core.modules().tick(core);
         test.assertTrue(HeartModules.triggered(module, core), "Move Set did not start the light");
         test.runAfterDelay(8, () -> {
             test.assertTrue(!HeartModules.triggered(module, core), "Light remained on after the Move Set action");
+            target.discard();
             test.succeed();
         });
     }

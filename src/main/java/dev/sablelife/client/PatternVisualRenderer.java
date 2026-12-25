@@ -32,13 +32,16 @@ public final class PatternVisualRenderer extends RenderType {
         }
         boolean shaders=ShaderParticleCompat.active();
         var old=shaders?shader:plain;if(old!=null)return old;
-        var created=create(shaders?"sablelife_pattern_shader":"sablelife_pattern",DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP,
+        var created=textureMaterial(WHITE,true,shaders);
+        if(shaders)shader=created;else plain=created;return created;
+    }
+    static RenderType textureMaterial(ResourceLocation key,boolean blur,boolean shaders){
+        return create(shaders?"sablelife_pattern_shader":"sablelife_pattern",DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP,
                 VertexFormat.Mode.QUADS,65536,false,true,CompositeState.builder()
                 .setShaderState(new ShaderStateShard(GameRenderer::getRendertypeTextShader))
-                .setTextureState(new TextureStateShard(WHITE,true,false)).setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+                .setTextureState(new TextureStateShard(key,blur,false)).setTransparencyState(TRANSLUCENT_TRANSPARENCY)
                 .setCullState(NO_CULL).setLightmapState(LIGHTMAP).setWriteMaskState(COLOR_DEPTH_WRITE)
                 .setOutputState(shaders?MAIN_TARGET:ITEM_ENTITY_TARGET).createCompositeState(false));
-        if(shaders)shader=created;else plain=created;return created;
     }
     public static void release(){if(texture)Minecraft.getInstance().getTextureManager().release(WHITE);texture=false;plain=null;shader=null;}
     private static Vec3 local(Vec3 p,Vec3 origin,Vec3 u,Vec3 v,Vec3 n){return origin.add(u.scale(p.x)).add(v.scale(p.y)).add(n.scale(p.z));}
@@ -68,6 +71,9 @@ public final class PatternVisualRenderer extends RenderType {
         mc.font.drawInBatch(text,-mc.font.width(text)/2F,-mc.font.lineHeight/2F,((int)(fade*255)<<24)|packet.rgb(),
                 false,pose.last().pose(),BUFFERS,Font.DisplayMode.NORMAL,0,LightTexture.FULL_BRIGHT);
         BUFFERS.endBatch();pose.popPose();renderedSymbols++;
+    }
+    static void sprites(RenderLevelStageEvent event,net.minecraft.client.multiplayer.ClientLevel level,float partial) {
+        SpriteVisualClient.render(event,level,partial,BUFFERS);
     }
     public static void finish(){BUFFERS.endBatch();}
     private PatternVisualRenderer(){super("sablelife_pattern",DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP,VertexFormat.Mode.QUADS,65536,false,true,()->{},()->{});}

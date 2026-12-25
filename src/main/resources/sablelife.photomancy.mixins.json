@@ -8,11 +8,13 @@
     "RespawnBlueprintNbtMixin",
     "RespawnBuildDiagnosticsMixin",
     "BlueprintToolFailureDiagnosticsMixin",
+    "PocketBlueprintToolMixin",
     "BlueprintFileLoadDiagnosticsMixin",
     "BlueprintToolFailureMessageMixin",
     "BlueprintCommandFactionActorMixin",
     "BlueprintToolFactionActorMixin"
   ],
+  "client": ["PocketBlueprintPreviewMixin"],
   "injectors": {
     "defaultRequire": 1
   }

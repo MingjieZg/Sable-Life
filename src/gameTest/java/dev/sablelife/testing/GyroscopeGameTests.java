@@ -17,6 +17,122 @@ import org.joml.Vector3d;
 import java.util.*;
 @GameTestHolder("sablelife_facing_tests") @PrefixGameTestTemplate(false)
 public final class GyroscopeGameTests {
+ @GameTest(template="combat",batch="axis_signal_split",timeoutTicks=40)
+ public static void threeSignalAxesAndOrderedHandoff(GameTestHelper h) {
+  var c=fixture(h,false);
+  GameTestCoreTicks.whenReady(h, c, () -> checkSignalAxes(h, c));
+ }
+
+ private static void checkSignalAxes(GameTestHelper h, HeartBlockEntity c) {
+  var yaw=direction(c,"turnLeft",false);
+  var pitch=direction(c,"turnUp",false);
+  var roll=direction(c,"turnClockwise",false);
+  var loser=direction(c,"turnRight",false);
+  c.tryActivate(TestActors.creative(h.getLevel()));
+  c.wireless().programOutputs("axes",Map.of(0,15));
+  h.runAfterDelay(4,()->{
+   var r=pose(c,yaw);
+   h.assertTrue(r.x>.01 && r.y>.01 && r.z<-.01,"Missing axis "+r);
+   for(var m:List.of(yaw,pitch,roll))h.assertTrue(state(c,m).getString("TurnState").equals("turning"),"Missing owner");
+   h.assertTrue(state(c,loser).getString("TurnState").equals("busy"),"Same-axis conflict");
+   yaw.edit("enabled",0,"");
+  });
+  h.runAfterDelay(7,()->{
+   h.assertTrue(state(c,loser).getString("TurnState").equals("turning"),"Yaw never released");
+   h.succeed();
+  });
+ }
+
+ private static Quaterniond pose(HeartBlockEntity c,VirtualModule m) {
+  return new Quaterniond(m.anchors().getFirst().body(c).logicalPose().orientation());
+ }
+
+ private static VirtualModule direction(HeartBlockEntity c,String key,boolean recover) {
+  if(c.modules().all().stream().noneMatch(m->m.type().equals("signal_turn"))) {
+   int channel=c.wireless().add();
+   c.wireless().channel(channel).set(0,1);
+   c.wireless().channel(channel).set(6,3);
+  }
+  var m=c.modules().add("signal_turn");
+  m.anchors(List.of(ModuleAnchor.create(c,c.getBlockPos(),Direction.NORTH)));
+  m.edit(key+"Channel",1,"");
+  m.edit("turnSpeed",60,"");
+  m.edit("turnWithGyro",recover?1:0,"");
+  return m;
+ }
+
+ @GameTest(template="combat",batch="axis_signal_recovery",timeoutTicks=40)
+ public static void independentRecoveryPermissionPerSignal(GameTestHelper h) {
+  var c=fixture(h,false);
+  var gyro=gyro(c);
+  h.assertTrue(ModuleGyroscope.calibrate(c,gyro),"Calibration failed");
+  gyro.edit("gyroCollision",0,"");
+  gyro.edit("gyroSpeed",40,"");
+  gyro.edit("gyroTilt",5,"");
+  var denied=direction(c,"turnRight",false);
+  var yaw=direction(c,"turnLeft",true);
+  var pitch=direction(c,"turnUp",true);
+  c.tryActivate(TestActors.creative(h.getLevel()));
+  orient(c,new Quaterniond().rotateZ(Math.toRadians(40)));
+  c.wireless().programOutputs("axes",Map.of(0,15));
+  h.runAfterDelay(6,()->{
+   var r=pose(c,gyro);
+   h.assertTrue(state(c,gyro).getString("GyroState").equals("recovering")
+       && state(c,denied).getString("TurnState").equals("busy")
+       && state(c,yaw).getString("TurnState").equals("turning")
+       && state(c,pitch).getString("TurnState").equals("turning")
+       && r.x>.01 && r.y>.01 && r.z<.33,"Recovery did not combine independent axes "+r);
+   h.succeed();
+  });
+ }
+
+ @GameTest(template="combat",batch="axis_follow_split",timeoutTicks=40)
+ public static void followYawSharesAutoPitch(GameTestHelper h) {splitTracking(h,false,false);}
+ @GameTest(template="combat",batch="axis_follow_gyro",timeoutTicks=40)
+ public static void rollRecoverySharesFollowAndAuto(GameTestHelper h) {splitTracking(h,true,false);}
+ @GameTest(template="combat",batch="axis_manual_auto",timeoutTicks=40)
+ public static void manualYawSharesAutoPitch(GameTestHelper h) {splitTracking(h,false,true);}
+
+ private static void splitTracking(GameTestHelper h,boolean recover,boolean manual) {
+  var c=fixture(h,false);
+  var gyro=gyro(c);
+  h.assertTrue(ModuleGyroscope.calibrate(c,gyro),"Calibration failed");
+  gyro.edit("gyroPitch",0,"");
+  gyro.edit("gyroSpeed",30,"");
+  gyro.edit("gyroTilt",5,"");
+  gyro.edit("gyroCollision",0,"");
+  gyro.edit("enabled",recover?1:0,"");
+  var yaw=manual ? direction(c,"turnRight",false) : c.modules().add("relative_follow");
+  if (!manual) {
+   yaw.anchors(gyro.anchors());
+   yaw.edit("followMode",1,"");
+   yaw.edit("target",1,"");
+   yaw.edit("facingVertical",0,"");
+   yaw.edit("facingSpeed",90,"");
+  }
+  var auto=c.modules().add("auto_facing");
+  auto.anchors(gyro.anchors());
+  auto.edit("target",1,"");
+  auto.edit("facingVertical",1,"");
+  auto.edit("lineOfSight",0,"");
+  auto.edit("facingSpeed",90,"");
+  var target=net.minecraft.world.entity.EntityType.COW.create(h.getLevel());
+  target.setNoAi(true);target.setNoGravity(true);
+  target.setPos(gyro.anchors().getFirst().world(c,false).add(-5,4,-3));
+  target.setYRot(-90);
+  h.getLevel().addFreshEntity(target);
+  c.tryActivate(TestActors.creative(h.getLevel()));
+  if(recover)orient(c,new Quaterniond().rotateZ(Math.toRadians(30)));
+  if(manual)c.wireless().programOutputs("axes",Map.of(0,15));
+  h.runAfterDelay(7,()->{
+   var front=ContactBox.rotate(pose(c,gyro),new Vec3(0,0,-1));
+   target.discard();
+   h.assertTrue(front.x>.07 && front.y>.07 && state(c,auto).getString("FacingState").equals("tracking")
+        && (!recover || state(c,gyro).getString("GyroState").equals("recovering")),"Unexpected shared facing "+front+" "+state(c,auto).getString("FacingState"));
+   h.succeed();
+  });
+ }
+
  private static HeartBlockEntity fixture(GameTestHelper h,boolean control){var l=h.getLevel();var p=h.absolutePos(new BlockPos(3,40,3));l.setBlockAndUpdate(p,(control?SableLife.REDSTONE_CORE.get():SableLife.HEART.get()).defaultBlockState());l.setBlockAndUpdate(p.north(),Blocks.IRON_BLOCK.defaultBlockState());var b=SubLevelAssemblyHelper.assembleBlocks(l,p,List.of(p,p.north()),new BoundingBox3i(p.getX(),p.getY(),p.getZ()-1,p.getX(),p.getY(),p.getZ()));return (HeartBlockEntity)l.getBlockEntity(b.getPlot().getCenterBlock());}
  private static VirtualModule gyro(HeartBlockEntity c){var m=c.modules().add("gyroscope");m.anchors(List.of(ModuleAnchor.create(c,c.getBlockPos(),Direction.NORTH)));return m;}
  private static CompoundTag state(HeartBlockEntity c,VirtualModule m){return c.modules().snapshot(c,true).getList("Modules",10).getCompound(c.modules().all().indexOf(m));}

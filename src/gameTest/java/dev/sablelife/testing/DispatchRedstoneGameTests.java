@@ -374,7 +374,7 @@ public final class DispatchRedstoneGameTests {
         });
     }
     private static HeartBlockEntity fixture(GameTestHelper h) { return fixture(h, 6); }
-    private static HeartBlockEntity fixture(GameTestHelper h, int height) {
+    static HeartBlockEntity fixture(GameTestHelper h, int height) {
         var level=h.getLevel(); var pos=h.absolutePos(new BlockPos(4,height,4));
         level.setBlockAndUpdate(pos,SableLife.HEART.get().defaultBlockState());
         level.setBlockAndUpdate(pos.east(),Blocks.IRON_BLOCK.defaultBlockState());

@@ -36,6 +36,7 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
                 PhotomancyRespawnBridge.observePlacement(session);
             }
         });
+        PocketBlueprintScale.register();
         SableBlueprintMapperRegistry.register(SableLife.HEART_ENTITY.get(), new HeartBlueprintMapper());
         com.mojang.logging.LogUtils.getLogger().info("Registered Sable Life Heart blueprint mapper for Photomancy");
     }
@@ -206,9 +207,12 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
             if (module.hasUUID("Id")) module.putUUID("Id", context.allocateMappedUuid(module.getUUID("Id")));
             else module.putUUID("Id", UUID.randomUUID());
             var hitSettings=module.getCompound("Settings");if(module.getString("Type").equals("hit_counter")&&hitSettings.hasUUID("HitSourceId"))hitSettings.putUUID("HitSourceId",context.allocateMappedUuid(hitSettings.getUUID("HitSourceId")));
+            var chat=module.getCompound("ChatRules");
+            if (chat.hasUUID("Sensor")) chat.putUUID("Sensor", context.allocateMappedUuid(chat.getUUID("Sensor")));
             // References must share the placement UUID map with their target modules, even when the target appears later.
             if(hitSettings.hasUUID("SummonAttackId"))hitSettings.putUUID("SummonAttackId",context.allocateMappedUuid(hitSettings.getUUID("SummonAttackId")));
             if (hitSettings.hasUUID("FacingSensorId")) hitSettings.putUUID("FacingSensorId", context.allocateMappedUuid(hitSettings.getUUID("FacingSensorId")));
+            if (hitSettings.hasUUID("SoundLinkId")) hitSettings.putUUID("SoundLinkId", context.allocateMappedUuid(hitSettings.getUUID("SoundLinkId")));
             if(hitSettings.hasUUID("ImpactFieldId"))hitSettings.putUUID("ImpactFieldId",context.allocateMappedUuid(hitSettings.getUUID("ImpactFieldId")));
             if (dev.sablelife.module.AuthoringLimits.requiresOperator(module.getString("Type")))
                 module.putBoolean("CommandApprovalRequired", true);
@@ -322,8 +326,15 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
     }
 
     private static void resetRuntime(CompoundTag tag) {
+        for (var row : tag.getCompound("VirtualModules").getList("Modules",10))
+            dev.sablelife.module.ChatControl.sanitizePortable((CompoundTag)row);
         tag.remove("PendingBlueprintActivation");
+        var limbs = tag.getCompound("DetachedLimbCleanup");
+        limbs.remove("Pending");
+        limbs.remove("CutBodies");
+        limbs.remove("CutEdges");
         tag.remove("BoundBody"); tag.remove("CombatMusicHits");
+        tag.remove(dev.sablelife.module.MobModels.HEALTH);
         tag.remove(HeartBlockEntity.REMOTE_ID_TAG);
         boolean survival=tag.contains("SurvivalTokens",4);
         if(survival)tag.putLong("SurvivalTokens",0);

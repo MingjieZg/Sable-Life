@@ -55,8 +55,8 @@ public final class PatternVisualGameTests {
         }
         m.edit("shockContact",1,"");h.assertTrue(!SurfaceFieldSettings.visible(m,"visualPlacement")&&!SurfaceFieldSettings.visible(m,"visualStart"),"Contact exposed ignored settings");
         m.edit("shockWaveEnabled",0,"");h.assertTrue(!SurfaceFieldSettings.visible(m,"visualColor")&&!SurfaceFieldSettings.visible(m,"visualSymbol"),"Disabled visuals exposed settings");
-        m.edit("shockPattern",10,"");m.edit("visualSymbol",6,"");m.edit("visualTime",1201,"");
-        h.assertTrue(m.value("shockPattern")==9&&m.value("visualSymbol")==5&&m.value("visualTime")==1200
+        m.edit("shockPattern",12,"");m.edit("visualSymbol",6,"");m.edit("visualTime",1201,"");
+        h.assertTrue(m.value("shockPattern")==11&&m.value("visualSymbol")==5&&m.value("visualTime")==1200
                 &&!m.edit("visualSize",Double.NaN,""),"Field limits were not enforced");
         h.succeed();
     }
@@ -141,7 +141,7 @@ public final class PatternVisualGameTests {
         var choices = ModuleFields.forType("visual_shockwave").stream()
                 .filter(field -> field.key().equals("shockPattern")).findFirst().orElseThrow().choices();
         h.assertTrue(choices.equals(List.of("shock_ring", "shock_radial", "visual_gather", "visual_mechanical",
-                "visual_shield", "visual_jet", "visual_fissures", "visual_echo", "visual_symbols", "visual_deployable_shield"))
+                "visual_shield", "visual_jet", "visual_fissures", "visual_echo", "visual_symbols", "visual_deployable_shield", "visual_sprite", "visual_heat"))
                 && ShieldVisualPacket.MODULE_PATTERN == 9 && ShieldVisualPacket.GEOMETRY_PATTERN == 7
                 && PatternVisual.PATTERNS == 8, "A legacy saved choice or wire index moved");
 
@@ -214,6 +214,10 @@ public final class PatternVisualGameTests {
     @GameTest(template = "combat", batch = "deployable_shield_lifetime", timeoutTicks = 65)
     public static void ShieldUsesItsTriggerAndNegotiatedPersistentVisuals(GameTestHelper h) {
         var core = core(h);
+        GameTestCoreTicks.whenReady(h, core, () -> checkShield(h, core));
+    }
+
+    private static void checkShield(GameTestHelper h, HeartBlockEntity core) {
         var module = effect(core);
         module.edit("shockPattern", 9, "");
         module.edit("visualTime", 2, "");
@@ -263,11 +267,164 @@ public final class PatternVisualGameTests {
                     "A re-open replaced a live collapse with an unrelated effect");
             h.assertTrue(legacy.packets.isEmpty() && legacy.leaks == 0 && viewer.leaks == 0,
                     "Deployable Shield used an unnegotiated or legacy world payload");
+            h.assertTrue(core.resetForCreative(viewer.player), "Could not release the reopened shield");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="combat",batch="attached_sprite_data")
+    public static void spriteSettingsAndWire(GameTestHelper h) {
+        var m=effect(core(h));
+        h.assertTrue(!SurfaceFieldSettings.visible(m,"spriteTexture"),"Legacy pattern exposed sprite controls");
+        m.edit("shockPattern",10,"");
+        m.edit("spriteTexture",SpriteVisual.CUSTOM,"");
+        m.edit("spriteSize",1.75,"");
+        var legacy=m.save();
+        legacy.getCompound("Settings").remove("spriteHeight");
+        var migrated=VirtualModule.load(legacy);
+        h.assertTrue(migrated.value("spriteHeight")==1.75 && VirtualModule.load(migrated.save()).value("spriteHeight")==1.75,"Legacy square lost");
+        m.edit("spriteHeight",.25,"");
+        for (String builtin : SpriteVisual.BUILTINS)
+            h.assertTrue(m.edit("spriteId",1,builtin) && SpriteVisual.selectedTexture(m).equals(builtin),"Built-in selection");
+        h.assertTrue(!m.edit("spriteId",1,"bad:../id") && m.edit("spriteId",1,"minecraft:heart")
+                && m.value("spriteTexture")==SpriteVisual.CUSTOM,"Library selection");
+        m.edit("spriteX",-.375,"");
+        m.edit("spriteRoll",45,"");
+        m.edit("spriteAnimation",1,"");
+        m.edit("spritePeriod",4,"");
+        String id="demo:eyes/"+"x".repeat(70);
+        h.assertTrue(SurfaceFieldSettings.visible(m,"spriteId") && SurfaceFieldSettings.visible(m,"spritePeriod")
+                && !SurfaceFieldSettings.visible(m,"shockContact") && !SurfaceFieldSettings.visible(m,"visualPlacement")
+                && !SurfaceFieldSettings.visible(m,"visualTime"),"Attached mode fields incorrect");
+        h.assertTrue(m.edit("spriteId",0,id),"Maximum ID rejected");
+        for (var invalid : List.of(id+"x","file:/abc","x:../foo","https://example.com","a:bad.png","a:x//y","A:name"))
+            h.assertTrue(!m.edit("spriteId",0,invalid) && m.text("spriteId").equals(id),"Invalid ID overwrote saved setting");
+        for (var copy : List.of(VirtualModule.load(m.save()),ModulePreset.create(m.save()))) {
+            h.assertTrue(copy.text("spriteId").equals(id) && copy.value("spriteSize")==1.75 && copy.value("spriteHeight")==.25 && copy.value("spriteX")==-.375 && copy.value("spritePeriod")==4
+                    && copy.value("shockPattern")==10,"Sprite lost during save or preset copy");
+        }
+        var buf=new RegistryFriendlyByteBuf(Unpooled.buffer(),h.getLevel().registryAccess());
+        try {
+            var edit=new ModuleNetworking.Action(1,2,m.id(),"edit","spriteId",0,id);
+            ModuleNetworking.Action.CODEC.encode(buf,edit);
+            h.assertTrue(edit.equals(ModuleNetworking.Action.CODEC.decode(buf)),"Texture edit wire mismatch");
+            for (var phase : SpriteVisual.Phase.values()) {
+                var v=SpriteVisual.create(h.getLevel().dimension().location(),m.id(),m,phase);
+                var rect=new SpriteVisual.Rectangle(v,.25F);
+                SpriteVisual.Rectangle.CODEC.encode(buf,rect);
+                h.assertTrue(rect.equals(SpriteVisual.Rectangle.CODEC.decode(buf)) && buf.readableBytes()==0,"Rectangle wire");
+                SpriteVisual.CODEC.encode(buf,v);
+                h.assertTrue(v.valid() && v.texture().equals(id) && v.period()==4 && v.roll()==45
+                        && v.equals(SpriteVisual.CODEC.decode(buf)) && buf.readableBytes()==0,"Invalid sprite payload");
+            }
+            boolean rejected=false;
+            try { ModuleNetworking.Action.CODEC.encode(buf,new ModuleNetworking.Action(1,2,m.id(),"edit","spriteId",0,id+"z")); }
+            catch (io.netty.handler.codec.EncoderException expected) { rejected=true; }
+            h.assertTrue(rejected,"Oversized sprite ID sent");
+            buf.clear();
+            String max="0.050000000000000000|"+id;
+            var layout=new ModuleNetworking.Action(1,2,m.id(),"edit",SpriteVisual.EDIT,8,max);
+            ModuleNetworking.Action.CODEC.encode(buf,layout);
+            h.assertTrue(layout.equals(ModuleNetworking.Action.CODEC.decode(buf)) && m.edit(SpriteVisual.EDIT,8,max),"Layout limit");
+            for (String bad : List.of("NaN|minecraft:heart","9|minecraft:heart",".4|a:../x","0.05|",max+"x"))
+                h.assertTrue(!m.edit(SpriteVisual.EDIT,1,bad) && m.value("spriteSize")==8 && m.value("spriteHeight")==.05
+                    && m.text("spriteId").equals(id),"Invalid layout changed dimensions");
+            rejected=false;
+            try { ModuleNetworking.Action.CODEC.encode(buf,new ModuleNetworking.Action(1,2,m.id(),"edit",SpriteVisual.EDIT,8,max+"x")); }
+            catch (io.netty.handler.codec.EncoderException expected) { rejected=true; }
+            h.assertTrue(rejected,"Oversized layout sent");
+        } finally { buf.release(); }
+        m.edit("shockPattern",9,"");
+        h.assertTrue(!SurfaceFieldSettings.visible(m,"spriteId") && m.text("spriteId").equals(id),"Switch lost hidden ID");
+        h.succeed();
+    }
+
+    @GameTest(template="combat",batch="attached_sprite_audience",timeoutTicks=95)
+    public static void heldSpriteLifecycle(GameTestHelper h) {
+        var core=core(h);
+        GameTestCoreTicks.whenReady(h, core, () -> checkSprite(h, core));
+    }
+
+    private static void checkSprite(GameTestHelper h, HeartBlockEntity core) {
+        var m=effect(core);
+        m.edit("shockPattern",10,"");
+        m.edit("trigger",0,"");
+        m.edit("shockContact",1,"");
+        var viewer=ShieldObserver.create(h,core,true);
+        var legacy=ShieldObserver.create(h,core,false);
+        h.assertTrue(ModuleShockwave.preview(viewer.player,core,m) && viewer.sprites.size()==1
+                && viewer.sprites.getFirst().phase()==SpriteVisual.Phase.PREVIEW,"Sprite preview missing");
+        core.tryActivate(viewer.player);
+        h.runAfterDelay(12,()-> {
+            h.assertTrue(viewer.sprites.size()==2 && viewer.sprites.getLast().phase()==SpriteVisual.Phase.HOLD,
+                    "Missing or repeated sprite hold "+viewer.sprites);
+            viewer.player.setPos(ModuleArena.corePosition(core).add(120,0,0));
+        });
+        h.runAfterDelay(21,()-> {
+            h.assertTrue(viewer.sprites.getLast().phase()==SpriteVisual.Phase.CLOSE,"Range exit retained sprite");
+            viewer.player.setPos(ModuleArena.corePosition(core));
+        });
+        h.runAfterDelay(55,()-> {
+            h.assertTrue(viewer.sprites.size()==5 && viewer.sprites.getLast().phase()==SpriteVisual.Phase.HOLD
+                    && viewer.sprites.getLast().id().equals(viewer.sprites.get(1).id()),"Sprite lease not refreshed");
+            m.edit("enabled",0,"");
+        });
+        h.runAfterDelay(59,()-> {
+            h.assertTrue(viewer.sprites.getLast().phase()==SpriteVisual.Phase.CLOSE && legacy.sprites.isEmpty(),
+                    "Disabled sprite did not close or leaked to legacy client");
+            h.assertTrue(core.resetForCreative(viewer.player), "Could not release the sprite fixture");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="combat",batch="heat_haze",timeoutTicks=90)
+    public static void heatHazeLease(GameTestHelper h) {
+        var core=core(h);
+        var m=effect(core);
+        m.edit("shockPattern",HeatHaze.PATTERN,"");
+        m.edit("trigger",0,"");
+        m.edit("shockDistortion",.6,"");
+        m.edit("visualSize",3,"");
+        var old=m.save();
+        for(String k:List.of("heatWidth","heatHeight","heatDepth"))old.getCompound("Settings").remove(k);
+        var upgraded=VirtualModule.load(VirtualModule.load(old).save());
+        h.assertTrue(upgraded.value("heatHeight")==3 && upgraded.value("heatWidth")==2.52
+                && upgraded.value("heatDepth")==2.52,"Legacy heat dimensions");
+        m.edit("heatWidth",32,"");m.edit("heatHeight",3,"");m.edit("heatDepth",.1,"");
+        var restored=VirtualModule.load(m.save());
+        h.assertTrue(restored.value("heatWidth")==32 && restored.value("heatHeight")==3 && restored.value("heatDepth")==.1
+                && !m.edit("heatWidth",Double.NaN,""),"Independent heat dimensions");
+        m.edit("visualSpeed",2,"");
+        h.assertTrue(SurfaceFieldSettings.visible(m,"shockDistortion") && !SurfaceFieldSettings.visible(m,"visualSize")
+                && SurfaceFieldSettings.visible(m,"heatWidth") && SurfaceFieldSettings.visible(m,"heatHeight") && SurfaceFieldSettings.visible(m,"heatDepth")
+                && !SurfaceFieldSettings.visible(m,"spriteTexture") && !SurfaceFieldSettings.visible(m,"shockMode")
+                && !SurfaceFieldSettings.visible(m,"visualColor") && VirtualModule.load(m.save()).value("shockPattern")==11,"Heat settings");
+        var viewer=ShieldObserver.create(h,core,true);
+        var legacy=ShieldObserver.create(h,core,false);
+        h.assertTrue(ModuleShockwave.preview(viewer.player,core,m) && viewer.heat.size()==1,"Heat preview missing");
+        var packet=viewer.heat.getFirst();
+        var buf=new RegistryFriendlyByteBuf(Unpooled.buffer(),h.getLevel().registryAccess());
+        try {
+            HeatHaze.CODEC.encode(buf,packet);
+            h.assertTrue(packet.valid() && packet.width()==32 && packet.height()==3 && packet.depth()==.1F && packet.speed()==2 && packet.strength()==.6F
+                    && packet.equals(HeatHaze.CODEC.decode(buf)) && buf.readableBytes()==0,"Heat wire");
+        } finally { buf.release(); }
+        core.tryActivate(viewer.player);
+        h.runAfterDelay(35,()->{
+            h.assertTrue(viewer.heat.size()==3 && viewer.heat.getLast().phase()==SpriteVisual.Phase.HOLD,"Heat refresh");
+            m.edit("shockPattern",10,"");
+            core.modules().changed();
+        });
+        h.runAfterDelay(44,()->{
+            h.assertTrue(viewer.heat.getLast().phase()==SpriteVisual.Phase.CLOSE && !viewer.sprites.isEmpty()
+                    && legacy.heat.isEmpty(),"Heat switch leaked");
             h.succeed();
         });
     }
 
     private static final class ShieldObserver implements GameTestListener, AutoCloseable {
+        final List<HeatHaze> heat=new ArrayList<>();
+        final List<SpriteVisual> sprites = new ArrayList<>();
         final List<ShieldVisualPacket> packets = new ArrayList<>();
         final ServerPlayer player;
         final EmbeddedChannel channel;
@@ -291,12 +448,16 @@ public final class PatternVisualGameTests {
             var legacy = PatternVisual.TYPE.id();
             var optional = ShieldVisualPacket.TYPE.id();
             var channels = new HashMap<>(Map.of(legacy, new NetworkChannel(legacy, "50")));
+            if (modern) channels.put(HeatHaze.TYPE.id(),new NetworkChannel(HeatHaze.TYPE.id(),"50"));
+            if (modern) channels.put(SpriteVisual.TYPE.id(),new NetworkChannel(SpriteVisual.TYPE.id(),"50"));
             if (modern) channels.put(optional, new NetworkChannel(optional, "50"));
             ChannelAttributes.setPayloadSetup(transport, new NetworkPayloadSetup(Map.of(ConnectionProtocol.PLAY, channels)));
             player.connection = new ServerGamePacketListenerImpl(level.getServer(), transport, player,
                     CommonListenerCookie.createInitial(player.getGameProfile(), false)) {
                 @Override public void send(Packet<?> packet) {
                     if (!(packet instanceof ClientboundCustomPayloadPacket payload)) return;
+                    if (payload.payload() instanceof HeatHaze haze) heat.add(haze);
+                    if (payload.payload() instanceof SpriteVisual sprite) sprites.add(sprite);
                     if (payload.payload() instanceof ShieldVisualPacket shield) packets.add(shield);
                     if (payload.payload() instanceof PatternVisual visual && visual.pattern() == 7) leaks++;
                 }

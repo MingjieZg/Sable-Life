@@ -43,7 +43,7 @@ import java.nio.file.Files;
 /** Opt-in graphical check using the normal dashboard and editor in an isolated world. */
 @EventBusSubscriber(modid = "sablelife_tests", value = Dist.CLIENT)
 public final class MessageDisplayClientPreview {
-    private enum Step { CREATE, PLACE, OPEN, DASHBOARD, WAIT_MODULE, MANUAL, ADD, TITLE, SAVE, SAVE_TEXT, GLOBAL, HOVER, LAYOUT, RETURN, DONE }
+    private enum Step { CREATE, PLACE, OPEN, DASHBOARD, WAIT_MODULE, MANUAL, ADD, TITLE, SAVE, SAVE_TEXT, UP, DOWN, GLOBAL, HOVER, LAYOUT, RETURN, DONE }
 
     private static final boolean SURVIVAL = Boolean.getBoolean("sablelife.messageDisplaySurvivalPreview");
 
@@ -146,6 +146,7 @@ public final class MessageDisplayClientPreview {
                 require(input("radius").getValue().equals("72"), "Radius wheel step differs from eight blocks");
                 scroll(input("radius"), -1);
                 require(input("radius").getValue().equals("64"), "Radius wheel reverse step differs from eight blocks");
+                require(!button(editor, "↑").active && !button(editor, "↓").active, "Single row can move");
                 capture(mc, "message-display-chat");
                 var add = button(editor, label("add"));
                 click(editor, add);
@@ -183,10 +184,30 @@ public final class MessageDisplayClientPreview {
                 editor.keyPressed(GLFW.GLFW_KEY_E, 0, 0);
                 require(mc.screen == editor, "E unexpectedly closed the editor");
                 require(editor.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0), "Enter did not save the text");
+                advance(Step.UP);
+            }
+            case UP -> {
+                if (!selectedModule().messages().rows().getLast().text().equals("&c&lRetreat")
+                        || !button(editor, "↑").active) return;
+                require(!button(editor, "↓").active, "Last row can move down");
+                input("subtitle").setValue("Unsent draft");
+                click(editor, button(editor, "↑"));
+                advance(Step.DOWN);
+            }
+            case DOWN -> {
+                if (!selectedModule().messages().rows().getFirst().text().equals("&c&lRetreat")
+                        || !button(editor, "↓").active) return;
+                require(!button(editor, "↑").active && input("subtitle").getValue().equals("Unsent draft")
+                        && input("delay_after").getValue().equals("2.25"), "Up lost selection or draft");
+                click(editor, button(editor, "↓"));
                 advance(Step.GLOBAL);
             }
             case GLOBAL -> {
                 if (!selectedModule().messages().rows().getLast().text().equals("&c&lRetreat")) return;
+                if (!button(editor, "↑").active) return;
+                require(input("subtitle").getValue().equals("Unsent draft") && !button(editor, "↓").active,
+                        "Down lost the draft or selected the wrong row");
+                input("subtitle").setValue("");
                 if (SURVIVAL) {
                     require(buttonIfPresent(editor, label("off")) == null && buttonIfPresent(editor, label("on")) == null
                             && input("radius").active && selectedModule().value("messageGlobal") == 0,
@@ -224,9 +245,10 @@ public final class MessageDisplayClientPreview {
                 verifyLayout();
                 var locale = mc.getLanguageManager().getSelected();
                 var chinese = locale.equals("zh_cn");
-                require(editor.getTitle().getString().equals(chinese ? "消息显示" : "Message Display")
-                        && label("mode_1").equals(chinese ? "屏幕标题" : "Title")
-                        && label("format_help").contains(chinese ? "粗体" : "bold"), "Locale text did not load");
+                var russian = locale.equals("ru_ru");
+                require(editor.getTitle().getString().equals(chinese ? "消息显示" : russian ? "Отображение сообщений" : "Message Display")
+                        && label("mode_1").equals(chinese ? "屏幕标题" : russian ? "Заголовок" : "Title")
+                        && label("format_help").contains(chinese ? "粗体" : russian ? "жирный" : "bold"), "Locale text did not load");
                 capture(mc, "message-display-compact");
                 click(editor, button(editor, label("back")));
                 advance(Step.RETURN);
@@ -253,6 +275,10 @@ public final class MessageDisplayClientPreview {
     }
 
     private static void verifyLayout() {
+        var up = button(editor, "↑");
+        var down = button(editor, "↓");
+        require(up.getY() == down.getY() && up.getRight() < down.getX()
+                        && up.active && !down.active, "Incorrect reorder controls");
         var text = input("text");
         var subtitle = input("subtitle");
         var radius = input("radius");

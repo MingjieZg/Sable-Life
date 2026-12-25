@@ -79,7 +79,9 @@ public final class LanguagePickerScreen extends Screen {
         drafts.forEach((index,value)->{if(index<parent.children().size()&&parent.children().get(index) instanceof EditBox box){box.setValue(value);parent.setFocused(box);box.setFocused(true);}});
     }
     @Override public void render(GuiGraphics g,int mx,int my,float partial){
-        if (minecraft.getOverlay() instanceof net.minecraft.client.gui.screens.LoadingOverlay) return;
+        // A reload can release the old bitmap font before the overlay appears or
+        // after it disappears. Do not bake glyphs until the parent is restored.
+        if (busy || readyToReturn || minecraft.getOverlay() instanceof net.minecraft.client.gui.screens.LoadingOverlay) return;
         super.render(g,mx,my,partial);
     }
     @Override public void renderBackground(GuiGraphics g,int mx,int my,float partial){

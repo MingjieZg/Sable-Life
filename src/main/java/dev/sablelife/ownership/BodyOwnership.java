@@ -3,6 +3,7 @@ package dev.sablelife.ownership;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.SubLevelHelper;
 import dev.sablelife.heart.HeartBlockEntity;
+import dev.sablelife.heart.HeartState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -31,6 +32,12 @@ public final class BodyOwnership extends SavedData {
     private static void addIndex(Map<UUID,java.util.Set<Long>> index,UUID id,long position) { index.computeIfAbsent(id,k->new java.util.HashSet<>()).add(position); }
     private static void removeIndex(Map<UUID,java.util.Set<Long>> index,UUID id,long position) { if(id==null)return;var positions=index.get(id);if(positions!=null&&positions.remove(position)&&positions.isEmpty())index.remove(id); }
     private final java.util.Set<Long> removedBlocks = new java.util.HashSet<>();
+    // Searches belong to loaded cores. The dimension must not keep their queues alive on unload.
+    private final Map<UUID,java.lang.ref.WeakReference<PartCutSearch>> cutSearches = new HashMap<>();
+    void watchCut(UUID owner, PartCutSearch search) {
+        if (search == null) cutSearches.remove(owner);
+        else cutSearches.put(owner, new java.lang.ref.WeakReference<>(search));
+    }
     /** Keep ownership through vanilla drop callbacks, then retire confirmed empty coordinates. */
     public void noteRemoved(BlockPos pos) {
         if (owner(pos) != null && removedBlocks.add(pos.asLong())) setDirty();
@@ -118,7 +125,17 @@ public final class BodyOwnership extends SavedData {
         if (removedBlocks.remove(pos.asLong())) setDirty();
         var part=parts.remove(pos.asLong());if(part!=null){removeIndex(byPart,part,pos.asLong());setDirty();}
         var records=byChunk.get(chunkKey(pos));if(records!=null){records.remove(pos.asLong());if(records.isEmpty())byChunk.remove(chunkKey(pos));}
-        var owner=owners.remove(pos.asLong());if(owner!=null){removeIndex(byOwner,owner,pos.asLong());setDirty();}
+        var owner=owners.remove(pos.asLong());
+        if (owner != null) {
+            removeIndex(byOwner, owner, pos.asLong());
+            var watcher = cutSearches.get(owner);
+            if (watcher != null) {
+                var search = watcher.get();
+                if (search == null || !byOwner.containsKey(owner)) cutSearches.remove(owner);
+                else search.lost(pos.asLong());
+            }
+            setDirty();
+        }
     }
     public void release(UUID creature) {
         for(var position:java.util.List.copyOf(byOwner.getOrDefault(creature,java.util.Set.of())))forget(BlockPos.of(position));
@@ -190,6 +207,44 @@ public final class BodyOwnership extends SavedData {
             BodyProtection.CLEANING.set(BodyProtection.CLEANING.get()-1);
         }
     }
+    /** Validate the whole live group before changing a single ownership record.
+     * Unlike the creative recovery tool, automation must never cancel claimed loot. */
+    boolean releaseDetached(ServerLevel level, HeartBlockEntity heart, java.util.Set<UUID> ids) {
+        if (ids.isEmpty() || heart.isRemoved() || heart.getLevel()!=level || heart.isSurvivalCore()
+                || heart.isControlCore() || heart.health().state()!=dev.sablelife.heart.HeartState.ALIVE
+                || !heart.creatureId().equals(owner(heart.getBlockPos())) || MOVING.get()!=0) return false;
+        var root = Sable.HELPER.getContaining(level,heart.getBlockPos());
+        if (root==null || root.isRemoved() || ids.contains(root.getUniqueId())) return false;
+        for (var body : SubLevelHelper.getConnectedChain(root))
+            if (ids.contains(body.getUniqueId())) return false;
+        var container = dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(level);
+        if (container==null) return false;
+        var records = new java.util.ArrayList<BlockPos>();
+        for (var id : ids) {
+            if (!(container.getSubLevel(id) instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel body)
+                    || !SableBodyDeletion.fullyLoaded(level,body)) return false;
+            for (var member : SubLevelHelper.getConnectedChain(body))
+                if (!ids.contains(member.getUniqueId())) return false;
+            boolean owned = false;
+            for (var holder : body.getPlot().getLoadedChunks()) {
+                var chunk = holder.getChunk();
+                for (var entity : chunk.getBlockEntities().values())
+                    if (entity instanceof HeartBlockEntity && !entity.isRemoved()) return false;
+                for (var key : chunkRecords(chunk.getPos().toLong())) {
+                    var pos=BlockPos.of(key);
+                    if (Sable.HELPER.getContaining(level,pos)!=body) continue;
+                    if (!heart.creatureId().equals(owner(pos)) || part(pos)!=null) return false;
+                    if (!level.getBlockState(pos).isAir()) owned=true;
+                    records.add(pos);
+                }
+            }
+            if (!owned) return false;
+        }
+        records.forEach(this::forget);
+        LoadedCoreIndex.geometryChanged(level);
+        return true;
+    }
+
     /** Release only the selected orphan fragment, never the distant active parent. */
     public boolean releaseFragment(ServerLevel level, BlockPos clicked) {
         UUID creature = owner(clicked);
@@ -212,8 +267,22 @@ public final class BodyOwnership extends SavedData {
             if (!remains) LifeLifecycle.get(level.getServer()).cancel(id);
         }
     }
+    /**
+     * A death job may move existing records with Sable, but must never gain blocks.
+     * Check both sources: death callbacks can precede scheduling, and a pending
+     * cleanup can outlive the instance that scheduled it. Blueprint placement
+     * may legitimately claim its own blocks before activation.
+     */
+    public static boolean canClaimBlocks(HeartBlockEntity heart) {
+        var state = heart.health().state();
+        return state != HeartState.DYING && state != HeartState.DEAD
+                && heart.getLevel() instanceof ServerLevel level
+                && !LifeLifecycle.get(level.getServer()).isDying(heart.creatureId());
+    }
+
     public void capture(HeartBlockEntity heart) {
         LoadedCoreIndex.observe(heart);
+        if (!canClaimBlocks(heart)) return;
         var level = (ServerLevel) heart.getLevel();
         var root = Sable.HELPER.getContaining(level, heart.getBlockPos());
         if (root == null) { bind(heart.getBlockPos(), heart.creatureId()); return; }

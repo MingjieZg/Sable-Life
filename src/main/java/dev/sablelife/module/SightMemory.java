@@ -111,6 +111,6 @@ public final class SightMemory {
     }
 
     public static boolean sensorSource(String type) {
-        return type.equals(VirtualModule.ALTITUDE) || type.equals("auto_facing") || type.equals("navigation") || type.equals("move_set");
+        return type.equals("relative_follow") || type.equals("target_state_sensor") || type.equals(VirtualModule.MOB_MODEL) || type.equals(VirtualModule.ALTITUDE) || type.equals("auto_facing") || type.equals("navigation") || type.equals("move_set");
     }
 }

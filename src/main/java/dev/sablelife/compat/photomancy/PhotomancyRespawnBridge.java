@@ -119,6 +119,7 @@ public final class PhotomancyRespawnBridge {
    for(var part:blueprint.subLevels()){var placed=progress.placedSubLevel(part.id());if(placed==null)continue;if(container.getSubLevel(placed.placedUuid()) instanceof dev.ryanhcode.sable.sublevel.ServerSubLevel body){var pose=plan.pose(part);physics.getPipeline().resetVelocity(body);var pivot=body.logicalPose().rotationPoint();var origin=placed.blockOrigin();var point=pose.transformPosition(new Vec3(pivot.x()-origin.getX(),pivot.y()-origin.getY(),pivot.z()-origin.getZ()));physics.getPipeline().teleport(body,new org.joml.Vector3d(point.x,point.y,point.z),new org.joml.Quaterniond(pose.orientation()));}}
   }
   @Override public void captureOwnership(HeartBlockEntity heart){
+   if(!dev.sablelife.ownership.BodyOwnership.canClaimBlocks(heart))throw new IllegalStateException("Respawn core cannot claim blocks during cleanup");
    var level=(ServerLevel)heart.getLevel();var ownership=dev.sablelife.ownership.BodyOwnership.get(level);
    var container=dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(level);
    for(var part:blueprint.subLevels()){

@@ -4,6 +4,8 @@ import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.sablelife.SableLife;
 import dev.sablelife.SableLifeServerConfig;
+import dev.sablelife.api.module.ModuleDefinition.Core;
+import dev.sablelife.api.module.ModuleRegistry;
 import dev.sablelife.heart.*;
 import dev.sablelife.module.*;
 import net.minecraft.core.*;
@@ -35,7 +37,21 @@ public final class CoreModuleAuditGameTests {
         var allowed=kind==0?VirtualModule.AVAILABLE_TYPES:kind==1?RedstoneCorePolicy.TYPES:SurvivalLifeCorePolicy.TYPES;
         try{
             for(var type:allowed){var setting=option(kind,type);h.assertTrue(setting!=null,"Missing config: "+kind+"/"+type);before.put(setting,setting.get());setting.set(true);}
-            h.assertTrue(new HashSet<>(ModuleAvailability.available(core)).equals(new HashSet<>(allowed)),"Catalog disagrees with core boundary: "+kind);
+            // Addon tests may register definitions for the lifetime of this server.
+            // Keep the exact built-in check and independently verify every extension and duplicate.
+            var catalog=ModuleAvailability.available(core);
+            var builtins=new HashSet<String>();
+            var extensions=new HashSet<String>();
+            for(var id:catalog) h.assertTrue((id.contains(":")?extensions:builtins).add(id),"Duplicate catalog entry "+id);
+            h.assertTrue(builtins.equals(new HashSet<>(allowed)),"Catalog disagrees with core boundary: "+kind);
+            var target=kind==0?Core.HEART:kind==1?Core.REDSTONE:Core.SURVIVAL;
+            var expected=new HashSet<String>();
+            for(var definition:ModuleRegistry.definitions()){
+                var id=definition.id().toString();
+                if(definition.cores().contains(target)&&SableLifeServerConfig.addonModuleEnabled(id,target))expected.add(id);
+            }
+            h.assertTrue(extensions.equals(expected),"Extension mismatch "+kind+" expected "+expected+" got "+extensions);
+            System.out.println("CORE_AUDIT extensions "+kind+" "+extensions);
             for(var type:VirtualModule.AVAILABLE_TYPES){
                 var module=core.modules().add(type);h.assertTrue(module!=null,"Could not retain module "+type);
                 module.anchors(List.of(ModuleAnchor.create(core,core.getBlockPos().east(),Direction.EAST)));

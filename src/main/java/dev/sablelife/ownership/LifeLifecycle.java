@@ -41,10 +41,12 @@ public final class LifeLifecycle extends SavedData {
     private boolean recorded(UUID id){return deaths.containsKey(id)||completed.containsKey(id);}
     private void complete(UUID id,Death death){
         completed.put(id,new Completion(death.parent,death.partName));deaths.remove(id);
-        unbreakable.remove(id);explosionProtected.remove(id);interactionAllowed.remove(id);miningDrops.remove(id);setDirty();
+        unbreakable.remove(id);explosionProtected.remove(id);survivalCores.remove(id);interactionAllowed.remove(id);miningDrops.remove(id);setDirty();
     }
     private final Set<UUID> unbreakable = new HashSet<>();
     private final Set<UUID> explosionProtected = new HashSet<>();
+    // Keep the type while the core chunk is unloaded. Never persist a server override as player choice.
+    private final Set<UUID> survivalCores = new HashSet<>();
     private final Set<UUID> interactionAllowed = new HashSet<>();
     public void setInteractionAllowed(UUID id,boolean enabled){if(enabled?interactionAllowed.add(id):interactionAllowed.remove(id))setDirty();}
     public boolean interactionAllowed(UUID id){return interactionAllowed.contains(id);}
@@ -61,8 +63,17 @@ public final class LifeLifecycle extends SavedData {
     public void setExplodable(UUID id, boolean enabled) {
         if (enabled ? explosionProtected.remove(id) : explosionProtected.add(id)) setDirty();
     }
-    public boolean explodable(UUID id) { return !explosionProtected.contains(id); }
-    public void cancel(UUID id) { deaths.entrySet().removeIf(e -> e.getKey().equals(id) || id.equals(e.getValue().parent)); completed.entrySet().removeIf(e->e.getKey().equals(id)||id.equals(e.getValue().parent)); unbreakable.remove(id); explosionProtected.remove(id);interactionAllowed.remove(id);miningDrops.remove(id); setDirty(); }
+    public void setExplodable(UUID id, boolean enabled, boolean survival) {
+        if (survival ? survivalCores.add(id) : survivalCores.remove(id)) setDirty();
+        setExplodable(id, enabled);
+    }
+    public boolean explodable(UUID id) {
+        boolean choice = !explosionProtected.contains(id);
+        return survivalCores.contains(id)
+                ? dev.sablelife.SableLifeServerConfig.survivalHeartCoreExplosionProtection().allowsDestruction(choice)
+                : choice;
+    }
+    public void cancel(UUID id) { deaths.entrySet().removeIf(e -> e.getKey().equals(id) || id.equals(e.getValue().parent)); completed.entrySet().removeIf(e->e.getKey().equals(id)||id.equals(e.getValue().parent)); unbreakable.remove(id); explosionProtected.remove(id);survivalCores.remove(id);interactionAllowed.remove(id);miningDrops.remove(id); setDirty(); }
     public boolean isDying(UUID id) { return recorded(id); }
     public boolean naturalRemovalPending(UUID id) { var death = deaths.get(id); return death != null && death.naturalRemoval; }
     public boolean finished(UUID id){return completed.containsKey(id)&&deaths.values().stream().noneMatch(d->id.equals(d.parent));}
@@ -329,6 +340,10 @@ public final class LifeLifecycle extends SavedData {
         var locked = tag.getList("Unbreakable", 10);
         for (int i = 0; i < locked.size(); i++) if (locked.getCompound(i).hasUUID("Id")) data.unbreakable.add(locked.getCompound(i).getUUID("Id"));
         var explosions = tag.getList("ExplosionProtected", 10);
+        for (var entry : tag.getList("SurvivalCores", 10)) {
+            var row = (CompoundTag) entry;
+            if (row.hasUUID("Id")) data.survivalCores.add(row.getUUID("Id"));
+        }
         for (int i = 0; i < explosions.size(); i++) if (explosions.getCompound(i).hasUUID("Id")) data.explosionProtected.add(explosions.getCompound(i).getUUID("Id"));
         return data;
     }
@@ -369,6 +384,9 @@ public final class LifeLifecycle extends SavedData {
         var explosions = new ListTag();
         explosionProtected.forEach(id -> { var value = new CompoundTag(); value.putUUID("Id", id); explosions.add(value); });
         tag.put("ExplosionProtected", explosions);
+        var survival = new ListTag();
+        survivalCores.forEach(id -> { var row = new CompoundTag(); row.putUUID("Id",id); survival.add(row); });
+        tag.put("SurvivalCores", survival);
         var interactions=new ListTag();interactionAllowed.forEach(id->{var entry=new CompoundTag();entry.putUUID("Id",id);interactions.add(entry);});tag.put("InteractionAllowed",interactions);
         return tag;
     }

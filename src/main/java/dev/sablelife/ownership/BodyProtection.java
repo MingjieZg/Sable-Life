@@ -106,6 +106,6 @@ public final class BodyProtection {
         // A new block must never inherit a destroyed block's stale coordinate record.
         data.forget(pos);
         var heart = SableBodyProbe.findActivatedHeart(level, pos);
-        if (heart != null) data.bind(pos, heart.creatureId());
+        if (heart != null && BodyOwnership.canClaimBlocks(heart)) data.bind(pos, heart.creatureId());
     }
 }

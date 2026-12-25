@@ -17,7 +17,7 @@ import org.joml.Quaterniond;
 final class MoveMotion {
     private static final int GROUNDED = 6, JUST_LANDED = 7;
     private static final int UNKNOWN = -1, AIR = 0, SUPPORT = 1;
-    private static final double TICKS_PER_SECOND = 20;
+    static final double TICKS_PER_SECOND = 20;
     // An ordinary maximum-speed Travel step is two blocks. Larger pose jumps are discontinuities.
     private static final double MAX_TRACKED_STEP = 4;
     private static final double MAX_TRACKED_TURN = 45;
@@ -109,7 +109,7 @@ final class MoveMotion {
         var id = body.getUniqueId();
         if (following && id.equals(bodyId) && finite(nextPosition) && nextRotation.isFinite()) {
             var step = nextPosition.subtract(position);
-            if (step.lengthSqr() <= MAX_TRACKED_STEP * MAX_TRACKED_STEP) {
+            if (trackedStep(step)) {
                 continuous = true;
                 var linear = body.latestLinearVelocity;
                 double horizontal = Math.max(Math.hypot(step.x, step.z) * TICKS_PER_SECOND,
@@ -117,10 +117,7 @@ final class MoveMotion {
                 double measuredY = step.y * TICKS_PER_SECOND;
                 // Forced Travel moves a pose without retaining linear velocity.
                 double vertical = linear.isFinite() && Math.abs(linear.y) > .015 ? linear.y : measuredY;
-                double delta = Math.toDegrees(2 * Math.acos(Math.clamp(Math.abs(rotation.dot(nextRotation)), 0, 1)));
-                double measuredTurn = delta <= MAX_TRACKED_TURN ? delta * TICKS_PER_SECOND : 0;
-                var angular = body.latestAngularVelocity;
-                double turning = Math.max(measuredTurn, angular.isFinite() ? Math.toDegrees(angular.length()) : 0);
+                double turning = turnRate(rotation, nextRotation, body.latestAngularVelocity);
                 speed = new Speed(horizontal, vertical, turning);
             }
         }
@@ -205,5 +202,15 @@ final class MoveMotion {
 
     private static boolean finite(Vec3 value) {
         return Double.isFinite(value.x) && Double.isFinite(value.y) && Double.isFinite(value.z);
+    }
+
+    static boolean trackedStep(Vec3 step) {
+        return step.lengthSqr() <= MAX_TRACKED_STEP * MAX_TRACKED_STEP;
+    }
+
+    static double turnRate(Quaterniond rotation, Quaterniond nextRotation, org.joml.Vector3dc nativeVelocity) {
+        double delta = Math.toDegrees(2 * Math.acos(Math.clamp(Math.abs(rotation.dot(nextRotation)), 0, 1)));
+        double measuredTurn = delta <= MAX_TRACKED_TURN ? delta * TICKS_PER_SECOND : 0;
+        return Math.max(measuredTurn, nativeVelocity.isFinite() ? Math.toDegrees(nativeVelocity.length()) : 0);
     }
 }

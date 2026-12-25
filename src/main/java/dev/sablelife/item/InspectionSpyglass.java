@@ -131,6 +131,7 @@ public final class InspectionSpyglass extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
+        tooltip.add(Component.translatable("tooltip.sablelife.inspection_use").withStyle(net.minecraft.ChatFormatting.GRAY));
         tooltip.add(Component.translatable(boundCore(stack) == null ? "tooltip.sablelife.inspection_bind"
                 : "tooltip.sablelife.inspection_open").withStyle(net.minecraft.ChatFormatting.GRAY));
     }

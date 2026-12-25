@@ -68,11 +68,15 @@ public final class ModuleNetworking {
 
         private static int textLimit(String operation, String key) {
             return switch (operation) {
+                case "signal_rule_edit" -> HeldItemFilter.KEY.equals(key) ? HeldItemFilter.TEXT_LIMIT : 0;
                 case "step_parts" -> key.equals("rename") ? dev.sablelife.heart.ManualFootProtection.NAME_LIMIT : 0;
+                case ChatAuthoring.ACTION -> ChatAuthoring.TEXT_LIMIT;
                 case "add_preset" -> ModulePreset.MAX_TEXT;
                 case "commands" -> CommandProgram.MAX_TEXT + 8;
                 case "msg_row" -> MessageProgram.MAX_TEXT;
                 case "edit" -> switch (key) {
+                    case SpriteVisual.EDIT -> SpriteVisual.EDIT_LIMIT;
+                    case SoundCategories.KEY -> SoundCategories.LIMIT;
                     case ModuleLightSource.TIMELINE -> LightTimeline.MAX_TEXT;
                     default -> ModuleFields.arenaText(key) ? ModuleFields.ARENA_ANNOUNCEMENT_LENGTH : 80;
                 };
@@ -121,7 +125,8 @@ public final class ModuleNetworking {
         @Override public Type<ParticleVisual> type() { return TYPE; }
     }
     /** Describes births at the nozzle; existing particles advance locally, rather than re-drawing a trail. */
-    public record FlameJet(net.minecraft.world.phys.Vec3 origin,net.minecraft.world.phys.Vec3 direction,double speed,double range,double width,int appearance,float size,long seed,java.util.List<ModuleParticles.Entry> particles,double fanAngle) implements CustomPacketPayload {
+    public record FlameJet(net.minecraft.world.phys.Vec3 origin,net.minecraft.world.phys.Vec3 direction,double speed,double range,double width,int appearance,float size,long seed,java.util.List<ModuleParticles.Entry> particles,double fanAngle,SurfaceSpread spreadSettings) implements CustomPacketPayload {
+    public FlameJet(net.minecraft.world.phys.Vec3 origin,net.minecraft.world.phys.Vec3 direction,double speed,double range,double width,int appearance,float size,long seed,java.util.List<ModuleParticles.Entry> particles,double fanAngle) { this(origin,direction,speed,range,width,appearance,size,seed,particles,fanAngle,SurfaceSpread.OFF); }
         public FlameJet { particles=java.util.List.copyOf(particles.stream().limit(ModuleParticles.LIMIT).toList()); }
         public FlameJet(net.minecraft.world.phys.Vec3 origin,net.minecraft.world.phys.Vec3 direction,double speed,double range,
                         double width,int appearance,float size,long seed,java.util.List<ModuleParticles.Entry> particles) {
@@ -133,13 +138,14 @@ public final class ModuleNetworking {
         public static final StreamCodec<RegistryFriendlyByteBuf,FlameJet> CODEC=StreamCodec.of((b,p)->{
             b.writeDouble(p.origin.x);b.writeDouble(p.origin.y);b.writeDouble(p.origin.z);
             b.writeDouble(p.direction.x);b.writeDouble(p.direction.y);b.writeDouble(p.direction.z);
-            b.writeDouble(p.speed);b.writeDouble(p.range);b.writeDouble(p.width);b.writeVarInt(p.appearance);b.writeFloat(p.size);b.writeLong(p.seed);var tag=new net.minecraft.nbt.CompoundTag();tag.put("Ids",ModuleParticles.save(p.particles.stream().map(ModuleParticles.Entry::id).toList()));tag.put("Entries",ModuleParticles.saveEntries(p.particles));b.writeNbt(tag);b.writeDouble(p.fanAngle);
-        },b->new FlameJet(new net.minecraft.world.phys.Vec3(b.readDouble(),b.readDouble(),b.readDouble()),new net.minecraft.world.phys.Vec3(b.readDouble(),b.readDouble(),b.readDouble()),b.readDouble(),b.readDouble(),b.readDouble(),b.readVarInt(),b.readFloat(),b.readLong(),entries(b),b.readDouble()));
+            b.writeDouble(p.speed);b.writeDouble(p.range);b.writeDouble(p.width);b.writeVarInt(p.appearance);b.writeFloat(p.size);b.writeLong(p.seed);var tag=new net.minecraft.nbt.CompoundTag();tag.put("Ids",ModuleParticles.save(p.particles.stream().map(ModuleParticles.Entry::id).toList()));tag.put("Entries",ModuleParticles.saveEntries(p.particles));b.writeNbt(tag);b.writeDouble(p.fanAngle);p.spreadSettings.write(b);
+        },b->new FlameJet(new net.minecraft.world.phys.Vec3(b.readDouble(),b.readDouble(),b.readDouble()),new net.minecraft.world.phys.Vec3(b.readDouble(),b.readDouble(),b.readDouble()),b.readDouble(),b.readDouble(),b.readDouble(),b.readVarInt(),b.readFloat(),b.readLong(),entries(b),b.readDouble(),SurfaceSpread.read(b)));
         @Override public Type<FlameJet> type(){return TYPE;}
     }
     public static void register(RegisterPayloadHandlersEvent event) {
         // Core mob-rule actions use a larger text limit than earlier builds.
         var registrar = event.registrar("54");
+        dev.sablelife.boss.BossPackets.register(registrar);
         if (dev.sablelife.compat.sablecollision.EntityPassThroughMixinPlugin.supported()) {
             registrar.optional().playToClient(EntityPassThroughPacket.TYPE, EntityPassThroughPacket.CODEC,
                     (packet, context) -> EntityPassThroughState.receive(context.player(), packet));
@@ -159,6 +165,8 @@ public final class ModuleNetworking {
         registrar.optional().playToClient(dev.sablelife.item.OverrideToolItem.Hud.TYPE,
                 dev.sablelife.item.OverrideToolItem.Hud.CODEC,
                 (packet, context) -> dev.sablelife.client.OverrideToolClient.receive(packet));
+        registrar.playToClient(ModuleGraphPacket.TYPE,ModuleGraphPacket.CODEC,
+                (packet, context) -> dev.sablelife.client.ModuleGraphScreen.receive(packet));
         registrar.playToClient(DatapackModuleCatalog.TYPE, DatapackModuleCatalog.CODEC,
                 (packet, context) -> DatapackModules.receive(packet));
         registrar.playToClient(MovementPreview.TYPE,MovementPreview.CODEC,(packet,ctx)->dev.sablelife.client.MovementPreviewClient.receive(packet));
@@ -189,7 +197,7 @@ public final class ModuleNetworking {
             else if(ctx.player().containerMenu instanceof VirtualLootMenu menu&&menu.containerId==p.container&&p.operation.equals("loot_edit"))
                 menu.action(ctx.player(),p.revision,p.module,p.key,p.value,p.text);
             else if(ctx.player().containerMenu instanceof SignalRuleMenu menu&&menu.containerId==p.container&&p.operation.equals("signal_rule_edit"))
-                menu.action(ctx.player(),p.revision,p.module,p.key,p.value);
+                menu.action(ctx.player(),p.revision,p.module,p.key,p.value,p.text);
             else if(ctx.player().containerMenu instanceof HealthPhaseRuleMenu menu&&menu.containerId==p.container&&p.operation.equals("phase_rule_edit"))
                 menu.action(ctx.player(),p.revision,p.module,p.key,p.value);
             else if(ctx.player().containerMenu instanceof ArmorRuleMenu menu&&menu.containerId==p.container&&p.operation.equals("armor_rule_edit"))
@@ -209,6 +217,8 @@ public final class ModuleNetworking {
         registrar.playToClient(TerrainDebrisPacket.TYPE,TerrainDebrisPacket.CODEC,(p,ctx)->dev.sablelife.client.TerrainDebrisClient.receive(p));
         registrar.optional().playToClient(LightSourceState.TYPE, LightSourceState.CODEC,
                 (packet, context) -> dev.sablelife.client.LightSourceClient.receive(packet));
+        registrar.optional().playToClient(LightSourceState.Preview.TYPE, LightSourceState.Preview.CODEC,
+                (packet, context) -> dev.sablelife.client.LightSourceClient.preview(packet.state()));
         registrar.optional().playToClient(LightSourceState.Extended.TYPE, LightSourceState.Extended.CODEC,
                 (packet, context) -> dev.sablelife.client.LightSourceClient.receive(packet.state()));
         registrar.playToClient(DistortionTrailPacket.TYPE,DistortionTrailPacket.CODEC,(p,ctx)->dev.sablelife.client.DistortionTrailClient.receive(p));
@@ -221,6 +231,12 @@ public final class ModuleNetworking {
         registrar.playToClient(VisualFilterPacket.TYPE,VisualFilterPacket.CODEC,(p,ctx)->dev.sablelife.client.ShockwaveClient.receive(p));
         registrar.playToClient(ShockwaveZoomPacket.TYPE,ShockwaveZoomPacket.CODEC,(p,ctx)->dev.sablelife.client.ShockwaveClient.receive(p));
         registrar.playToClient(PatternVisual.TYPE,PatternVisual.CODEC,(p,ctx)->dev.sablelife.client.PatternVisualClient.receive(p));
+        registrar.optional().playToClient(HeatHaze.TYPE,HeatHaze.CODEC,
+                (packet,context)->dev.sablelife.client.HeatHazeRenderer.receive(packet));
+        registrar.optional().playToClient(SpriteVisual.Rectangle.TYPE, SpriteVisual.Rectangle.CODEC,
+                (packet, context) -> dev.sablelife.client.PatternVisualClient.receiveSprite(packet.sprite(), packet.height()));
+        registrar.optional().playToClient(SpriteVisual.TYPE, SpriteVisual.CODEC,
+                (packet, context) -> dev.sablelife.client.PatternVisualClient.receiveSprite(packet));
         registrar.optional().playToClient(ShieldVisualPacket.TYPE, ShieldVisualPacket.CODEC,
                 (packet, context) -> dev.sablelife.client.PatternVisualClient.receiveShield(packet));
         registrar.playToClient(ShockwavePacket.TYPE,ShockwavePacket.CODEC,(p,ctx)->dev.sablelife.client.ShockwaveClient.receive(p));
@@ -230,6 +246,8 @@ public final class ModuleNetworking {
         registrar.playToClient(FlameJet.TYPE,FlameJet.CODEC,(p,ctx)->dev.sablelife.client.FlameJetParticle.receive(p));
         registrar.playToClient(ParticleVisual.TYPE, ParticleVisual.CODEC, (p, ctx) -> dev.sablelife.client.ParticleVisualClient.receive(p));
         registrar.playToClient(SlashVisualPacket.TYPE,SlashVisualPacket.CODEC,(p,ctx)->dev.sablelife.client.SlashVisualClient.receive(p));
+        registrar.optional().playToClient(ParticleBurst.TYPE,ParticleBurst.CODEC,
+                (p,ctx)->dev.sablelife.client.ParticleBurstClient.receive(p));
         registrar.playToClient(ParticleTravelPacket.TYPE,ParticleTravelPacket.CODEC,(p,ctx)->dev.sablelife.client.ParticleVisualClient.receive(p));
         registrar.playToClient(MarkState.TYPE, MarkState.CODEC, (p, ctx) -> dev.sablelife.client.HeartDashboardScreen.marking = p.active);
         registrar.playToClient(BattleMusic.TYPE, BattleMusic.CODEC, (p, ctx) -> dev.sablelife.client.BattleMusicClient.receive(p));

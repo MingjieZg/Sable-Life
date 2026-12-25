@@ -387,3 +387,104 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 198. 0.1.518。陀螺仪扶正期间，自动朝向可继续水平追踪。仅纠正侧倾时也能垂直追踪。手册修订 328。 / 0.1.518. Auto facing can track horizontally during gyroscope recovery and vertically during roll-only correction. Manual revision 328.
 
 199. 0.1.518。标记音效跟随部件移动和旋转，延迟音层按起播时的位置播放，兼容旧蓝图。 / 0.1.518. Marked sounds follow moving and rotating parts. Delayed layers use the current position, including on existing blueprints.
+
+## 未发布 · Light Source & Sensor Mine
+
+200. 未发布。光源可独立预览灯光和颜色，仅操作玩家可见。 / Unreleased. Light Source previews show the configured lighting and color only to the player who clicked Preview.
+
+201. 未发布。感应地雷可在存在时间结束时自动爆炸，默认关闭。手册修订 329。 / Unreleased. Sensor Mine can optionally detonate on expiry, off by default. Manual revision 329.
+
+## 未发布 · Detached Part Handling
+
+202. 核心的脱落部件处理新增释放模式。 / Ordinary Heart Cores can release detached parts as ordinary Sable structures.
+203. 断肢破坏可单独释放本次分离的部件。 / Part Break can release just the parts detached by that cut.
+
+## 未发布 · Mob Model
+
+204. 生物模型与坐姿、头部追踪、驾驶员独立受击与死亡联动。 / Mob Model, seated poses, head tracking, independent pilot health and death effects.
+
+## 未发布 · Survival Heart Core
+
+205. 生存生命核心爆炸保护可由服主统一设置，保留玩家选择。 / Server policy for Survival Heart Core explosion protection preserves player settings.
+
+## 未发布 · Advanced Boss Health Bar
+
+206. 可编辑的首领血条、内置外观、实时受击预览与显示动画。 / Boss bar editor, built-in styles, live hit preview and animations.
+207. 作者可用资源包提供独立图层，支持缺失回退与重载恢复。 / Resource-pack layers with fallback and reload recovery.
+208. 按生命值阈值切换独立外观。 / Independent styles at HP thresholds.
+209. 跨核心的本地外观预设及 JSON 导入、导出。 / Reusable local boss presets with JSON import and export.
+
+## 未发布 · Mob Model & Hitboxes
+
+210. 生物变种、村民服饰与职业。 / Mob variants, regional outfits and professions.
+211. 玩家模型及按名字或资源包选择皮肤。 / Player models with name-based or resource pack skins.
+212. 驾驶员独立头顶血条。 / Individual overhead pilot health bars.
+213. 实体受击框和驾驶员受击框的受击音效。 / Hit sounds for entity and pilot hitboxes.
+
+## 未发布 · Chat Sensor & Ownership
+
+214. 聊天感应模块与多规则无线输出。 / Chat Sensor and rule-based wireless outputs.
+215. 多人监听授权、单机呼号、小队和全体呼叫。 / Listener lists, individual calls, squads and broadcasts.
+216. 主人变更模块，支持五种玩家来源和清除主人。 / Change Ownership with five player sources and explicit clearing.
+217. 改主时保留、清除或一次性继承阵营。 / Keep, clear or adopt a faction when ownership changes.
+218. Java Ownership API、主人变更事件和聊天匹配事件。 / Java Ownership API, ownership lifecycle and chat match events.
+219. 视觉特效新增粒子贴图，支持部件附着、资源包和逐帧动画。 / Visual Effects gains attached Particle Sprites with resource pack textures and frame animation.
+220. 自然生成可按昼夜限制，管理员可跨世界导入和导出规则列表。 / Wild encounters gain day and night filters and operator commands for transferring rule lists between worlds.
+221. 直线移动支持瞬移打断并恢复沿线移动。 / Teleport can interrupt and resume Travel.
+222. 末影闪避支持多选来弹相对方向、检查整机落点、闪避后恢复行进和成功信号。 / Ender Dodge adds selectable directions relative to incoming shots, whole-body landing checks, Travel resumption and a success pulse. Unreleased.
+223. 消息显示支持上下排序，聊天感应新增「非主人玩家」。 / Message Display adds up and down controls. Chat Sensor adds Non-owners. Unreleased, manual revision 339.
+224. 直线移动优先执行新触发的沿线移动，同时触发按列表顺序选择。 / Linear Movement prioritizes newly triggered Travel routes, with list order breaking ties. Unreleased, manual revision 340.
+225. 指挥棒支持沿线移动中改道，保留剩余行程、蓄力和冷却。 / Command Wand redirects Travel without extending its range or restarting charge or cooldown. Unreleased, manual revision 341.
+226. 新增相对跟随，可按目标朝向保持位置和调整朝向。 / Relative Follow adds position and orientation control relative to a target. Unreleased, manual revision 342.
+227. 新增目标生命感应器，支持生命值范围和限时扣血检测。 / Target Health Sensor checks HP ranges and recent HP loss. Unreleased, manual revision 342.
+228. 粒子贴图库支持搜索、预览和选择原版与资源包贴图，保留手填 ID。 / Particle Sprite adds a searchable texture library with previews for Minecraft and resource packs. Manual ID entry remains available. Unreleased, manual revision 344.
+229. 粒子特效双栏选择器支持单粒子动态预览，无法播放时显示贴图或名称。 / Particle Effect previews one particle between the lists, with a texture or name fallback. Unreleased, manual revision 345.
+230. 目标生命感应器升级为目标状态感应器，每个模块最多 32 条条件。 / Target State Sensor replaces Target Health Sensor with up to 32 conditions and migrates settings and server switches. Unreleased, manual revision 346.
+231. 月牙光片两端收尖，细长火花沿运动方向拖尾。 / Pointed Crescent Shard and directional Streak Spark. Unreleased.
+232. 每个聊天感应器的消息规则上限从 32 条提高到 64 条。 / Each Chat Sensor now supports 64 message rules, up from 32. Unreleased.
+233. 首领血条新增五种几何样式和像素、平滑边缘。 / Boss bars gain Capsule, Box, Bevel, Diamond and Arc with Pixel or Smooth edges. Unreleased, manual revision 347.
+234. 相对跟随新增可选的沿墙跟随。 / Relative Follow adds optional wall sliding. Unreleased, manual revision 348.
+235. 速度感应器支持标记子结构、分轴测速、角速度和动态信号。 / Velocity Sensor reads marked parts, axis speeds and angular speed with dynamic output. Unreleased, manual revision 349.
+236. 受击无敌时间和范围。 / Hit invulnerability with per-attacker and global timers. Unreleased, manual revision 350.
+237. 受击保护从下一 tick 开始，修复 TaCZ 霰弹与 CBC 炮击结算。 / Hit protection starts on the next tick. Fixed TaCZ pellet and CBC shell damage. Unreleased, manual revision 351.
+238. 目标状态感应器新增手持物品和空手条件。 / Target State Sensor adds Held item and Empty hand conditions. Unreleased, manual revision 352.
+239. 新生魔艺伤害兼容涵盖直接攻击、元素连招、凋零、雷击、尖牙和烟花。 / Ars Nouveau damage support covers direct hits, elemental combos, Wither, Lightning, Fangs and Firework. Unreleased.
+240. 首领血条支持跨资源包浏览贴图、预览整套样式和恢复原版。 / Boss bars support browsing textures across resource packs, previewing complete styles and restoring vanilla. Unreleased.
+241. 首领血条名称可跟随生命体名称格式或按阶段自定义颜色。 / Boss bar names can inherit creature formatting or use a custom color per phase. Unreleased, manual revision 353.
+242. 受击无敌独立面板与分类计时。 / Hit invulnerability panel and independent damage timers. Unreleased, manual revision 354.
+243. 末影闪避支持枪弹、近战、爆炸和正面标记。 / Ender Dodge supports bullets, melee, explosions and a marked front. Unreleased, manual revision 354.
+244. 新核心默认近战保护 2 tick。 / New cores default to 2 ticks of melee protection. Unreleased, manual revision 355.
+245. 声音感应器与三种声源位置联动。 / Sound Sensor with position links for Auto facing, Target alignment and Linear movement. Unreleased, manual revision 356.
+246. 喷火与粒子特效碰撞扩散。 / Visual surface spread for Flame and Particle Effect. Unreleased, manual revision 357.
+247. 喷火可选扩散伤害、倍率和距离衰减。 / Optional Flame spread damage, multiplier and falloff. Unreleased, manual revision 358.
+248. 粒子图案选择面板、七种新图案、轨迹参数和批量同步。 / Particle pattern picker, seven new shapes, motion controls and batched sync. Unreleased, manual revision 359.
+249. 招式组扩容与模块文件夹排序。 / Move Set capacity and module folder ordering. Unreleased, manual revision 360.
+250. 只读模块关系图。 / Read-only Module Graph. Unreleased, manual revision 361.
+251. 多选项属性选择面板。 / Picker for settings with four or more options. Unreleased, manual revision 362.
+
+0.1.558 → 0.1.569（本地测试版）覆盖第 241–251 项，558 + 11 = 569。 / Local test build 0.1.569 adds entries 241–251 to 0.1.558.
+
+252. 招式组内独立招式文件夹与显示排序。 / Per-Move Set folders and display ordering. Unreleased, manual revision 363.
+
+253. 声音感应器事件分类多选与音效 ID 过滤。 / Sound Sensor event categories and sound ID filters. Unreleased, manual revision 365.
+
+254. 声音来源筛选与双栏监听面板。 / Sound source filtering and two-pane Sound Sensor editor. Unreleased, manual revision 366.
+
+0.1.558 → 0.1.572（本地测试版）覆盖第 241–254 项，558 + 14 = 572。 / Local test build 0.1.572 adds entries 241–254 to 0.1.558.
+
+255. 招式文件夹右侧面板与批量归档。 / Move Set folder side panel and batch assignment. Unreleased.
+
+256. 模块关系图只看关联与全图视角恢复。 / Module Graph related-only view and full layout restoration. Unreleased.
+
+257. 声音分类面板自动保存。 / Sound category autosave. Unreleased, manual revision 368.
+
+258. 附着贴图统一选择与独立宽高。 / Unified attached sprite library and independent dimensions. Unreleased.
+
+259. 视觉特效悬停预览，扭曲效果以方块墙为背景。 / Visual Effects hover preview with a block wall for distortion effects. Unreleased.
+
+260. 随标记部件移动的热浪，可单独调整宽、高、深。 / Heat Haze attached to a marked part with independent width, height and depth. Unreleased.
+261. 相对跟随、自动朝向和信号转向支持分轴控制。 / Independent rotation axes for Relative Follow, Auto facing and Signal turning. Unreleased.
+262. 蓝图工具和野外蓝图生成工具按 Pocket Sized 保存的部件尺寸计算放置位置。 / Schematic Tool and Wild Encounter placement respects per-part Pocket Sized scales. Unreleased.
+263. 声源记忆到期后继续调查，途中可按新声音改道。 / Continue investigating after sound memory expires and redirect on new sounds. Unreleased.
+264. 红石核心新增五种模块，生存生命核心与红石核心可分别设置消息权限及冷却。 / Five additional Redstone Core modules and separate message limits for Survival Heart and Redstone Cores. Unreleased.
+265. 红石核心支持按目标选招，兼容旧动作表。 / Redstone Core Move Set target checks with legacy selection behavior preserved. Unreleased.

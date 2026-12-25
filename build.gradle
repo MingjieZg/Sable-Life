@@ -8,17 +8,22 @@ version = mod_version
 group = mod_group_id
 base { archivesName = mod_id }
 tasks.named('jar', Jar) {
-    archiveFileName = "${mod_id}-neoforge-${minecraft_version}-v${mod_version}.jar"
+    archiveFileName = "${mod_id}-${minecraft_version}-v${mod_version}.jar"
     from(['LICENSE', 'TEMPLATE_LICENSE.txt']) { into 'META-INF' }
 }
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 repositories { mavenCentral() }
 
+// Binary checks put a single mod JAR in the isolated run's mods folder.
+// Exclude main output from both discovery paths to avoid combining JAR and development resources.
+def bossBinaryRun = providers.gradleProperty('bossServerMode').getOrElse('') == 'legacy' ||
+        providers.gradleProperty('bossJarTest').getOrElse('false') == 'true'
 sourceSets {
     gameTest {
         compileClasspath += sourceSets.main.output
-        runtimeClasspath += sourceSets.main.output
+        if (!bossBinaryRun)
+            runtimeClasspath += sourceSets.main.output
     }
     exampleAddon {
         java.srcDir('examples/module-addon/src/main/java')
@@ -144,7 +149,10 @@ neoForge {
             sourceSet = sourceSets.gameTest
             loadedMods = [mods.sablelife, mods.sablelife_tests]
             gameDirectory = file(providers.gradleProperty('patternVisualDirectory').getOrElse('runs/pattern-visual-preview'))
-            systemProperty 'sablelife.patternVisualPreview', 'true'
+            def checkSprites = providers.gradleProperty('spritePreview').getOrElse('false') == 'true'
+            systemProperty 'sablelife.patternVisualPreview', (!checkSprites).toString()
+            systemProperty 'sablelife.spritePreview', checkSprites.toString()
+            if (checkSprites) systemProperty 'sablelife.spriteExample', file('examples/particle-sprite/sablelife-eye').absolutePath
             systemProperty 'sablelife.patternShaders', providers.gradleProperty('shaderParticleTests').getOrElse('false')
             programArguments.addAll '--width', '1600', '--height', '900'
         }
@@ -192,6 +200,84 @@ neoForge {
             loadedMods = [mods.sablelife, mods.sablelife_tests]
             gameDirectory = file(providers.gradleProperty('healthBarDirectory').getOrElse('runs/health-bar-world-preview'))
             systemProperty 'sablelife.healthBarWorldPreview', 'true'
+            programArguments.addAll '--width', '1600', '--height', '900'
+        }
+        detachNetServer {
+            server()
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.sablelife, mods.sablelife_tests]
+            gameDirectory = file(providers.gradleProperty('detachNetDir').getOrElse('runs/detach-server'))
+            systemProperty 'sablelife.detachNetServer', 'true'
+            programArgument '--nogui'
+        }
+        bossServer {
+            server()
+            sourceSet = sourceSets.gameTest
+            loadedMods = bossBinaryRun ? [mods.sablelife_tests] : [mods.sablelife, mods.sablelife_tests]
+            gameDirectory = file(providers.gradleProperty('bossDirectory').getOrElse('runs/boss-server'))
+            systemProperty 'sablelife.bossServer', providers.gradleProperty('bossServerMode').getOrElse('multi')
+            programArgument '--nogui'
+        }
+        bossPreview {
+            client()
+            sourceSet = sourceSets.gameTest
+            loadedMods = bossBinaryRun ? [mods.sablelife_tests] : [mods.sablelife, mods.sablelife_tests]
+            gameDirectory = file(providers.gradleProperty('bossDirectory').getOrElse('runs/boss-preview'))
+            systemProperty 'sablelife.bossTest', providers.gradleProperty('bossTest').getOrElse('ui')
+            def role = providers.gradleProperty('bossRole').getOrElse('')
+            if (role) {
+                systemProperty 'sablelife.bossRole', role
+                programArguments.addAll '--username', 'BossCheck' + role
+            }
+            programArguments.addAll '--width', providers.gradleProperty('bossWidth').getOrElse('1600'),
+                                    '--height', providers.gradleProperty('bossHeight').getOrElse('900')
+        }
+        detachPreview {
+            client()
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.sablelife, mods.sablelife_tests]
+            def role = providers.gradleProperty('detachRole').getOrElse('')
+            gameDirectory = file(role ? 'runs/detach-client-' + role : 'runs/detach-preview')
+            if (role) {
+                systemProperty 'sablelife.detachNetClient', role
+                programArguments.addAll '--username', 'DetachTest' + role
+            }
+            systemProperty 'sablelife.detachPreview', role ? 'false' : 'true'
+            programArguments.addAll '--width', '1600', '--height', '900'
+        }
+        chatNetworkClient {
+            client()
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.sablelife, mods.sablelife_tests]
+            def role = providers.gradleProperty('chatRole').getOrElse('A')
+            if (!(role in ['A','B'])) throw new GradleException('Chat test role must be A or B')
+            gameDirectory = file('runs/chat-net-' + role)
+            systemProperty 'sablelife.chatNetwork', 'true'
+            programArguments.addAll '--username', 'ChatCheck' + role, '--width', '854', '--height', '480'
+        }
+        chatPreview {
+            client()
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.sablelife, mods.sablelife_tests]
+            gameDirectory = file('runs/chat-preview')
+            systemProperty 'sablelife.chatPreview','true'
+            programArguments.addAll '--width', '1600', '--height', '900'
+        }
+        chatDelivery {
+            client()
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.sablelife, mods.sablelife_tests]
+            gameDirectory = file('runs/chat-delivery')
+            systemProperty 'sablelife.chatDelivery','true'
+            programArguments.addAll '--width', '1600', '--height', '900'
+        }
+        mobModelPreview {
+            client()
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.sablelife, mods.sablelife_tests]
+            gameDirectory = file(providers.gradleProperty('shaderParticleTests').getOrElse('false') == 'true'
+                    ? 'runs/mob-model-shaders' : 'runs/mob-model-preview')
+            systemProperty 'sablelife.mobModelPreview', 'true'
             programArguments.addAll '--width', '1600', '--height', '900'
         }
         itemDisplayPreview {
@@ -548,6 +634,22 @@ neoForge {
             systemProperty 'sablelife.groundStrikeItemPreview', 'true'
             programArguments.addAll '--width', '1280', '--height', '720'
         }
+        patternBurstPreview {
+            client()
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.sablelife, mods.sablelife_tests]
+            gameDirectory = file('runs/pattern-burst-preview')
+            systemProperty 'sablelife.patternBurstPreview', 'true'
+            programArguments.addAll '--width', '1280', '--height', '720'
+        }
+        surfaceSpreadPreview {
+            client()
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.sablelife, mods.sablelife_tests]
+            gameDirectory = file('runs/surface-spread-preview')
+            systemProperty 'sablelife.surfaceSpreadPreview', 'true'
+            programArguments.addAll '--width', '1280', '--height', '720'
+        }
         bundledParticleWorldPreview {
             client()
             sourceSet = sourceSets.gameTest
@@ -625,7 +727,10 @@ neoForge {
             gameDirectory = file(providers.gradleProperty('gameTestDirectory').getOrElse('runs/gametest'))
             systemProperty 'sablelife.walkerExpectDisabled', providers.gradleProperty('walkerExpectDisabled').getOrElse('false')
             systemProperty 'sablelife.localGameTests', 'true'
+            systemProperty 'sablelife.releasePerf', providers.gradleProperty('releasePerf').getOrElse('false')
+            systemProperty 'sablelife.pilotPerf', providers.gradleProperty('pilotPerf').getOrElse('false')
             systemProperty 'sablelife.expectExampleAddon', providers.gradleProperty('exampleAddonTests').getOrElse('false')
+            systemProperty 'sablelife.expectOwnershipAddon', providers.gradleProperty('ownershipAddonTests').getOrElse('false')
             if(providers.gradleProperty('dragonReplayTests').getOrElse('false')=='true') systemProperty 'sablelife.dragonReplayTemplate', file('.dev/dragon-template.nbt').absolutePath
             if(providers.gradleProperty('arenaAddonTests').getOrElse('false')=='true') systemProperty 'sablelife.arenaReplayTemplate', file('.dev/arena-replay/template.nbt').absolutePath
             systemProperty 'sablelife.expectCleanupCrash', providers.gradleProperty('expectCleanupCrash').getOrElse('false')
@@ -712,6 +817,17 @@ dependencies {
     runtimeOnly files('.dev/mods/Jade-1.21.1-NeoForge-15.10.6.jar')
     if(providers.gradleProperty('photomancyRuntime').getOrElse('true')=='true') runtimeOnly files('.dev/mods/sable-photomancy-1.0.1.jar')
     runtimeOnly files('.dev/mods/ldlib2-neoforge-1.21.1-2.2.17-all.jar')
+    // Optional real-spell tests only. Never place Ars or its dependencies on the production classpath.
+    if (providers.gradleProperty('arsTestMods').isPresent()) {
+        sourceSets.gameTest.java.srcDir('src/arsTest/java')
+        tasks.named('processGameTestResources') {
+            from('src/gameTest/resources/data/sablelife_combat_tests/structure/combat.nbt') {
+                into 'data/sablelife_ars_tests/structure'
+            }
+        }
+        gameTestImplementation fileTree(dir: providers.gradleProperty('arsTestMods').get(),
+                include: ['ars_nouveau-*.jar', 'curios-neoforge-*.jar', 'geckolib-neoforge-*.jar'])
+    }
     if (providers.gradleProperty('weaponCompatTests').getOrElse('false') == 'true') {
         // The mounted-cleanup fixture already supplies CBC and its projectile library.
         def weaponIncludes = providers.gradleProperty('mountedCleanupTests').getOrElse('false')=='true' ? ['tacz-*.jar'] : ['*.jar']
@@ -732,3 +848,5 @@ tasks.named('processResources', ProcessResources) {
     filesMatching('META-INF/neoforge.mods.toml') { expand metadata }
 }
 idea { module { downloadSources = true } }
+
+apply from: 'examples/ownership-addon/ownership.gradle'

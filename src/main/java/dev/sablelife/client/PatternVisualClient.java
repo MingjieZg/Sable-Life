@@ -44,6 +44,7 @@ public final class PatternVisualClient {
     private static ClientLevel currentWorld() {
         var level = Minecraft.getInstance().level;
         if (level != world) {
+            SpriteVisualClient.clear();
             effects.clear();
             shields.clear();
             world = level;
@@ -51,6 +52,13 @@ public final class PatternVisualClient {
         return level;
     }
 
+    public static void receiveSprite(SpriteVisual packet) {
+        receiveSprite(packet,packet.size());
+    }
+
+    public static void receiveSprite(SpriteVisual packet, float height) {
+        SpriteVisualClient.receive(currentWorld(),packet,height);
+    }
     public static void receive(PatternVisual packet){
         var level=currentWorld();
         if(level==null||!packet.valid()||packet.pattern()==ShieldVisualPacket.GEOMETRY_PATTERN
@@ -76,10 +84,11 @@ public final class PatternVisualClient {
         }
     }
 
-    public static void clear(){effects.clear();shields.clear();world=null;PatternVisualRenderer.release();}
+    public static void clear(){SpriteVisualClient.clear();effects.clear();shields.clear();world=null;PatternVisualRenderer.release();}
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){
         var level=Minecraft.getInstance().level;
         if(level==null||level!=world){if(world!=null)clear();return;}
+        SpriteVisualClient.tick(level.getGameTime());
         effects.values().removeIf(effect->level.getGameTime()-effect.born()>=effect.packet().duration());
         shields.values().removeIf(shield -> shield.animation.advance(level.getGameTime()));
     }
@@ -88,7 +97,7 @@ public final class PatternVisualClient {
         // custom text-material geometry, even though ordinary font glyphs remain visible.
         var stage=ShaderParticleCompat.active()?RenderLevelStageEvent.Stage.AFTER_ENTITIES:RenderLevelStageEvent.Stage.AFTER_PARTICLES;
         if(event.getStage()!=stage)return;
-        var mc=Minecraft.getInstance();if(world==null||world!=mc.level||effects.isEmpty()&&shields.isEmpty())return;
+        var mc=Minecraft.getInstance();if(world==null||world!=mc.level||effects.isEmpty()&&shields.isEmpty()&&SpriteVisualClient.empty())return;
         var camera=event.getCamera().getPosition();float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
         double now=world.getGameTime()+partial;int strokes=0;
         for(var effect:List.copyOf(effects.values())){
@@ -119,6 +128,7 @@ public final class PatternVisualClient {
             PatternVisualRenderer.strokes(event, frame.point(), frame.normal(), frame.up(), packet.rgb(), lines);
             strokes += lines.size();
         }
+        PatternVisualRenderer.sprites(event,world,partial);
         PatternVisualRenderer.finish();
     }
 

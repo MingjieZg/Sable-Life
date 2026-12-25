@@ -17,7 +17,9 @@ public record ServerConfigMigration(ModConfigSpec delegate) implements IConfigSp
     private static final String[][] RENAMES={
             {"allowSurvivalLifeCoreEditing","allowEditHeartCoreUnderSurvivalMode"},
             {"modules.lifeCore","modules.heartCore"},
-            {"modules.survivalLifeCore","modules.survivalHeartCore"}
+            {"modules.survivalLifeCore","modules.survivalHeartCore"},
+            {"modules.heartCore.target_health_sensor","modules.heartCore.target_state_sensor"},
+            {"modules.survivalHeartCore.target_health_sensor","modules.survivalHeartCore.target_state_sensor"}
     };
 
     @Override public boolean isEmpty(){return delegate.isEmpty();}
@@ -28,7 +30,14 @@ public record ServerConfigMigration(ModConfigSpec delegate) implements IConfigSp
                 ||previousMaterialDefaults(config.get("survivalTokens.depositValues")))return false;
         return delegate.isCorrect(config);
     }
-    @Override public void correct(CommentedConfig config){migrate(config);delegate.correct(config);}
+    @Override public void correct(CommentedConfig config) {
+        migrate(config);
+        delegate.correct(config);
+        // NeoForge inserts an enum for a missing key, while TOML reads back its name.
+        String key = SableLifeServerConfig.EXPLOSION_PROTECTION_KEY;
+        if (config.getRaw(key) instanceof SableLifeServerConfig.ExplosionProtection mode)
+            config.set(key, mode.name());
+    }
     @Override public void acceptConfig(ILoadedConfig config){delegate.acceptConfig(config);}
 
     private static boolean previousMaterialDefaults(Object values){
@@ -65,7 +74,7 @@ public record ServerConfigMigration(ModConfigSpec delegate) implements IConfigSp
 
     public static void migrate(CommentedConfig config){
         boolean legacy=false;
-        for(var rename:RENAMES)legacy|=config.contains(rename[0]);
+        for(var rename:RENAMES)legacy|=!rename[0].endsWith(".target_health_sensor") && config.contains(rename[0]);
         migrateFuel(config,legacy);
         for(var rename:RENAMES){
             if(!config.contains(rename[0]))continue;

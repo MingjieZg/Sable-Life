@@ -6,6 +6,7 @@ import dev.sablelife.module.ModuleNetworking;
 import dev.sablelife.ownership.WildEncounterMenu;
 import dev.sablelife.ownership.WildEncounters.Conditions;
 import dev.sablelife.ownership.WildEncounters.Environment;
+import dev.sablelife.ownership.WildEncounters.SpawnTime;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -53,7 +54,7 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
     private String announcementDraft="";
     private Button announcementCheck,announcementCoordinatesCheck;
     private boolean announcementCoordinates;
-    private Button previous,next,allowedPrevious,allowedNext,add,load,activate,environmentButton,ignoreButton,treesButton,factionButton,release,preview,trySpawn;
+    private Button previous,next,allowedPrevious,allowedNext,add,load,activate,timeButton,environmentButton,ignoreButton,treesButton,factionButton,release,preview,trySpawn;
     private Button addBiome,removeBiome,densityButton;
     private String selectedAvailable="",selectedAllowed="";
     private int biomePane;
@@ -63,6 +64,7 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
     private String clearConfirm="";
     private int drafts, rulePage, choicePage, allowedPage, pendingRevision;
     private boolean activateCore=true, waitingLoad, editingDraft, loadedConditions, ignoreBounds, clearObstacles, legacyClearTrees, releaseAfterSpawn;
+    private SpawnTime spawnTime=SpawnTime.ANY;
     private Environment environment=Environment.OPEN_SKY;
     private UUID faction=FactionRegistry.WILDS;
 
@@ -278,7 +280,11 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
         number("MaxActive","max_active",8,61,pane);
         numbers.get("MaxActive").setTooltip(Tooltip.create(tr("max_active_help")));
         factionButton=button(Component.empty(),right,61,pane,()->{choicePage=0;show(Page.FACTIONS);});
-        environmentButton=button(Component.empty(),8,79,pane,()->setEnvironment(environment.next()));
+        int half=(pane-2)/2;
+        environmentButton=button(Component.empty(),8,79,half,()->setEnvironment(environment.next()));
+        timeButton=button(Component.empty(),10+half,79,pane-half-2,()->cycleTime(1));
+        LifeUiStyle.reverse(timeButton,()->cycleTime(-1));
+        timeButton.setTooltip(Tooltip.create(tr("time_help")));
         LifeUiStyle.reverse(environmentButton,()->setEnvironment(environment.previous()));
         ignoreButton=toggle(Component.empty(),right,79,pane,()->{ignoreBounds=!ignoreBounds;syncConditions(menu.snapshot());save("save_rule");});
         ignoreButton.setTooltip(Tooltip.create(tr("ignore_bounds_help")));
@@ -341,6 +347,12 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
         numberChecks.put(key,button(Component.literal("✓"),x+pane-18,y,18,()->applyNumber(key)));
     }
 
+    private void cycleTime(int step){
+        spawnTime=spawnTime.cycle(step);
+        syncConditions(menu.snapshot());
+        save("save_rule");
+    }
+
     private void setEnvironment(Environment value){
         environment=value;
         syncConditions(menu.snapshot());
@@ -359,6 +371,7 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
             announcementCoordinates=!announcementDraft.isBlank()&&snapshot.getBoolean("SpawnAnnouncementCoordinates");
             if(announcement!=null)announcement.setValue(announcementDraft);
             faction=snapshot.getUUID("Faction");releaseAfterSpawn=snapshot.getBoolean("ReleaseAfterSpawn");
+            spawnTime=SpawnTime.load(conditions);
             environment=Environment.load(conditions);ignoreBounds=conditions.getBoolean("IgnoreBounds");
             clearObstacles=conditions.getBoolean("ClearObstacles");legacyClearTrees=conditions.getBoolean("ClearTrees");
             allowed.clear();allowed.addAll(strings(conditions,"Biomes"));loadedConditions=true;
@@ -417,7 +430,8 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
             if(faction.equals(row.getUUID("Id")))factionName=Component.literal(row.getString("Name"));
         }
         factionButton.setMessage(tr("faction",factionName));
-        environmentButton.active=factionButton.active=ready;
+        timeButton.setMessage(tr("time_"+spawnTime.id));
+        timeButton.active=environmentButton.active=factionButton.active=ready;
         treesButton.active=ready&&!underwater;
         ignoreButton.active=ready&&!underwater&&!clearObstacles;
         syncNumbers(ready);
@@ -586,6 +600,7 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
         settings.putString("SpawnAnnouncement",announcementDraft);
         settings.putBoolean("SpawnAnnouncementCoordinates",announcementCoordinates&&!announcementDraft.isBlank());
         settings.putString("Environment",environment.id);
+        settings.putString("Time",spawnTime.id);
         settings.putBoolean("Sky",environment==Environment.OPEN_SKY);
         settings.putBoolean("IgnoreBounds",ignoreBounds);settings.putBoolean("ClearTrees",legacyClearTrees);settings.putBoolean("ClearObstacles",clearObstacles);
         var biomes=new ListTag();allowed.forEach(id->biomes.add(StringTag.valueOf(id)));settings.put("Biomes",biomes);

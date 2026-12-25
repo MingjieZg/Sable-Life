@@ -378,7 +378,13 @@ public final class MoveSetObstacleGameTests {
         var level = h.getLevel();
         var runtime = new ModuleMoveSet();
         var end = f.wall().east(63);
-        for (int x = 0; x <= 65; x += 8) level.getChunkAt(f.wall().east(x));
+        // The two-block-wide probe is centred on a block, so it touches both adjacent
+        // rows. A missing chunk anywhere in the sweep makes the query incomplete.
+        for (int cx = f.wall().getX() >> 4; cx <= (end.east().getX() >> 4); cx++) {
+            for (int cz = (f.wall().getZ() - 1) >> 4; cz <= ((f.wall().getZ() + 1) >> 4); cz++) {
+                level.getChunk(cx, cz);
+            }
+        }
         level.setBlockAndUpdate(end.east(), Blocks.STONE.defaultBlockState());
         level.setBlockAndUpdate(end, Blocks.STONE.defaultBlockState());
         edit(h, f, "dispatchObstacleDistance", 32, "0");

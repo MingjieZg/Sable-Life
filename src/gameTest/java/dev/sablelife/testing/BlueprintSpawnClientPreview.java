@@ -194,6 +194,21 @@ public final class BlueprintSpawnClientPreview {
     @SuppressWarnings("unchecked")
     private static void checkSpawnEnvironment() throws Exception {
         var environment=(Button)get("environmentButton");
+        var time=(Button)get("timeButton");
+        int tx=time.getX()+2, ty=time.getY()+2;
+        if (environment.getX()+environment.getWidth()>=time.getX() || time.getY()!=environment.getY())
+            throw new AssertionError("Time button overlaps spawn environment");
+        for (int click : List.of(0,1)) {
+            for (String mode : click==0 ? List.of("day","night","any") : List.of("night","day","any")) {
+                if (!time.mouseClicked(tx,ty,click) || !time.getMessage().getString()
+                        .equals(Component.translatable("wild.sablelife.time_"+mode).getString()))
+                    throw new AssertionError("Incorrect time cycle "+mode);
+            }
+        }
+        time.active=false;
+        if (time.mouseClicked(tx,ty,0) || time.mouseClicked(tx,ty,1))
+            throw new AssertionError("Disabled time control handled a click");
+        time.active=true;
         var fields=(Map<String,EditBox>)get("numbers");
         var gap=fields.get("Gap");
         var depth=fields.get("WaterDepth");

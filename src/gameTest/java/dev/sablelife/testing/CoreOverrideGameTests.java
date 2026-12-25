@@ -515,7 +515,8 @@ public final class CoreOverrideGameTests {
         verifyArtifact(test);
         var level = test.getLevel();
         var author = TestActors.creative(level);
-        var pos = test.absolutePos(new BlockPos(3, 42, 3));
+        // Keep the 64-block gap ray above assembled bodies left in adjacent test cells.
+        var pos = test.absolutePos(new BlockPos(3, 142, 3));
         var dormant = place(test, SableLife.HEART.get(), pos);
         level.setBlockAndUpdate(pos.east(), Blocks.AIR.defaultBlockState());
         level.setBlockAndUpdate(pos.east(2).below(), Blocks.STONE.defaultBlockState());
@@ -582,6 +583,10 @@ public final class CoreOverrideGameTests {
         });
         test.runAfterDelay(35, () -> {
             aim(actor, core, gap, 3);
+            var direct = CommandWandItem.pickLoadedBlock(actor, OverrideToolItem.PREVIEW_RANGE);
+            test.assertTrue(direct.getType() == HitResult.Type.MISS, "Gap ray hit " + direct.getBlockPos()
+                    + " at " + SableBodyProbe.toWorld(level, direct.getLocation()) + " from " + actor.getEyePosition()
+                    + ", expected body " + body.getUniqueId());
             test.assertTrue(pollHud(test, fixture, OverrideToolItem.Phase.AVAILABLE).seconds() == 23,
                     "Reacquisition reverted the updated status");
         });
@@ -782,7 +787,8 @@ public final class CoreOverrideGameTests {
         OverrideToolItem.tick(new PlayerTickEvent.Post(player));
         test.assertTrue(fixture.huds().size() == before + 1, "Server did not send the expected HUD transition to " + expected);
         var hud = fixture.huds().getLast();
-        test.assertTrue(hud.phase() == expected, "Expected override HUD " + expected + " but got " + hud.phase());
+        test.assertTrue(hud.phase() == expected, "Expected override HUD " + expected + " but got " + hud.phase()
+                + " at tick " + test.getTick() + " for " + hud.body() + " (" + hud.name() + ")");
         return hud;
     }
 

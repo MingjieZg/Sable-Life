@@ -223,7 +223,7 @@ public final class LifeResidueCleanup {
         }
         var lifecycle = LifeLifecycle.get(server);
         lifecycle.setBreakable(owner, true);
-        lifecycle.setExplodable(owner, true);
+        lifecycle.setExplodable(owner, true, false);
         lifecycle.setInteractionAllowed(owner, false);
         lifecycle.forgetExternalRemoval(owner);
     }

@@ -138,7 +138,11 @@ def main():
     properties_file = (ROOT / "gradle.properties").read_text(encoding="utf-8").splitlines()
     version = next(line.split("=", 1)[1] for line in properties_file if line.startswith("mod_version="))
     minecraft = next(line.split("=", 1)[1] for line in properties_file if line.startswith("minecraft_version="))
-    main_jar = args.jar.resolve() if args.jar else BUILD / f"libs/sablelife-neoforge-{minecraft}-v{version}.jar"
+    main_jar = args.jar.resolve() if args.jar else BUILD / f"libs/sablelife-{minecraft}-v{version}.jar"
+    if not args.jar and not main_jar.is_file():
+        legacy = BUILD / f"libs/sablelife-neoforge-{minecraft}-v{version}.jar"
+        if legacy.is_file():
+            main_jar = legacy
     previous_jar = args.previous_jar.resolve() if args.previous_jar else None
     addon_jar = BUILD / "libs/sablelife-example-addon-1.0.0.jar"
     test_classes = BUILD / "classes/java/gameTest"

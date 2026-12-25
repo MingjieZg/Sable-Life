@@ -5,13 +5,14 @@ import net.minecraft.server.level.*;
 import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.*;
 public final class ModuleShockwave {
- private static final class Clock{boolean high,touching;DeployableShieldState shield;VisualFilterPacket filter;long nextFilter;final Set<UUID> filterViewers=new HashSet<>();ShockwaveZoomPacket zoom;long nextZoom;final Set<UUID> viewers=new HashSet<>();long contactDue,due,token=Long.MIN_VALUE,last=Long.MIN_VALUE;}
+ private static final class Clock{boolean high,touching;DeployableShieldState shield;SpriteAudience sprite;VisualFilterPacket filter;long nextFilter;final Set<UUID> filterViewers=new HashSet<>();ShockwaveZoomPacket zoom;long nextZoom;final Set<UUID> viewers=new HashSet<>();long contactDue,due,token=Long.MIN_VALUE,last=Long.MIN_VALUE;}
  private final Map<UUID,Clock> states=new HashMap<>();private ServerLevel level;
  private void release(Clock state){if(level!=null&&state.zoom!=null&&level.getServer().isRunning())for(var player:level.players())if(state.viewers.contains(player.getUUID()))PacketDistributor.sendToPlayer(player,state.zoom.released());state.zoom=null;state.viewers.clear();}
  public void clear(){states.values().forEach(this::releaseAll);states.clear();level=null;}
  private void releaseAll(Clock state){
   release(state);
   releaseFilter(state);
+  if(state.sprite!=null)state.sprite.close(level);
   if(state.shield!=null)state.shield.close(level);
  }
  private void hold(Clock state,VirtualModule m,HeartBlockEntity heart,long now){
@@ -67,12 +68,15 @@ public final class ModuleShockwave {
  public static boolean preview(ServerPlayer p,HeartBlockEntity heart,VirtualModule m){
   if(!heart.canEdit(p)||!List.of("valid","disabled").contains(HeartModules.status(m,heart)))return false;
   boolean shield=deployable(m);
-  if(!shield||hasCameraPulse(m)){
+  boolean sprite=SpriteAudience.supports(m);
+  if((!shield&&!sprite)||hasCameraPulse(m)){
    var packet=packet(heart,m);
    if(!packet.valid())return false;
    send(p,packet);
   }
-  if(shield){
+  if(sprite){
+   if(m.value("shockWaveEnabled")==1)SpriteAudience.preview(p,heart,m);
+  }else if(shield){
    if(m.value("shockWaveEnabled")==1)DeployableShieldState.preview(p,heart,m);
   }else sendPattern(p,heart,m,null);
   if(m.value("filterEnabled")==1)PacketDistributor.sendToPlayer(p,filterPacket(heart,m));
@@ -87,11 +91,22 @@ public final class ModuleShockwave {
    boolean high=HeartModules.triggered(m,heart);long token=m.value("trigger")==4?heart.modules().moveActivation(m.id()):Long.MIN_VALUE;
    if(high&&m.value("filterEnabled")==1&&m.value("filterStrength")>0)holdFilter(s,m,heart,now);else if(s.filter!=null)releaseFilter(s);
    boolean edge=high&&(!s.high||token!=s.token);s.high=high;s.token=token;
-   if(deployable(m)){
+   boolean sprite=SpriteAudience.supports(m);
+   if(s.sprite!=null&&(!sprite||!s.sprite.matches(m))){s.sprite.close(level);s.sprite=null;}
+   if(s.shield!=null&&!deployable(m)){s.shield.close(level);s.shield=null;}
+   if(deployable(m)||sprite){
     if(high&&m.value("shockWaveEnabled")==1){
-     if(s.shield==null)s.shield=new DeployableShieldState();
-     s.shield.hold(level,heart,m,now);
-    }else if(s.shield!=null)s.shield.close(level);
+     if(sprite){
+      if(s.sprite==null)s.sprite=new SpriteAudience();
+      s.sprite.hold(level,heart,m,now);
+     }else{
+      if(s.shield==null)s.shield=new DeployableShieldState();
+      s.shield.hold(level,heart,m,now);
+     }
+    }else{
+     if(s.shield!=null)s.shield.close(level);
+     if(s.sprite!=null)s.sprite.close(level);
+    }
     if(s.zoom!=null)release(s);
     s.touching=false;
     if(edge&&hasCameraPulse(m)){
@@ -100,7 +115,6 @@ public final class ModuleShockwave {
     }
     continue;
    }
-   if(s.shield!=null)s.shield.close(level);
    boolean held=high&&m.value("shockZoomEnabled")==1&&m.value("shockMode")==1&&m.value("shockContact")==0&&m.value("shockZoom")!=0;
    if(s.zoom!=null){if(held)hold(s,m,heart,now);else release(s);}
    boolean pulse=m.value("shockWaveEnabled")==1&&(m.value("shockPattern")>=2|| (m.value("shockPattern")==1?m.value("shockRadialStrength")>0:m.value("shockDistortion")>0||m.value("shockBlur")>0))||hasCameraPulse(m);

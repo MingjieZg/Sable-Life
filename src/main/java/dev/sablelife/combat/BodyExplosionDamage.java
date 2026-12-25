@@ -17,6 +17,13 @@ import java.util.function.DoubleUnaryOperator;
 /** Actual collision voxels, never the empty space in a creature's enclosing box. Event-only work. */
 public final class BodyExplosionDamage {
  private record Hit(BlockPos block,double distance){}
+ // Keep the original explosion source identity for body/receiver deduplication.
+ private static final Map<net.minecraft.world.damagesource.DamageSource,UUID> CANNON_OWNERS =
+         Collections.synchronizedMap(new WeakHashMap<>());
+ static UUID cannonOwner(net.minecraft.world.damagesource.DamageSource source) {
+  return source.getClass().getName().equals("rbasamoyai.createbigcannons.munitions.CannonDamageSource")
+          ? CANNON_OWNERS.get(source) : null;
+ }
  private static final Map<Explosion,Boolean> TERRAIN_ONLY=Collections.synchronizedMap(new WeakHashMap<>());
  private static final Map<net.minecraft.world.damagesource.DamageSource,Long> TERRAIN_SOURCES=Collections.synchronizedMap(new WeakHashMap<>());
  private static final Map<net.minecraft.world.damagesource.DamageSource,Long> NATIVE_SOURCES=Collections.synchronizedMap(new WeakHashMap<>());
@@ -34,6 +41,11 @@ public final class BodyExplosionDamage {
   NATIVE_SOURCES.put(damageSource,level.getGameTime());
   if(TERRAIN_ONLY.containsKey(explosion)){TERRAIN_SOURCES.put(damageSource,level.getGameTime());return;}
   var source=explosion.getDirectSourceEntity();
+  if (damageSource.getClass().getName().equals("rbasamoyai.createbigcannons.munitions.CannonDamageSource")) {
+   var shooter=explosion.getIndirectSourceEntity();
+   if (shooter != null && !(shooter instanceof EntityHitbox)) CANNON_OWNERS.put(damageSource,shooter.getUUID());
+   else CANNON_OWNERS.remove(damageSource);
+  }
   // Our own modules already apply their configured damage. Their terrain/VFX explosion must not duplicate it.
   if(source!=null&&source.getPersistentData().hasUUID("SableLifeAttackOwner"))return;
   var calculator=((ExplosionDamageAccess)explosion).sablelife$calculator();if(calculator.getClass().getName().startsWith("dev.sablelife."))return;

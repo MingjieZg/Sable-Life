@@ -11,6 +11,7 @@ public final class WeaponMixinPlugin implements IMixinConfigPlugin {
     public void onLoad(String mixinPackage){}
     public String getRefMapperConfig(){return null;}
     public boolean shouldApplyMixin(String target,String mixin){
+        if (mixin.endsWith(".ArsRocketMixin") && OptionalMod.version("ars_nouveau").isEmpty()) return false;
         if (mixin.startsWith("dev.sablelife.mixin.ScorchedGuns")) {
             if (!WeaponMixinContract.supportsScorchedGuns(OptionalMod.version("scguns"))) return false;
             return checked(mixin, target, name -> OptionalMod.classBytes("scguns", name));

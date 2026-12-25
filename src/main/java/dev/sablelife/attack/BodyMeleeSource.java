@@ -13,7 +13,15 @@ public final class BodyMeleeSource extends DamageSource implements CreatureAttac
     public BodyMeleeSource owner(java.util.UUID id){owner=id;return this;}
     @Override public java.util.UUID creatureOwner(){return owner;}
     private net.minecraft.network.chat.Component killer;private final String rawName;private String playerOwner="";
-    public BodyMeleeSource playerOwner(String value){playerOwner=value;killer=dev.sablelife.heart.CreatureNames.killer(rawName,value);return this;}
+    private java.util.UUID playerOwnerId;
+    public BodyMeleeSource playerOwner(String value){return playerOwner(value, null);}
+    public BodyMeleeSource playerOwner(String value, java.util.UUID id){
+        playerOwner=value;
+        playerOwnerId=id;
+        killer=dev.sablelife.heart.CreatureNames.killer(rawName,value);
+        return this;
+    }
+    @Override public java.util.UUID playerOwnerId(){return playerOwnerId;}
     @Override public String playerOwner(){return playerOwner;}
     private boolean blocked;private int blockKind;
     private final boolean disableShield;
