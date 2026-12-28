@@ -42,7 +42,8 @@ public final class PatternVisualGameTests {
     public static void PatternDefaultsVisibilityAndSaveAreBackwardCompatible(GameTestHelper h){
         var m=new VirtualModule("visual_shockwave");
         h.assertTrue(m.value("shockPattern")==0&&!SurfaceFieldSettings.visible(m,"visualSize"),"Old default became a world pattern");
-        for(int pattern=2;pattern<=8;pattern++){
+        for(int pattern=2;pattern<=20;pattern++){
+            if(pattern>=9 && pattern<=11)continue;
             h.assertTrue(m.edit("shockPattern",pattern,""),"New choice rejected: "+pattern);
             h.assertTrue(SurfaceFieldSettings.visible(m,"visualColor")&&SurfaceFieldSettings.visible(m,"visualTime")
                     &&!SurfaceFieldSettings.visible(m,"shockRadius")&&!SurfaceFieldSettings.visible(m,"shockRadialTime"),"Wrong pattern controls visible");
@@ -55,15 +56,16 @@ public final class PatternVisualGameTests {
         }
         m.edit("shockContact",1,"");h.assertTrue(!SurfaceFieldSettings.visible(m,"visualPlacement")&&!SurfaceFieldSettings.visible(m,"visualStart"),"Contact exposed ignored settings");
         m.edit("shockWaveEnabled",0,"");h.assertTrue(!SurfaceFieldSettings.visible(m,"visualColor")&&!SurfaceFieldSettings.visible(m,"visualSymbol"),"Disabled visuals exposed settings");
-        m.edit("shockPattern",12,"");m.edit("visualSymbol",6,"");m.edit("visualTime",1201,"");
-        h.assertTrue(m.value("shockPattern")==11&&m.value("visualSymbol")==5&&m.value("visualTime")==1200
+        m.edit("shockPattern",21,"");m.edit("visualSymbol",6,"");m.edit("visualTime",1201,"");
+        h.assertTrue(m.value("shockPattern")==20&&m.value("visualSymbol")==5&&m.value("visualTime")==1200
                 &&!m.edit("visualSize",Double.NaN,""),"Field limits were not enforced");
         h.succeed();
     }
     @GameTest(template="combat")
     public static void EveryPatternHasAValidatedWireRoundTripAndStableContactPlacement(GameTestHelper h){
         var core=core(h);var m=effect(core);
-        for(int pattern=2;pattern<=8;pattern++){
+        for(int pattern=2;pattern<=20;pattern++){
+            if(pattern>=9 && pattern<=11)continue;
             m.edit("shockPattern",pattern,"");m.edit("visualSymbol",pattern%6,"");
             var p=PatternVisual.create(core,m,null);
             h.assertTrue(p.valid()&&p.pattern()==pattern-2&&p.follow()&&Math.abs(p.normal().dot(p.up()))<1E-6,"Invalid emission frame");
@@ -74,6 +76,72 @@ public final class PatternVisualGameTests {
             h.assertTrue(!fixed.follow()&&fixed.point().distanceTo(contact)<.03,"Contact followed a moving part");
             var screen=ModuleShockwave.packet(core,m);
             h.assertTrue(screen.valid()&&screen.pattern()==0&&screen.distortion()==0&&screen.blur()==0,"World pattern became unwanted screen distortion");
+        }
+        h.succeed();
+    }
+    @GameTest(template="combat",batch="trail_preview")
+    public static void modelTrailPreviewRouting(GameTestHelper h){
+        var core=core(h);
+        GameTestCoreTicks.whenReady(h,core,()->{
+            var m=effect(core);
+            m.edit("shockPattern",17,"");
+            var modern=ShieldObserver.create(h,core,true);
+            var legacy=ShieldObserver.create(h,core,false);
+            for(int scope=0;scope<2;scope++){
+                m.edit("visualTrailScope",scope,"");
+                h.assertTrue(ModuleShockwave.preview(modern.player,core,m)&&modern.trails.size()==scope+1
+                        &&modern.trails.getLast().bodies().equals(List.of(m.anchors().getFirst().bodyId())),"Wrong trail payload");
+                h.assertTrue(ModuleShockwave.preview(legacy.player,core,m)&&legacy.trails.isEmpty(),"New packet sent to legacy client");
+            }
+            h.succeed();
+        });
+    }
+    @GameTest(template="combat")
+    public static void modelTrailScopeAndNetworkLimits(GameTestHelper h){
+        var core=core(h);
+        var m=effect(core);
+        m.edit("shockPattern",17,"");
+        var old=m.save();old.getCompound("Settings").remove("visualTrailScope");
+        h.assertTrue(VirtualModule.load(old).value("visualTrailScope")==0,"Default scope changed");
+        m.edit("visualTrailScope",1,"");
+        h.assertTrue(VirtualModule.load(m.save()).value("visualTrailScope")==1&&SurfaceFieldSettings.visible(m,"visualTrailScope"),"Mark scope lost");
+        var fx=PatternVisual.create(core,m,null);
+        var ids=new ArrayList<UUID>();
+        ids.add(fx.anchor().bodyId());
+        while(ids.size()<ModelTrail.LIMIT)ids.add(UUID.randomUUID());
+        var buf=new RegistryFriendlyByteBuf(Unpooled.buffer(),h.getLevel().registryAccess());
+        try {
+            for(var selected:List.of(List.of(ids.getFirst()),ids)){
+                var p=new ModelTrail(fx,selected);
+                ModelTrail.CODEC.encode(buf,p);
+                h.assertTrue(ModelTrail.CODEC.decode(buf).equals(p)&&buf.readableBytes()==0,"Trail codec mismatch");
+            }
+            for(int n:new int[]{0,129,-1}){
+                PatternVisual.CODEC.encode(buf,fx);buf.writeVarInt(n);
+                try{ModelTrail.CODEC.decode(buf);h.fail("Bad body count accepted");}
+                catch(IllegalArgumentException expected){}
+            }
+        }finally{buf.release();}
+        m.edit("shockPattern",16,"");
+        h.assertTrue(!SurfaceFieldSettings.visible(m,"visualTrailScope"),"Trail controls leaked");
+        h.succeed();
+    }
+    @GameTest(template="combat")
+    public static void rayEndpointsSurviveReload(GameTestHelper h){
+        var core=core(h);var m=effect(core);
+        var start=m.anchors().getFirst();
+        var end=ModuleAnchor.create(core,core.getBlockPos(),Direction.UP);
+        m.anchors(List.of(start,end));
+        for(int pattern:new int[]{18,19})for(int placement:new int[]{0,1}){
+            m.edit("shockPattern",pattern,"");m.edit("visualPlacement",placement,"");
+            var restored=VirtualModule.load(m.save());
+            h.assertTrue(restored.anchors().equals(m.anchors()),"Lost endpoint");
+            var p=PatternVisual.create(core,restored,null);
+            var body=start.body(core);
+            var a=ModuleHealthBar.localPoint(start,body,0);
+            var b=ModuleHealthBar.localPoint(end,body,0);
+            var tip=(p.follow()?a:p.point()).add(p.normal().scale(3*p.size()));
+            h.assertTrue(p.valid()&&tip.distanceTo(p.follow()?b:body.logicalPose().transformPosition(b))<.0001,"Wrong endpoint");
         }
         h.succeed();
     }
@@ -141,9 +209,10 @@ public final class PatternVisualGameTests {
         var choices = ModuleFields.forType("visual_shockwave").stream()
                 .filter(field -> field.key().equals("shockPattern")).findFirst().orElseThrow().choices();
         h.assertTrue(choices.equals(List.of("shock_ring", "shock_radial", "visual_gather", "visual_mechanical",
-                "visual_shield", "visual_jet", "visual_fissures", "visual_echo", "visual_symbols", "visual_deployable_shield", "visual_sprite", "visual_heat"))
+                "visual_shield", "visual_jet", "visual_fissures", "visual_echo", "visual_symbols", "visual_deployable_shield", "visual_sprite", "visual_heat",
+                "visual_flare", "visual_vortex", "visual_lines", "visual_diamond", "visual_barrier", "visual_afterimage", "visual_arc", "visual_beam", "visual_dome"))
                 && ShieldVisualPacket.MODULE_PATTERN == 9 && ShieldVisualPacket.GEOMETRY_PATTERN == 7
-                && PatternVisual.PATTERNS == 8, "A legacy saved choice or wire index moved");
+                && PatternVisual.PATTERNS == 19, "A legacy saved choice or wire index moved");
 
         var module = new VirtualModule("visual_shockwave");
         module.edit("shockPattern", 4, "");
@@ -423,6 +492,7 @@ public final class PatternVisualGameTests {
     }
 
     private static final class ShieldObserver implements GameTestListener, AutoCloseable {
+        final List<ModelTrail> trails=new ArrayList<>();
         final List<HeatHaze> heat=new ArrayList<>();
         final List<SpriteVisual> sprites = new ArrayList<>();
         final List<ShieldVisualPacket> packets = new ArrayList<>();
@@ -448,6 +518,7 @@ public final class PatternVisualGameTests {
             var legacy = PatternVisual.TYPE.id();
             var optional = ShieldVisualPacket.TYPE.id();
             var channels = new HashMap<>(Map.of(legacy, new NetworkChannel(legacy, "50")));
+            if (modern) channels.put(ModelTrail.TYPE.id(),new NetworkChannel(ModelTrail.TYPE.id(),"50"));
             if (modern) channels.put(HeatHaze.TYPE.id(),new NetworkChannel(HeatHaze.TYPE.id(),"50"));
             if (modern) channels.put(SpriteVisual.TYPE.id(),new NetworkChannel(SpriteVisual.TYPE.id(),"50"));
             if (modern) channels.put(optional, new NetworkChannel(optional, "50"));
@@ -456,6 +527,7 @@ public final class PatternVisualGameTests {
                     CommonListenerCookie.createInitial(player.getGameProfile(), false)) {
                 @Override public void send(Packet<?> packet) {
                     if (!(packet instanceof ClientboundCustomPayloadPacket payload)) return;
+                    if (payload.payload() instanceof ModelTrail trail) trails.add(trail);
                     if (payload.payload() instanceof HeatHaze haze) heat.add(haze);
                     if (payload.payload() instanceof SpriteVisual sprite) sprites.add(sprite);
                     if (payload.payload() instanceof ShieldVisualPacket shield) packets.add(shield);

@@ -36,6 +36,14 @@ public final class MoveCapacityNetworkCheck {
 
     private static boolean verified(HeartBlockEntity heart) {
         var modules = heart.modules().all();
+        if (Boolean.getBoolean("sablelife.soundLabels") && !modules.isEmpty()) {
+            var sensor=modules.getFirst();
+            int expected=dev.sablelife.module.SoundCategories.MIX | dev.sablelife.module.SoundCategories.PLACE
+                    | dev.sablelife.module.SoundCategories.sourceBit(net.minecraft.sounds.SoundSource.BLOCKS);
+            if (dev.sablelife.module.SoundCategories.mask(sensor)!=expected
+                    || !sensor.text("hearBlocked").equals("mod:machine")
+                    || !sensor.text("hearIds").equals("minecraft:block.anvil.land,minecraft:block.anvil.use,minecraft:entity.arrow.hit,minecraft:entity.arrow.shoot,mod:machine")) return false;
+        }
         return modules.size() == COUNT && modules.getLast().moveSet().folderColor("Patrol")==1
                 && modules.getLast().moveSet().get(0).folder().equals("Patrol")
                 && modules.getLast().moveSet().get(4).folder().equals("Patrol")
@@ -172,7 +180,8 @@ public final class MoveCapacityNetworkCheck {
         private static Button option(Minecraft mc,String key){
             String label=net.minecraft.network.chat.Component.translatable("dashboard.sablelife."+key).getString();
             return mc.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
-                .filter(b->b.visible && b.getMessage().getString().equals(label)).findFirst()
+                .filter(b->b.visible && (b.getMessage().getString().equals(label) ||
+                    key.startsWith("hearing.") && b.getMessage().getString().startsWith(label+"  "))).findFirst()
                 .orElseThrow(()->new AssertionError("missing "+key+" on "+mc.screen));
         }
         private static void clickOption(Minecraft mc,String key,int button){
@@ -253,6 +262,9 @@ public final class MoveCapacityNetworkCheck {
                         press(mc,"×");
                         option(mc,"hearing.deny").onPress();
                     }else if(phase==66){
+                        var deny=mc.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast).findFirst().orElseThrow();
+                        deny.setValue("mod:machine");
+                        option(mc,"hearing.add").onPress();
                         option(mc,"hearing.events").onPress();
                     }else{
                         option(mc,"hearing.sources").onPress();
@@ -564,16 +576,16 @@ public final class MoveCapacityNetworkCheck {
                 phase=20;
             }else if(phase==68){
                 var sensor=VirtualModule.load(modules.getCompound(0));
-                int expected=dev.sablelife.module.SoundCategories.SOURCE | dev.sablelife.module.SoundCategories.PLACE
+                int expected=dev.sablelife.module.SoundCategories.MIX | dev.sablelife.module.SoundCategories.PLACE
                         | dev.sablelife.module.SoundCategories.sourceBit(net.minecraft.sounds.SoundSource.BLOCKS);
                 if(dev.sablelife.module.SoundCategories.mask(sensor)!=expected)return;
                 if(!sensor.text("hearIds").equals("minecraft:block.anvil.land,minecraft:block.anvil.use,minecraft:entity.arrow.hit,minecraft:entity.arrow.shoot,mod:machine"))throw new AssertionError("lost sound ID");
-                String name=net.minecraft.network.chat.Component.translatable("dashboard.sablelife.hearing.sources").getString();
+                String name=net.minecraft.network.chat.Component.translatable("dashboard.sablelife.hearing.combined").getString();
                 mc.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
                     .filter(b->b.visible && b.getMessage().getString().startsWith(name)).findFirst().orElseThrow().onPress();
                 for(String mode:java.util.List.of("allow","deny")){
                     option(mc,"hearing."+mode).onPress();
-                    if(mc.screen.children().stream().filter(c->c instanceof Button b && b.getMessage().getString().equals("×")).count()!=5)
+                    if(mc.screen.children().stream().filter(c->c instanceof Button b && b.getMessage().getString().equals("×")).count()!=(mode.equals("allow")?5:1))
                         throw new AssertionError("List did not persist "+mode);
                 }
                 mc.screen.onClose();

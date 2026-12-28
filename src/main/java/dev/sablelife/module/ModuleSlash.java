@@ -1,4 +1,6 @@
 package dev.sablelife.module;
+import dev.sablelife.sound.FlightPacket;
+import dev.sablelife.sound.ProjectileAudio;
 import dev.sablelife.attack.*;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.sense.SensorGeometry;
@@ -14,7 +16,18 @@ import java.util.*;
 public final class ModuleSlash {
  private UUID emitterAudio;private UUID audio(UUID id){return emitterAudio==null?id:emitterAudio;}
  public record Frame(Vec3 direction,Vec3 right,Vec3 up){public Quaterniond rotation(){return new Quaterniond().setFromNormalized(new Matrix3d(right.x,right.y,right.z,up.x,up.y,up.z,direction.x,direction.y,direction.z));}}
- private static final class Blade{final UUID sound=UUID.randomUUID();final Set<UUID> listeners=new HashSet<>();int age;final dev.sablelife.sound.SoundTimeline audio;final Vec3 origin;final Frame frame;final VirtualModule cast;final Set<UUID> hits=new HashSet<>();double distance;Blade(Vec3 o,Frame f,VirtualModule m){origin=o;frame=f;cast=m;audio=m.soundTimeline("slashFlightSound");}}
+ private static int nextAudioId;
+ private static final class Blade{
+  final int audioId;
+  final ProjectileAudio mix;
+  final Set<UUID> predicted=new HashSet<>();
+  final double radius;
+  Vec3 last;
+  final UUID sound=UUID.randomUUID();final Set<UUID> listeners=new HashSet<>();int age;final dev.sablelife.sound.SoundTimeline audio;final Vec3 origin;final Frame frame;final VirtualModule cast;final Set<UUID> hits=new HashSet<>();double distance;Blade(Vec3 o,Frame f,VirtualModule m){origin=o;frame=f;cast=m;audio=m.soundTimeline("slashFlightSound");
+   mix=m.projectileAudio();
+   radius=mix.flight().stream().mapToDouble(r->r.radius()).max().orElse(0);
+   audioId=--nextAudioId;
+   last=o;}}
  private static final class State{long due;final List<Blade> blades=new ArrayList<>();}
  private final Map<UUID,State> states=new HashMap<>();private ServerLevel level;private long tick=Long.MIN_VALUE;
  public void clear(){if(level!=null)states.forEach((id,s)->{ModuleAudio.stop(level,audio(id));s.blades.forEach(b->stopSound(level,b));});states.clear();level=null;tick=Long.MIN_VALUE;}
@@ -74,7 +87,7 @@ public final class ModuleSlash {
     }
     if(blocked)SurfaceFieldImpact.terrainEnd(heart,b.cast,end,b.frame.direction);
     var visual=packet(b,from,end);for(var player:server.players())if(player.position().distanceToSqr(end)<256*256&&VisualBudget.allow(player,3*(Math.clamp((int)Math.ceil(b.cast.value("slashLength")/.12),12,64)+1)))net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,visual);
-    flightSound(server,b,end);b.age++;b.distance=next;if(blocked||next>=b.cast.value("range")){stopSound(server,b);iterator.remove();}
+    flightSound(server,b,from,end);b.age++;b.distance=next;if(blocked||next>=b.cast.value("range")){stopSound(server,b);iterator.remove();}
    }
    var m=modules.stream().filter(x->x.id().equals(state.getKey())).findFirst().orElse(null);if(s.blades.isEmpty()){
     if(m!=null)EmitterRuntime.completed(m,heart);
@@ -83,13 +96,34 @@ public final class ModuleSlash {
   }
  }
  private static void motion(ServerPlayer player,ServerLevel level,Blade b,Vec3 point,boolean stop){net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new SoundMotionPacket(level.dimension().location(),b.sound,point,stop));}
- private static void stopSound(ServerLevel level,Blade b){for(var player:level.players())if(b.listeners.contains(player.getUUID()))motion(player,level,b,b.origin,true);b.listeners.clear();}
- private static void flightSound(ServerLevel level,Blade b,Vec3 point){
-  var timeline=b.audio;if(!timeline.audible())return;
-  double radius=timeline.rows().stream().filter(r->r.enabled()&&r.volume()>0).mapToDouble(r->r.radius()).max().orElse(0);
+ private static void stopSound(ServerLevel level,Blade b){
   for(var player:level.players()){
+   if(b.predicted.contains(player.getUUID()))
+    net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,FlightPacket.end(b.audioId,b.last));
+   else if(b.listeners.contains(player.getUUID()))motion(player,level,b,b.origin,true);
+  }
+  b.listeners.clear();
+  b.predicted.clear();
+ }
+ private static void flightSound(ServerLevel level,Blade b,Vec3 from,Vec3 point){
+  if(b.mix.silent())return;
+  b.last=point;
+  var timeline=b.audio;
+  double radius=b.radius;
+  for(var player:level.players()){
+   if(b.predicted.contains(player.getUUID()))continue;
    boolean known=b.listeners.contains(player.getUUID());
-   if(!known&&dev.sablelife.compat.sable.SableBodyProbe.toWorld(level,player.position()).distanceToSqr(point)>radius*radius)continue;
+   if(!known){
+    var pos=dev.sablelife.compat.sable.SableBodyProbe.toWorld(level,player.position());
+    double reach=Math.max(radius,b.mix.flyby().isEmpty()?0:b.mix.distance()+2+from.distanceTo(point));
+    if(pos.distanceToSqr(point)>reach*reach)continue;
+    if(FlightPacket.supported(player)){
+     FlightPacket.start(player,b.audioId,from,b.frame.direction.scale(b.cast.value("slashSpeed")/20),b.age,b.mix);
+     b.predicted.add(player.getUUID());
+     continue;
+    }
+    if(!timeline.audible()||pos.distanceToSqr(point)>radius*radius)continue;
+   }
    motion(player,level,b,point,false);
    if(!b.listeners.add(player.getUUID()))continue;
    for(var row:timeline.rows())if(row.enabled()&&row.volume()>0){

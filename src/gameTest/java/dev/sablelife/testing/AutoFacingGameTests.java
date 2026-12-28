@@ -87,23 +87,35 @@ public final class AutoFacingGameTests {
         axes(h, true, true);
     }
 
+    @GameTest(template="combat",batch="follow_pitch_blocked")
+    public static void followChecksPitch(GameTestHelper h) { axes(h, true, true, true); }
+
+    @GameTest(template="combat",batch="follow_pitch_free")
+    public static void followDefaultsToUncheckedPitch(GameTestHelper h) { axes(h, true, false, true); }
+
     private static void axes(GameTestHelper h, boolean vertical, boolean blocked) {
+        axes(h, vertical, blocked, false);
+    }
+
+    private static void axes(GameTestHelper h, boolean vertical, boolean blocked, boolean follow) {
         var core = fixture(h);
-        if (blocked) {
+        if (blocked || follow) {
             for (var pos : BlockPos.betweenClosed(h.absolutePos(new BlockPos(0,5,0)), h.absolutePos(new BlockPos(9,5,9))))
                 h.getLevel().setBlockAndUpdate(pos,Blocks.STONE.defaultBlockState());
         }
-        var m = core.modules().add("auto_facing");
+        var m = core.modules().add(follow ? "relative_follow" : "auto_facing");
+        if (follow) m.edit("followMode",1,"");
         m.anchors(List.of(ModuleAnchor.create(core,core.getBlockPos(),Direction.NORTH)));
         m.edit("target",1,"");
         m.edit("facingHorizontal",0,"");
         m.edit("facingVertical",vertical ? 1 : 0,"");
-        m.edit("facingCollision",blocked ? 1 : 0,"");
+        if (!follow || blocked) m.edit("facingCollision",blocked ? 1 : 0,"");
         m.edit("facingOffsetLeft",.75,"");
         var pivot = ModuleArena.corePosition(core);
         var cow = EntityType.COW.create(h.getLevel());
         cow.setNoAi(true);
         cow.setNoGravity(true);
+        if (follow) cow.setXRot(-45);
         cow.setPos(pivot.add(6,8,0));
         h.getLevel().addFreshEntity(cow);
         ContactSensorGameTests.activate(h,core);

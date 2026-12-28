@@ -34,7 +34,7 @@ import java.util.UUID;
 
 @EventBusSubscriber(modid=SableLife.MOD_ID,bus=EventBusSubscriber.Bus.MOD,value=Dist.CLIENT)
 public final class WildEncounterScreen extends AbstractContainerScreen<WildEncounterMenu> {
-    private enum Page { RULES, BLUEPRINTS, CONDITIONS, FACTIONS, DENSITY }
+    private enum Page { RULES, PRESETS, BLUEPRINTS, CONDITIONS, FACTIONS, DENSITY }
     private record Label(Component text,int x,int y,int width){}
     private record RuleButtons(Button file,Button conditions,Button enable,Button clear,Button delete,int countX,int countY,int countWidth){}
     private static final UUID NO_ID=new UUID(0,0);
@@ -55,6 +55,13 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
     private Button announcementCheck,announcementCoordinatesCheck;
     private boolean announcementCoordinates;
     private Button previous,next,allowedPrevious,allowedNext,add,load,activate,timeButton,environmentButton,ignoreButton,treesButton,factionButton,release,preview,trySpawn;
+    private record PresetRow(Button merge,Button replace,Button update,Button delete) {}
+    private final List<PresetRow> presetRows=new ArrayList<>();
+    private Button presetsButton,autoSave,autoUpdate,autoDisable,savePreset,confirmPreset,cancelPreset;
+    private EditBox presetName;
+    private String presetDraft="";
+    private int presetIndex;
+
     private Button addBiome,removeBiome,densityButton;
     private String selectedAvailable="",selectedAllowed="";
     private int biomePane;
@@ -87,6 +94,7 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
         labels.clear();ruleButtons.clear();choices.clear();allowedChoices.clear();numbers.clear();numberChecks.clear();search=null;announcement=null;
         switch(page){
             case RULES -> rules();
+            case PRESETS -> presets();
             case BLUEPRINTS -> blueprints();
             case CONDITIONS -> conditions();
             case FACTIONS -> factions();
@@ -105,8 +113,99 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
         return widget;
     }
 
+    private void presets(){
+        button(tr("back"),imageWidth-66,4,58,()->{
+            sendRaw("preset_cancel","");
+            show(Page.RULES);
+        });
+        int right=imageWidth-8;
+        int action=Math.min(76,(imageWidth-32)/6);
+        autoSave=button(tr("preset_save"),right-3*action-8,26,action,()->sendRaw("preset_auto_save",""));
+        autoUpdate=button(tr("preset_update"),right-2*action-4,26,action,()->sendRaw("preset_auto_update",""));
+        autoDisable=button(tr("preset_disable"),right-action,26,action,()->sendRaw("preset_disable",""));
+        for(var b:List.of(autoSave,autoUpdate,autoDisable)) b.setTooltip(Tooltip.create(tr("preset_auto_help")));
+        presetName=addRenderableWidget(new EditBox(font,leftPos+9,topPos+76,right-action-14,16,tr("preset_hint")));
+        presetName.setMaxLength(48);
+        presetName.setHint(tr("preset_hint"));
+        presetName.setValue(presetDraft);
+        presetName.setResponder(value->presetDraft=value);
+        savePreset=button(tr("preset_save"),right-action,76,action,()->sendRaw("preset_save",presetName.getValue()));
+        savePreset.setTooltip(Tooltip.create(tr("preset_manual_help")));
+        presetRows.clear();
+        int rows=Math.clamp((imageHeight-136)/20,1,24);
+        for(int i=0;i<rows;i++){
+            int row=i,y=98+i*20;
+            int x=right-20-3*(action+4);
+            var merge=button(tr("preset_merge"),x,y,action,()->presetAction("merge",row));
+            merge.setTooltip(Tooltip.create(tr("preset_merge_help")));
+            var replace=button(tr("preset_replace"),x+action+4,y,action,()->presetAction("replace",row));
+            replace.setTooltip(Tooltip.create(tr("preset_replace_help")));
+            var update=button(tr("preset_update"),x+2*(action+4),y,action,()->presetAction("update",row));
+            var delete=button(Component.literal("X").withStyle(net.minecraft.ChatFormatting.RED),right-20,y,20,()->presetAction("delete",row));
+            delete.setTooltip(Tooltip.create(tr("preset_delete")));
+            presetRows.add(new PresetRow(merge,replace,update,delete));
+        }
+        int y=imageHeight-22;
+        previous=button(Component.literal("<"),imageWidth/2-66,y,26,()->requestPresets(presetIndex-1));
+        next=button(Component.literal(">"),imageWidth/2+40,y,26,()->requestPresets(presetIndex+1));
+        confirmPreset=button(tr("preset_confirm"),right-128,y,62,()->sendRaw("preset_confirm",menu.snapshot().getString("PresetToken")));
+        cancelPreset=button(tr("preset_cancel"),right-62,y,62,()->sendRaw("preset_cancel",""));
+        requestPresets(presetIndex);
+    }
+
+    private void requestPresets(int index){
+        sendRaw("preset_page",Math.max(0,index)+":"+presetRows.size());
+    }
+
+    private void presetAction(String action,int row){
+        var names=menu.snapshot().getList("Presets",8);
+        if(row<names.size())sendRaw("preset_"+action,names.getString(row));
+    }
+
+    private void syncPresets(CompoundTag tag){
+        presetIndex=tag.getInt("PresetPage");
+        boolean pending=tag.contains("PresetToken");
+        boolean ready=!pending && tag.getBoolean("Available");
+        boolean automatic=tag.getBoolean("Automatic");
+        autoSave.active=ready&&!automatic&&!tag.getBoolean("AutomaticError");
+        autoUpdate.active=autoDisable.active=ready&&automatic;
+        savePreset.active=ready&&dev.sablelife.ownership.WildListFiles.validName(presetDraft);
+        presetName.setEditable(!pending);
+        var names=tag.getList("Presets",8);
+        for(int i=0;i<presetRows.size();i++){
+            var row=presetRows.get(i);
+            for(var b:List.of(row.merge,row.replace,row.update,row.delete)){
+                b.visible=i<names.size();
+                b.active=ready;
+            }
+        }
+        previous.visible=next.visible=!pending;
+        previous.active=presetIndex>0;
+        next.active=presetIndex+1<tag.getInt("PresetPages");
+        confirmPreset.visible=cancelPreset.visible=pending;
+    }
+
+    private void drawPresets(GuiGraphics g,CompoundTag tag){
+        int width=autoSave.getX()-leftPos-12;
+        draw(g,tr("preset_auto"),8,30,width);
+        draw(g,tr(tag.getBoolean("AutomaticError")?"preset_failure":"preset_summary"),8,47,imageWidth-16,.85f);
+        draw(g,tr("preset_manual"),8,62,imageWidth-16);
+        var names=tag.getList("Presets",8);
+        for(int i=0;i<Math.min(names.size(),presetRows.size());i++)
+            draw(g,Component.literal(names.getString(i)),8,102+i*20,presetRows.get(i).merge.getX()-leftPos-12);
+        if(tag.contains("PresetToken")){
+            draw(g,tr("preset_ask_"+tag.getString("PresetConfirm"),tag.getString("PresetTarget")),8,imageHeight-18,imageWidth-150);
+        }else{
+            g.drawCenteredString(font,(presetIndex+1)+" / "+Math.max(1,tag.getInt("PresetPages")),imageWidth/2,imageHeight-18,0xE6D8EA);
+        }
+    }
+
     private void rules(){
         button(Component.translatable("dashboard.sablelife.close"),imageWidth-66,4,58,this::onClose);
+        presetsButton=button(tr("presets"),imageWidth-148,4,78,()->{
+            presetIndex=0;
+            show(Page.PRESETS);
+        });
         int column=(imageWidth-20)/2;
         boolean compact=column<250;
         int stride=compact?38:22, rows=Math.max(1,(imageHeight-86)/stride);
@@ -143,6 +242,7 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
         int count=rows.size()+drafts, perPage=ruleButtons.size();
         rulePage=Math.clamp(rulePage,0,Math.max(0,(count-1)/perPage));
         boolean ready=snapshot.getBoolean("Ready")&&snapshot.getBoolean("Available");
+        presetsButton.active=ready;
         add.active=ready&&count<64;
         previous.active=rulePage>0;
         next.active=(rulePage+1)*perPage<count;
@@ -170,8 +270,9 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
                 widgets.clear.setMessage(tr(row.getBoolean("Clearing")?"clearing":deleteKey(name,index).equals(clearConfirm)?"confirm_clear":"clear_current"));
                 widgets.clear.setTooltip(Tooltip.create(tr("clear_current_help")));
             }
-            widgets.file.setMessage(saved?Component.literal(name):tr("choose_blueprint"));
-            widgets.file.setTooltip(Tooltip.create(widgets.file.getMessage()));
+            Component label=saved?Component.literal(name):tr("choose_blueprint");
+            widgets.file.setMessage(label);
+            widgets.file.setTooltip(Tooltip.create(label));
             widgets.enable.setMessage(tr(enabled?"rule_enabled":"enable_rule"));
             LifeUiStyle.fill(widgets.enable,enabled?0xFF24583D:0);
             widgets.delete.setMessage(Component.literal(deleteKey(name,index).equals(deleteConfirm)?"?":"X").withStyle(net.minecraft.ChatFormatting.RED));
@@ -523,6 +624,11 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
     }
 
     @Override public boolean keyPressed(int key,int scan,int modifiers){
+        if(page==Page.PRESETS && key==256){
+            if(menu.snapshot().contains("PresetToken")) sendRaw("preset_cancel","");
+            else show(Page.RULES);
+            return true;
+        }
         if(page==Page.CONDITIONS&&(key==257||key==335)&&announcement.isFocused()){
             save("save_rule");announcement.setFocused(false);return true;
         }
@@ -541,6 +647,11 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
     }
 
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical){
+        if(page==Page.PRESETS && vertical!=0 && !menu.snapshot().contains("PresetToken")){
+            if(vertical>0 && previous.active)previous.onPress();
+            if(vertical<0 && next.active)next.onPress();
+            return true;
+        }
         if((page==Page.CONDITIONS||page==Page.DENSITY)&&vertical!=0)for(var entry:numbers.entrySet()){
             var input=entry.getValue();
             if(!input.active||!input.isMouseOver(x,y))continue;
@@ -635,11 +746,14 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
     private void back(){button(tr("back"),imageWidth-66,4,58,()->show(Page.RULES));}
     private void show(Page next){deleteConfirm="";clearConfirm="";page=next;rebuildWidgets();}
     private void sendRule(String operation,String file){var tag=new CompoundTag();tag.putString("File",file);send(operation,tag);}
-    private void send(String operation,CompoundTag tag){sendRaw(operation,tag.toString());}
+    private void send(String operation,CompoundTag tag){
+        sendRaw(operation,tag.toString());
+    }
     private void sendRaw(String operation,String data){if(minecraft.getConnection()==null)return;PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId,0,NO_ID,"wild_encounter",operation,0,data));}
     private void sync(CompoundTag tag){
         switch(page){
             case RULES -> syncRules(tag);
+            case PRESETS -> syncPresets(tag);
             case BLUEPRINTS -> syncBlueprints(tag);
             case CONDITIONS -> syncConditions(tag);
             case FACTIONS -> syncFactions(tag);
@@ -678,13 +792,16 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
         var tag=menu.snapshot();
         var title=switch(page){
             case RULES -> tr("manage");
+            case PRESETS -> tr("presets");
             case BLUEPRINTS -> tr("choose_blueprint");
             case CONDITIONS -> tr("conditions").copy().append(" · ").append(file);
             case FACTIONS -> tr("choose_faction");
             case DENSITY -> tr("density_title");
         };
-        if(page==Page.RULES)g.drawCenteredString(font,title,imageWidth/2,8,0xE6D8EA);
+        if(page==Page.RULES && imageWidth>font.width(title)+340)g.drawCenteredString(font,title,imageWidth/2,8,0xE6D8EA);
+        else if(page==Page.RULES)draw(g,title,8,8,imageWidth-178);
         else draw(g,title,8,8,imageWidth-76);
+        if(page==Page.PRESETS)drawPresets(g,tag);
         for(var label:labels)draw(g,label.text(),label.x(),label.y(),label.width(),.85f);
         if(page==Page.CONDITIONS)draw(g,tr(environment==Environment.UNDERWATER?"water_depth":"gap"),8,29,(imageWidth-24)/2-74,.85f);
         if(page==Page.DENSITY){
@@ -709,7 +826,7 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
         if(!tag.getBoolean("Available"))draw(g,tr("requires"),8,imageHeight-34,imageWidth-16);
         else if(!status.isEmpty() && !status.equals("saved")){
             int x=page==Page.CONDITIONS?36:8;
-            var text=tr(status,tag.getString("Error"));
+            var text=status.equals("preset_applied")?tr(status,tag.getInt("PresetAdded"),tag.getInt("PresetSkipped")):tr(status,tag.getString("Error"));
             int width=page==Page.CONDITIONS?biomePane-54:imageWidth-16;
             float scale=Math.min(1,width/(float)Math.max(1,font.width(text)));
             g.pose().pushPose();g.pose().translate(x,imageHeight-(page==Page.DENSITY?12:page==Page.CONDITIONS?18:34),0);g.pose().scale(scale,scale,1);

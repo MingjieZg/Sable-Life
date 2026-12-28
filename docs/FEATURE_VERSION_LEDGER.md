@@ -488,3 +488,21 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 263. 声源记忆到期后继续调查，途中可按新声音改道。 / Continue investigating after sound memory expires and redirect on new sounds. Unreleased.
 264. 红石核心新增五种模块，生存生命核心与红石核心可分别设置消息权限及冷却。 / Five additional Redstone Core modules and separate message limits for Survival Heart and Redstone Cores. Unreleased.
 265. 红石核心支持按目标选招，兼容旧动作表。 / Redstone Core Move Set target checks with legacy selection behavior preserved. Unreleased.
+266. 标记处红石可在相连子结构上独立标记、预览和重置输入点。 / Independent Anchor Power input with preview and reset across connected parts. Unreleased.
+267. 八种视觉特效，含双端电弧与光束。 / Eight visual patterns including two-point arcs and beams. Preview only.
+268. 整体与标记子结构的纯色模型残影。 / Solid-color afterimages of the whole creature or the marked part. Preview only.
+269. 半球能量屏障与残影防抖。 / Domed energy barrier and afterimage motion threshold. Preview only.
+270. 声音感应器可单独过滤创造模式玩家。 / Per-sensor filtering for creative players. Preview only.
+271. 声音感应器支持跨分类监听和独立的黑白名单。 / Combined Sound Sensor filters with separate allow and block lists. Preview only.
+272. 速度感应器可切换为定时净位移检测。 / Optional displacement detection in Velocity Sensor. 0.1.582.
+273. 速度和位移独立开关与双频道输出。 / Independent speed and displacement switches and output channels. 0.1.582.
+274. 瞬移闪避支持自定义粒子和音效。 / Custom particles and sounds for Teleport Dodge. 0.1.582. 默认效果直接列入编辑器。 / Editors prefilled with default effects. Unreleased.
+275. 瞬移闪避方向多选与目标相对落点。 / Teleport Dodge direction picker and target-relative landing. 0.1.582.
+276. 光源始终显示。 / Always display for lights. 0.1.582.
+277. 自然生成管理工具新增「客户端全部存档」自动套用和可分页的手动预设，支持合并、替换与独立追踪。 / Wild Encounter Tool adds Client Whole Saves and paginated saved presets with merge, replace and per-save tracking. Unreleased.
+278. 两个死亡阶段的样式窗口支持选择粒子和混合预览。 / Both death stages support particle selection and mixed particle previews in the pattern picker. Unreleased.
+279. 死亡烟花支持独立开关、形状、高度、拖尾和闪烁。 / Optional death firework with shape, height, trail and twinkle settings. Unreleased.
+280. 远程弹体与斩击可设置随飞音效和掠过音效。 / Projectile and slash flight and flyby sounds. Unreleased.
+281. 相对跟随支持独立开关转向碰撞检测。 / Optional rotation collision checks for Relative Follow. Unreleased.
+
+0.1.600 开发快照按指定版本号收录至第 281 项。 / The 0.1.600 development snapshot includes entries through 281.

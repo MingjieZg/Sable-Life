@@ -358,6 +358,7 @@ public final class HeartModules {
             row.putString("Status", status(module, heart));
             list.add(row);
             if (!detailed) continue;
+            if (module.value("trigger") == 1 && module.id().equals(selected)) AnchorPower.describe(heart, module, row);
             row.putBoolean("TriggerPowered", triggered(module, heart));
             if(heart.isSurvivalCore())dev.sablelife.heart.SurvivalTokens.writeEstimate(heart,module,list.getCompound(i));
             if (module.type().equals(VirtualModule.MOB_MODEL)) {
@@ -526,9 +527,7 @@ public final class HeartModules {
         if (!(heart.getLevel() instanceof net.minecraft.server.level.ServerLevel server) || module.anchors().isEmpty() && !worldDestination && !module.type().equals("bgm") && !module.type().equals("arena") && !module.type().equals("blueprint_spawn") && !module.coreModule() && !module.type().equals("wireless_redstone")&&!TargetCastOrigin.targeted(module)) return false;
         boolean powered = switch ((int) module.value("trigger")) {
             case 0 -> true;
-            case 1 -> module.type().equals("wireless_redstone") ? ModuleRedstone.anchorPower(heart, module) > 0 : (worldDestination || module.coreModule() || module.type().equals("arena") || module.type().equals("blueprint_spawn") || TargetCastOrigin.targeted(module) || module.anchors().isEmpty()) ? dev.sablelife.attack.ModulePower.hasControlSignal(server, heart.getBlockPos()) : module.importData().getBoolean("LegacyPower")
-                    ? dev.sablelife.attack.ModulePower.hasSignal(server, module.anchors().getFirst().position(module.anchors().getFirst().body(heart)))
-                    : dev.sablelife.attack.ModulePower.hasControlSignal(server, module.anchors().getFirst().position(module.anchors().getFirst().body(heart)));
+            case 1 -> AnchorPower.strength(heart, module) > 0;
             case 2 -> heart.wireless().output((int) module.value("channel")) > 0
                     || (module.usesSound() && heart.modules().sounds.continuing(heart,module));
             case 3 -> heart.wireless().input((int) module.value("channel")) > 0;
@@ -556,7 +555,7 @@ public final class HeartModules {
             var migrated = old.copy(); migrated.putString("Type", "bgm"); migrated.putUUID("Id", UUID.randomUUID());
             String oldName = old.getString("Name");
             migrated.putString("Name", oldName.isEmpty() ? "" : oldName.substring(0, Math.min(oldName.length(), 36)) + " BGM");
-            for (String key : List.of("Anchors", "WatchedPart", "ImportSource", "ImportData", "RewardOwner", "Detached", "Invalidated", "LootSamples")) migrated.remove(key);
+            for (String key : List.of("Anchors", "WatchedPart", VirtualModule.POWER_INPUT, "ImportSource", "ImportData", "RewardOwner", "Detached", "Invalidated", "LootSamples")) migrated.remove(key);
             modules.add(VirtualModule.load(migrated)); revision++;
         }
     }

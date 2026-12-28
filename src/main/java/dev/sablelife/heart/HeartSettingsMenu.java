@@ -32,6 +32,8 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
     private final HeartBlockEntity heart;
     private final Player viewer;
     private final int initialPage;
+    private final boolean returnToPattern;
+    public static final int DEATH_PATTERN_PARTICLES=7, VANISH_PATTERN_PARTICLES=8;
     private final boolean footAreas;
     private final @Nullable UUID footAreaEditor;
     private final @Nullable UUID footAreaReveal;
@@ -57,7 +59,11 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
     }
     HeartSettingsMenu(int id, Inventory inventory, HeartBlockEntity heart, int page, boolean footAreas,
                       @Nullable UUID footAreaEditor, @Nullable UUID footAreaReveal) {
-        super(SableLife.SETTINGS_MENU.get(), id); this.heart = heart; viewer = inventory.player;
+        this(id,inventory,heart,page,footAreas,footAreaEditor,footAreaReveal,false);
+    }
+    HeartSettingsMenu(int id, Inventory inventory, HeartBlockEntity heart, int page, boolean footAreas,
+                      @Nullable UUID footAreaEditor, @Nullable UUID footAreaReveal, boolean returnToPattern) {
+        super(SableLife.SETTINGS_MENU.get(), id); this.heart = heart; viewer = inventory.player; this.returnToPattern=returnToPattern;
         this.footAreaEditor = footAreaEditor;
         this.footAreaReveal = footAreaReveal;
         this.footAreas = footAreas;
@@ -77,6 +83,7 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         var tag = new CompoundTag();
         tag.putBoolean("Ready", true);
         tag.putInt("InitialPage", initialPage);
+        if (returnToPattern) tag.putBoolean("ReturnToPattern",true);
         if (footAreas) tag.putBoolean("FootAreas", true);
         if (footAreaEditor != null) tag.putUUID("FootAreaEditor", footAreaEditor);
         if (footAreaReveal != null) tag.putUUID("FootAreaReveal", footAreaReveal);
@@ -179,6 +186,12 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
         tag.putInt("hitParticleCount", hit.count());
         tag.putDouble("hitParticleSpread", hit.spread());
         for (var key : java.util.List.of("deathParticle", "deathSound", "deathSoundLast")) tag.putString(key, heart.deathPresentation().text(key));
+        if (tag.getBoolean("LiveControls")) {
+            tag.put("deathEntries",dev.sablelife.module.ModuleParticles.saveEntries(heart.deathPresentation().particleSelection().particleEntries()));
+            if (!heart.isSurvivalCore())
+                tag.put("vanishEntries",dev.sablelife.module.ModuleParticles.saveEntries(heart.removalPresentation().particleSelection().particleEntries()));
+        }
+        for (String key:DeathPresentation.ROCKET_KEYS) tag.putInt(key,(int)heart.deathPresentation().value(key));
         tag.putInt("DeathParticleCount",heart.deathPresentation().particleSelection().particles().size());
         for (var key : java.util.List.of("deathCount", "deathSpread", "deathDuration", "deathScale", "deathVolume", "deathPitch", "deathRadius", "deathEffectRadius", "deathPattern", DeathPresentation.OFFSET_Y))
             tag.putDouble(key, heart.deathPresentation().value(key));
@@ -502,9 +515,11 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
             case 1 -> heart.openWireless(player);
             case 2 -> heart.openDeathLootMenu(player);
             case 3 -> player.closeContainer();
-            case 4, 5, 6 -> {
-                if(!heart.canToggleBreaking(player)||button==5&&heart.isSurvivalCore()) return false;
+            case 4, 5, 6, DEATH_PATTERN_PARTICLES, VANISH_PATTERN_PARTICLES -> {
+                if(!heart.canToggleBreaking(player)||(button==5||button==VANISH_PATTERN_PARTICLES)&&heart.isSurvivalCore()) return false;
                 player.openMenu(new SableLifeMenuProvider((id,inventory,ignored)->switch(button){
+                    case DEATH_PATTERN_PARTICLES,VANISH_PATTERN_PARTICLES ->
+                        dev.sablelife.module.EffectSelectionMenu.pattern(id,inventory,heart,button==VANISH_PATTERN_PARTICLES);
                     case 5 -> dev.sablelife.module.EffectSelectionMenu.removal(id,inventory,heart);
                     case 6 -> dev.sablelife.module.EffectSelectionMenu.hit(id,inventory,heart);
                     default -> dev.sablelife.module.EffectSelectionMenu.death(id,inventory,heart);

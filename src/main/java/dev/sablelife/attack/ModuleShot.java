@@ -1,5 +1,7 @@
 package dev.sablelife.attack;
 
+import dev.sablelife.sound.FlightEmitter;
+import dev.sablelife.sound.ProjectileAudio;
 import dev.sablelife.SableLife;
 import dev.sablelife.module.ModuleAvailability;
 import dev.sablelife.module.ProjectileTracer;
@@ -182,6 +184,7 @@ public final class ModuleShot extends Entity implements ItemSupplier, AttackHitC
                 if (observed != null && !observed.visible()) releasePoint = observed.point();
             }
             homingLaunched = true;
+            if (flightAudio != null) flightAudio.launch(this);
             homingAim = null;
             boolean firstLaunch = homingSalvo == null ? homingIndex == 0 : homingSalvo.recordLaunch(distribute ? homingTarget : null);
             if (firstLaunch) {
@@ -271,9 +274,19 @@ public final class ModuleShot extends Entity implements ItemSupplier, AttackHitC
         if(trail.isEmpty()) dev.sablelife.module.ModuleParticles.send(world,ParticleTypes.END_ROD,end.x,end.y,end.z,1,0,0,0,0);
         else dev.sablelife.module.ProjectileTrail.draw(world,start,end,trail);
     }
+    private FlightEmitter flightAudio;
+    @Override public void startSeenByPlayer(net.minecraft.server.level.ServerPlayer player) {
+        super.startSeenByPlayer(player);
+        if (flightAudio != null) flightAudio.watch(player,this);
+    }
+    @Override public void stopSeenByPlayer(net.minecraft.server.level.ServerPlayer player) {
+        if (flightAudio != null) flightAudio.leave(player,this);
+        super.stopSeenByPlayer(player);
+    }
     public ModuleShot(EntityType<? extends ModuleShot> type, Level level) { super(type, level); refreshDimensions(); }
     public ModuleShot(ServerLevel level, Vec3 origin, Vec3 velocity, VirtualModule module, HeartBlockEntity heart) {
         this(SableLife.MODULE_SHOT.get(), level);
+        flightAudio = FlightEmitter.of(module.projectileAudio(),!module.type().equals("homing"));
         entityData.set(KIND, module.type().equals("mortar") ? 1 : 0);
         summonedMortar = mortar() && module.emitter() != null;
         entityData.set(ITEM, module.projectileItem(level.registryAccess()));
@@ -397,6 +410,7 @@ public final class ModuleShot extends Entity implements ItemSupplier, AttackHitC
         discard();
     }
     @Override protected void addAdditionalSaveData(CompoundTag tag) {
+        if (flightAudio != null) flightAudio.save(tag);
         if (!entityData.get(ITEM).isEmpty()) tag.put("Item", entityData.get(ITEM).save(level().registryAccess()));
         tag.put("ProjectileItemRotation",ProjectileItemPose.save(itemRotation()));
         tag.putFloat("FallingItemSize",fallingItemSize());tag.putBoolean("FallingFixed",entityData.get(FALLING_FIXED));var rotation=fallingItemAngles();tag.putFloat("FallingItemX",rotation.x);tag.putFloat("FallingItemY",rotation.y);tag.putFloat("FallingItemZ",rotation.z);
@@ -428,6 +442,7 @@ public final class ModuleShot extends Entity implements ItemSupplier, AttackHitC
         }
     }
     @Override protected void readAdditionalSaveData(CompoundTag tag) {
+        flightAudio = FlightEmitter.of(ProjectileAudio.load(tag),!tag.contains("HomingConfig") || tag.getBoolean("HomingLaunched"));
         entityData.set(ITEM_ROTATION,ProjectileItemPose.read(tag.getCompound("ProjectileItemRotation")));
         entityData.set(ITEM, ItemStack.parseOptional(level().registryAccess(), tag.getCompound("Item")));
         entityData.set(FALLING_FIXED,tag.getBoolean("FallingFixed"));entityData.set(FALLING_ROTATION,new org.joml.Vector3f(visualAngle(tag.getFloat("FallingItemX")),visualAngle(tag.getFloat("FallingItemY")),visualAngle(tag.getFloat("FallingItemZ"))));

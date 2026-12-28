@@ -222,7 +222,9 @@ public final class ModuleAutoFacing {
             if (bodies==null) bodies=LinearMovementGeometry.capture(heart);
             if(bodies.isEmpty()){states.put(module.id(),"blocked");continue;}
             double radius=AutoFacingGeometry.radius(bodies,pivot);
-            double degrees=(!follow && module.value("facingCollision")==0)?module.value("facingSpeed")/20:Math.min(module.value("facingSpeed")/20,Math.toDegrees(4/radius));
+            boolean collision = module.value("facingCollision") != 0;
+            double degrees = module.value("facingSpeed") / 20;
+            if (collision) degrees = Math.min(degrees, Math.toDegrees(4 / radius));
             var desired = target.subtract(pivot);
             Quaterniond turn;
             if (!horizontal) {
@@ -236,7 +238,7 @@ public final class ModuleAutoFacing {
             }
             if (turn == null) { states.put(module.id(), "offset_unreachable"); continue; }
             double angle=2*Math.acos(Math.min(1,Math.abs(turn.w)));if(angle<1e-5){states.put(module.id(),"tracking");continue;}
-            boolean collision=follow || module.value("facingCollision")!=0 || checkCollision;
+            collision |= checkCollision;
             if (pending!=null) turn.mul(pending);
             boolean clear=!collision || (pending==null ? AutoFacingGeometry.clearTurn(level,bodies,pivot,turn,radius)
                     : AutoFacingGeometry.clearCombinedTurn(level,bodies,pivot,turn,radius)),verticalBlocked=false;

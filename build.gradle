@@ -116,7 +116,7 @@ neoForge {
             client()
             sourceSet = sourceSets.gameTest
             loadedMods = [mods.sablelife, mods.sablelife_tests]
-            gameDirectory = file('runs/panel-preview')
+            gameDirectory = file(providers.gradleProperty('panelPreviewDirectory').getOrElse('runs/panel-preview'))
             systemProperty 'sablelife.panelPreview', 'true'
             programArguments.addAll '--width', '1280', '--height', '720'
         }
@@ -144,6 +144,24 @@ neoForge {
             systemProperty 'sablelife.languagePreview', 'true'
             programArguments.addAll '--width', '1280', '--height', '720'
         }
+        trailBench {
+            client()
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.sablelife, mods.sablelife_tests]
+            def specimen=providers.gradleProperty('specimen').getOrElse('mech')
+            gameDirectory = file('runs/trail-'+specimen)
+            systemProperty 'trail.specimen',file(specimen+'.nbt').absolutePath
+            jvmArguments.addAll '-Xms2G','-Xmx8G'
+            programArguments.addAll '--width','1600','--height','900'
+        }
+        labPreview {
+            client()
+            sourceSet = sourceSets.gameTest
+            loadedMods = [mods.sablelife, mods.sablelife_tests]
+            gameDirectory = file('runs/lab-preview')
+            systemProperty 'sablelife.labPreview', 'true'
+            programArguments.addAll '--width', '1600', '--height', '900'
+        }
         patternVisualPreview {
             client()
             sourceSet = sourceSets.gameTest
@@ -152,6 +170,7 @@ neoForge {
             def checkSprites = providers.gradleProperty('spritePreview').getOrElse('false') == 'true'
             systemProperty 'sablelife.patternVisualPreview', (!checkSprites).toString()
             systemProperty 'sablelife.spritePreview', checkSprites.toString()
+            systemProperty 'sablelife.anchorInputPreview', providers.gradleProperty('anchorInputPreview').getOrElse('false')
             if (checkSprites) systemProperty 'sablelife.spriteExample', file('examples/particle-sprite/sablelife-eye').absolutePath
             systemProperty 'sablelife.patternShaders', providers.gradleProperty('shaderParticleTests').getOrElse('false')
             programArguments.addAll '--width', '1600', '--height', '900'
@@ -735,7 +754,7 @@ neoForge {
             if(providers.gradleProperty('arenaAddonTests').getOrElse('false')=='true') systemProperty 'sablelife.arenaReplayTemplate', file('.dev/arena-replay/template.nbt').absolutePath
             systemProperty 'sablelife.expectCleanupCrash', providers.gradleProperty('expectCleanupCrash').getOrElse('false')
             systemProperty 'neoforge.enabledGameTestNamespaces', providers.gradleProperty('gameTestNamespaces').getOrElse([
-                'sablelife_rotation_obstacle_tests', 'sablelife_redstone_preview_tests', 'sablelife_summon_tests',
+                'sablelife_power_input_tests', 'sablelife_rotation_obstacle_tests', 'sablelife_redstone_preview_tests', 'sablelife_summon_tests',
                 'sablelife_freeze_tests', 'sablelife_terrain_tests', 'sablelife_signal_tests',
                 'sablelife_surface_tests', 'sablelife_cleanup_regression_tests', 'sablelife_audit_tests',
                 'sablelife_combat_tests', 'sablelife_chunk_tests', 'sablelife_cleanup_tests',

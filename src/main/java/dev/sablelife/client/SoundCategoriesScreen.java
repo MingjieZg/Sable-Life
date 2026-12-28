@@ -16,17 +16,29 @@ final class SoundCategoriesScreen extends Screen {
         final String key;
         final int flag;
         Tab(String key,int flag){this.key=key;this.flag=flag;}
-        static Tab of(int mask){
-            for(var tab:values())if((mask&MODE)==tab.flag)return tab;
-            return EVENTS;
-        }
         boolean ids(){return flag==ALLOW || flag==DENY;}
     }
     private final HeartDashboardScreen parent;
     private final java.util.UUID moduleId;
-    private record Selection(int mask,String ids) {
+    private record Selection(int mask,String ids,String blocked) {
         static Selection read(VirtualModule m){
-            return new Selection(dev.sablelife.module.SoundCategories.mask(m),m.text("hearIds"));
+            int mask=dev.sablelife.module.SoundCategories.mask(m);
+            String ids=m.text("hearIds");
+            // A legacy tab could carry dormant selections from all the other tabs.
+            if ((mask&MIX)!=0) return new Selection(mask&~MIX,ids,m.text(BLOCKED));
+            return switch(mask&MODE){
+                case SOURCE -> new Selection(mask&SOURCE_BITS,"","");
+                case ALLOW -> new Selection(0,ids,"");
+                case DENY -> new Selection(0,"",ids);
+                default -> new Selection(mask&ALL,"","");
+            };
+        }
+        int count(Tab option){
+            if(option.ids()){
+                String list=option==Tab.INCLUDE?ids:blocked;
+                return list.isEmpty()?0:list.split(",").length;
+            }
+            return (int)(option==Tab.EVENTS?GROUPS:SOURCES).stream().filter(g->(mask&g.bits())!=0).count();
         }
     }
     private Selection saved,sent,desired;
@@ -53,10 +65,19 @@ final class SoundCategoriesScreen extends Screen {
         }
         return result;
     }
+    private void openTab(Tab option){
+        tab=option;
+        entries.clear();
+        draft="";
+        page=0;
+        String list=tab==Tab.INCLUDE?desired.ids():desired.blocked();
+        if(tab.ids() && !list.isEmpty())entries.addAll(java.util.List.of(list.split(",")));
+    }
     private void saveSelection(){
-        String ids=String.join(",",entries);
-        if(!valid(bits|tab.flag,ids))return;
-        desired=new Selection(bits|tab.flag,ids);
+        String ids=tab==Tab.INCLUDE?String.join(",",entries):desired.ids();
+        String blocked=tab==Tab.EXCLUDE?String.join(",",entries):desired.blocked();
+        if(!validMix(bits,ids+"|"+blocked))return;
+        desired=new Selection(bits,ids,blocked);
         sendNext();
     }
     private void sendNext(){
@@ -66,7 +87,7 @@ final class SoundCategoriesScreen extends Screen {
         sent=desired;
         waitTicks=0;
         PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId,revision,moduleId,
-                "edit",KEY,sent.mask(),sent.ids()));
+                "edit",EDIT,sent.mask(),sent.ids()+"|"+sent.blocked()));
     }
     private void validateDraft(){
         var proposed=candidate();
@@ -115,7 +136,6 @@ final class SoundCategoriesScreen extends Screen {
             var remove=addRenderableWidget(LifeUiStyle.button(Component.literal("×"),end-22,lineY,22,row-2,()->{
                 String removed=entries.remove(index);
                 if(draft.equals(removed))draft="";
-                if(entries.isEmpty())tab=Tab.EVENTS;
                 saveSelection();
                 rebuildWidgets();
             }));
@@ -136,11 +156,11 @@ final class SoundCategoriesScreen extends Screen {
 
     private static Component tr(String key){return Component.translatable("dashboard.sablelife.hearing."+key);}
     static Component summary(VirtualModule m){
-        int mask=mask(m);
-        var tab=Tab.of(mask);
-        if(tab.ids())return tr(tab.key);
-        var groups=tab.flag==SOURCE?SOURCES:GROUPS;
-        return tr(tab.key).copy().append("  "+groups.stream().filter(g->(mask&g.bits())!=0).count()+" / "+groups.size());
+        var selection=Selection.read(m);
+        var used=java.util.Arrays.stream(Tab.values()).filter(t->selection.count(t)>0).toList();
+        if(used.size()!=1)return tr("combined").copy().append("  "+used.size()+" / 4");
+        var option=used.getFirst();
+        return tr(option.key).copy().append("  "+selection.count(option));
     }
     SoundCategoriesScreen(HeartDashboardScreen parent,VirtualModule m,int revision){
         super(Component.translatable("dashboard.sablelife.hearCategories"));
@@ -148,10 +168,8 @@ final class SoundCategoriesScreen extends Screen {
         this.revision=revision;
         moduleId=m.id();
         saved=desired=Selection.read(m);
-        bits=mask(m)&~MODE;
-        tab=Tab.of(mask(m));
-        String ids=m.text("hearIds");
-        if(!ids.isEmpty())entries.addAll(java.util.List.of(ids.split(",")));
+        bits=desired.mask();
+        openTab(java.util.Arrays.stream(Tab.values()).filter(t->desired.count(t)>0).findFirst().orElse(Tab.EVENTS));
     }
     private Button button(Component label,int col,int line,Runnable action){
         int step=(left+w-6-split)/2;
@@ -166,12 +184,13 @@ final class SoundCategoriesScreen extends Screen {
         split=left+w/4+10;
         int line=0;
         for(var option:Tab.values()){
-            var b=addRenderableWidget(LifeUiStyle.button(tr(option.key),left+8,top+40+line++*row,split-left-18,row-2,()->{
-                tab=option;
-                saveSelection();
+            int count=desired.count(option);
+            var b=addRenderableWidget(LifeUiStyle.button(tr(option.key).copy().append("  "+count),left+8,top+40+line++*row,split-left-18,row-2,()->{
+                if(tab==option)return;
+                openTab(option);
                 rebuildWidgets();
             }));
-            if(option==tab)LifeUiStyle.fill(b,SELECTED);
+            if(count>0)LifeUiStyle.fill(b,SELECTED);
             b.setTooltip(Tooltip.create(tr(option.key+".tip")));
         }
         int backWidth=Math.min(74,w/5);

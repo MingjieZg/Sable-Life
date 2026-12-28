@@ -6,7 +6,7 @@ import dev.sablelife.api.module.ModuleDefinition.Core;
 
 /** Resource limits and module switches are server-owned. Saved configurations are retained. */
 public final class SableLifeServerConfig {
-    public static final int DEFAULT_MODULES_PER_CREATURE = 256;
+    public static final int DEFAULT_MODULES_PER_CREATURE = 512;
     public static final int DEFAULT_REDSTONE_OUTPUT_FACES = 16;
     public static final java.util.List<String> DEFAULT_TOKEN_VALUES=java.util.List.of(
             "minecraft:copper_ingot=10",

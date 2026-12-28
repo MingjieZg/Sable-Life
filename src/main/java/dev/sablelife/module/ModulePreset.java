@@ -12,6 +12,8 @@ public final class ModulePreset {
         ChatControl.sanitizePortable(tag);
         for(String key:List.of("Id","CopySourceId","GyroDown","Anchors","ParticleAreaAnchors","ParticlePointAnchors","WatchedPart","ArenaCenter","ImportSource","ImportData","RewardOwner","Invalidated","Detached",
                 ArmorWeakPoint.RECTANGLE_ANCHORS, VirtualModule.ARMOR_RECTANGLE_INVALIDATED, VirtualModule.ARMOR_RECTANGLE_DETACHED)) tag.remove(key);
+        // Portable presets retain the input requirement, never a foreign structure UUID.
+        if (tag.contains(VirtualModule.POWER_INPUT)) tag.put(VirtualModule.POWER_INPUT, new net.minecraft.nbt.ListTag());
         tag.remove("FolderPos");
         for(var move:tag.getList("Moves",10)){
             ((CompoundTag)move).remove("Actions");

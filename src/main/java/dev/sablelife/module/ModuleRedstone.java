@@ -42,7 +42,7 @@ public final class ModuleRedstone {
     public static boolean followsInput(VirtualModule module){return module.value("redstoneStrengthMode")==1&&module.value("trigger")>=1&&module.value("trigger")<=3;}
     public static int inputStrength(HeartBlockEntity heart,VirtualModule module){
         int value=switch((int)module.value("trigger")){
-            case 1 -> anchorPower(heart, module, true);
+            case 1 -> module.customPower() ? AnchorPower.strength(heart, module) : anchorPower(heart, module, true);
             case 2 -> heart.wireless().output((int)module.value("channel"));
             case 3 -> heart.wireless().input((int)module.value("channel"));
             default -> (int)module.value("redstonePower");

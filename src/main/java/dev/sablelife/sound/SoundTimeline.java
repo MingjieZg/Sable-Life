@@ -44,6 +44,11 @@ public final class SoundTimeline {
         }
         authored=true;revision++;return true;
     }
+    static CompoundTag saveRows(List<Row> rows) {
+        var timeline = new SoundTimeline();
+        timeline.rows.addAll(rows);
+        return timeline.save();
+    }
     public CompoundTag save(){var tag=new CompoundTag();tag.putInt("Revision",revision);tag.putBoolean("Authored",authored);var list=new ListTag();for(var r:rows){var row=new CompoundTag();row.putUUID("Id",r.id);row.putString("Sound",r.sound);row.putInt("Start",r.start);row.putFloat("Volume",r.volume);row.putFloat("Pitch",r.pitch);row.putFloat("Radius",r.radius);row.putInt("Duration",r.duration);row.putInt("Fade",r.fade);row.putBoolean("Enabled",r.enabled);list.add(row);}tag.put("Rows",list);return tag;}
     public static SoundTimeline load(CompoundTag tag){var t=new SoundTimeline();t.authored=tag.getBoolean("Authored");t.revision=Math.max(0,tag.getInt("Revision"));var list=tag.getList("Rows",10);var ids=new HashSet<UUID>();for(int i=0;i<Math.min(LIMIT,list.size());i++){var r=list.getCompound(i);String sound=r.getString("Sound");if(sound.isEmpty()||sound.length()>256||ResourceLocation.tryParse(sound)==null)continue;UUID id=r.hasUUID("Id")?r.getUUID("Id"):UUID.randomUUID();if(!ids.add(id))continue;t.rows.add(new Row(id,sound,r.getInt("Start"),r.getFloat("Volume"),r.getFloat("Pitch"),r.contains("Radius")?r.getFloat("Radius"):32,r.getInt("Duration"),r.getInt("Fade"),r.getBoolean("Enabled")));}return t;}
 }

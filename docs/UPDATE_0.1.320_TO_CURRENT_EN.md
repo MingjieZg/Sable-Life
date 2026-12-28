@@ -2,6 +2,60 @@
 
 ## Unreleased
 
+The 0.1.600 development snapshot includes the following unreleased changes.
+
+- Open Presets next to Close in the Wild Encounter Tool. Save rules from all dimensions to Client Whole Saves to add new rules when a save loads in this instance. Local settings for the same dimension and blueprint take priority. Disabling automatic imports leaves existing rules intact. Browse saved presets by page, save, update, delete, merge or confirm a replacement. Merge skips conflicts. Replace preserves counts and cooldowns for matching rules. Each save tracks its own encounters.
+- Visual Effects now labels Electric Arc and Energy Beam with “Two Point” in the picker and settings.
+- Use Select particles in either death pattern window and return to preview the mix. Each stage uses its own particle count and spread, plus the color, size and lifetime of each particle type. The window samples up to 512 particles. Use Preview in the world to see the full effect.
+- Enable Death firework to launch a harmless firework alongside existing death particles and sounds. It rises through blocks from the death effect center. Choose one of five shapes, trail, twinkle and a height from 0 to 128 blocks. The default is 12. Set 0 to burst in place. The feature starts off. Select particles now aligns with the right column of patterns.
+- Arrows, gun rounds, mortar shells, homing missiles and slashes can play both flight and flyby sounds. Set the flyby distance and minimum speed independently. Existing sound settings are preserved.
+- New Target Sensor, Target Alignment, Auto Facing, Linear Movement, Mob Model and Altitude Control modules default to All targets. Relative Follow now offers an optional rotation collision check, off for new modules. Existing settings are preserved.
+- Button spacing in both death stages, the pattern picker and firework settings now matches the top row. In both stages, Restore Defaults and Preview line up with the firework toggle and Firework Settings.
+- All three core types now use the same five-unit gap between paired buttons and before the confirmation buttons for names, owners and numeric addon settings.
+
+- Teleport Dodge now starts with portal particles and the Enderman teleport sound in the editors. Edit either list directly or clear it to turn that effect off.
+
+## 0.1.582
+
+- Target-relative dodge buttons now follow a compass layout. Changes save automatically. Use Back in the upper right to return.
+
+- Teleport Dodge supports ten self-relative and four target-relative directions, target distance, facing on arrival and a maximum range. New lights default to Always display. Existing lights keep their trigger requirements.
+
+- Ender Dodge is now Teleport Dodge. Choose Off, Default or Custom separately for particles and sounds at departure and arrival.
+
+- Velocity Sensor groups each detection switch with its settings. Displacement detection follows the speed output channel when speed detection is on.
+
+- Velocity Sensor now measures speed and displacement simultaneously with separate switches, signal strengths and output channels. Both use the same mark and trigger.
+
+- New configurations allow 512 modules per core by default, up from 256. Existing settings and saved modules are preserved. Server admins can still choose a limit from 16 to 1024.
+
+- Velocity Sensor can measure net displacement of a marked face in 3D, horizontally or vertically. Losing the trigger resets the timer. Existing sensors keep their speed settings.
+
+## 0.1.581
+
+- With creative player detection off, Sound Sensors ignore lever clicks, pressure plate sounds and block-category footsteps that can be traced to creative players.
+
+- Fixed positional player footsteps bypassing the Sound Sensor’s creative player filter when the sound had no attached player.
+
+- Sound Sensors can listen for game events, sound sources and whitelisted IDs together. Blacklisted IDs take priority. Matching multiple rules triggers the sensor only once. Existing sensors keep their previous settings.
+
+- Sound Sensors now ignore sneaking footsteps when filtering by sound source or ID. Sneaking leaves the last known sound position unchanged.
+
+- New Sound Sensors ignore creative players by default, including projectiles and gunfire with an identifiable shooter. Existing sensors keep listening as before. Turn on “Detect creative players” to test in Creative mode.
+
+- Lens Flare no longer has side rings. Connected strokes meet smoothly. Energy Barrier now comes in flat and domed shapes. Afterimage ignores slight jitter. Existing Shock Diamond effects still play, but the picker no longer lists them.
+
+- Afterimage can follow the whole creature or just the marked part. Each moving part leaves a fading silhouette in the selected color.
+
+- The Visual Effects preview adds Lens Flare, Energy Vortex, Motion Lines, Shock Diamond, Energy Barrier, Afterimage, Electric Arc and Energy Beam. Arcs and beams can connect two faces on one rigid body. Afterimage leaves fading outlines along the marked face’s path. All eight effects are cosmetic.
+
+- Use the green or red button next to a move’s name to toggle that move. It now lines up with the Back button above it. The list marks disabled moves with [OFF]. The status line tells you whether the move or the whole Move Set is disabled. Use the module settings to toggle the entire set.
+- Adjust sprite width and height in the Sprite Texture picker. Turning off Camera Shake now hides Shake Frequency as well.
+- Fixed the upside-down Shield Fracture preview in the Visual Effects picker.
+- Anchor Power can read redstone from a separate block on any connected part. Left-click Mark input to choose it, right-click the same button to restore the default, or use Preview input to highlight the input in cyan. A missing input stops the trigger without moving the module’s effect.
+
+- Channels added from the Wireless Channels or Sequence panel now default to Sequence / internal. Existing channels keep their current mode.
+
 ### 0.1.576 (development snapshot)
 
 - After a quick off/on cycle of the wireless master switch, the first Chat Sensor toggle turns the signal on and Contact Sensors no longer replay old pulses. Target State and Velocity Sensors start with fresh samples. Message Display cancels queued messages. Chat rules and message delivery keep their cooldowns.

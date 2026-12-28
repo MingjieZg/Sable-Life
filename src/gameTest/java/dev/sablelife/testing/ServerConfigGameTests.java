@@ -59,7 +59,7 @@ public final class ServerConfigGameTests {
         h.assertTrue(reloaded.getInt("maximumModulesPerCreature") == 128, "Upgrade overwrote the configured module limit");
         reloaded.remove("maximumModulesPerCreature");
         SableLifeServerConfig.LOADER_SPEC.correct(reloaded);
-        h.assertTrue(reloaded.getInt("maximumModulesPerCreature") == 256, "Missing module limit did not use the new default");
+        h.assertTrue(reloaded.getInt("maximumModulesPerCreature") == 512, "Missing module limit did not use the new default");
         reloaded.set("maximumModulesPerCreature", 1024);
         h.assertTrue(SableLifeServerConfig.LOADER_SPEC.isCorrect(reloaded), "Config rejected the expanded limit");
         h.succeed();

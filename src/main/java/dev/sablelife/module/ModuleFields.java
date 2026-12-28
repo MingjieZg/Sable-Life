@@ -46,7 +46,7 @@ public final class ModuleFields {
     }
     public static boolean signalStrengthField(String key) {
         return switch (key) {
-            case "redstonePower", "redstoneRampStart", "redstoneRampEnd", "sensorPower",
+            case "redstonePower", "redstoneRampStart", "redstoneRampEnd", "sensorPower", "dispPower",
                     "accumPower", "logicPower", "hitPower", "phasePower", "eventPower" -> true;
             default -> false;
         };
@@ -239,18 +239,25 @@ public final class ModuleFields {
                 n("hitboxOffsetX",-16,16,0), n("hitboxOffsetY",-16,16,.9), n("hitboxOffsetZ",-16,16,0));
         if (type.equals("sound_sensor")) return List.of(
                 n("hearRange",1,128,32),c("hearWho","hear_all","hear_owner","hear_others"),
+                c("hearCreative","off","on"),
                 defaultOn("hearSteps"),defaultOn("hearEating"),defaultOn("hearHorn"),defaultOn("hearShots"),
                 c(SoundCategories.KEY,"hear_edit"),
                 t("hearMemory",2,1200,60),t("hearCooldown",0,1200,0),
                 c("hearOutput","hear_hold","hear_pulse"),t("hearPulse",2,200,4),
                 n("sensorChannel",0,65535,0),n("sensorPower",1,15,15));
         if (type.equals("velocity_sensor")) return List.of(
+                defaultOn("velEnabled"),
                 c("velAxis", "vel_total", "vel_world_x", "vel_world_y", "vel_world_z",
                         "vel_local_x", "vel_local_y", "vel_local_z", "vel_angular"),
                 c("velDirection", "vel_abs", "vel_pos", "vel_neg"),
                 c("velCompare", "vel_above", "vel_below"), n("velLimit", 0, 3600, 3),
                 c("velOutput", "sensor_fixed", "vel_dynamic"), n("sensorPower", 1, 15, 15),
-                n("velFull", .01, 3600, 15), n("sensorChannel", 0, 65535, 0));
+                n("velFull", .01, 3600, 15), n("sensorChannel", 0, 65535, 0),
+                c("velDisplacement", "off", "on"),
+                c("dispAxis", "disp_xyz", "disp_xz", "disp_y"), t("dispTime", 1, 200, 20),
+                c("dispCompare", "vel_below", "vel_above"), n("dispLimit", 0, 3600, .5),
+                c("dispOutput", "sensor_fixed", "disp_dynamic"), n("dispFull", .01, 3600, 5),
+                n("dispPower", 1, 15, 15), n("dispChannel", 0, 65535, 0));
         if (type.equals("contact_sensor")) return contactSensorFields();
         if (type.equals("relative_follow")) return List.of(
                 c("facingSource","facing_self","facing_sensor"),c("facingSensor","select_sensor"),ownerTarget(4),
@@ -259,7 +266,8 @@ public final class ModuleFields {
                 c("followHeight","follow_flat","follow_relative","follow_view"),
                 n("followForward",-64,64,-2),n("followRight",-64,64,0),n("followUp",-64,64,0),
                 n("followSpeed",.25,32,5),n("followTolerance",.05,4,.2),c("followSlide","off","on"),
-                defaultOn("facingHorizontal"),c("facingVertical","off","on"),n("facingSpeed",1,720,180));
+                n("facingSpeed",1,720,180),c("facingCollision","off","on"),
+                defaultOn("facingHorizontal"),c("facingVertical","off","on"));
         if (type.equals("target_state_sensor")) return List.of(
                 c("facingSource","facing_self","facing_sensor"),c("facingSensor","select_sensor"),ownerTarget(4),
                 n("facingRange",1,128,64),defaultOn("facingCreative"),c("lineOfSight","off","on"),
@@ -268,12 +276,15 @@ public final class ModuleFields {
                 c("watchPower","watch_fixed","watch_ratio"),n("watchStrength",1,15,15),
                 n("watchChannel",0,dev.sablelife.heart.HeartWireless.CHANNELS,0));
         if (type.equals("ender_dodge")) return List.of(
+                c("dodgeDirections","off"), n("dodgeExtra",0,1023,0),
+                c("dodgeSource","dodge_attacker","dodge_current"), n("dodgeOffset",.5,64,3),
+                c("dodgeFace","off","on"), n("dodgeMax",.5,128,16),
                 defaultOn("dodgeLeft"), defaultOn("dodgeRight"), c("dodgeForward","off","on"), c("dodgeBack","off","on"),
                 n("dodgeChance",0,100,50), n("dodgeDistance",.5,16,4), t("dodgeCooldown",1,1200,60),
                 defaultOn("dodgeGround"),
                 defaultOn("dodgeProjectile"),c("dodgeMelee","off","on"),c("dodgeExplosion","off","on"),
                 c("dodgeMarked","off","on"),
-                defaultOn("dodgeParticles"), defaultOn("dodgeSound"), n("dodgeChannel",0,65535,0));
+                c("particles","particles"), c("dodgeAudio","library"), n("dodgeChannel",0,65535,0));
         if (type.equals(VirtualModule.STEP_ASSIST)) return List.of(
                 c("stepScope","step_auto","step_selected"), c("stepLift","step_whole","step_physical"),
                 n("stepHeight",.25,4,1), n(STEP_EXTRA,0,1,.2), n("stepAhead",.25,4,.5),
@@ -368,6 +379,18 @@ public final class ModuleFields {
             if(!withStart.contains("startDistance"))withStart.add(Math.min(3, withStart.size()), "startDistance");
             order = List.copyOf(withStart);
         }
+        if (List.of("arrow", "gun", "mortar", "homing", "slash").contains(type)) {
+            var audioOrder = new java.util.ArrayList<>(order);
+            if (!type.equals("slash")) {
+                fields.add(c("flightSound","library"));
+                audioOrder.add("flightSound");
+            }
+            audioOrder.addAll(List.of("flybySound","flybyDistance","flybySpeed"));
+            order = List.copyOf(audioOrder);
+            fields.add(c("flybySound","library"));
+            fields.add(n("flybyDistance",.1,64,4));
+            fields.add(n("flybySpeed",0,1024,10));
+        }
         if(ModuleSurfaceField.IMPACT_ATTACKS.contains(type)){
             fields.add(c("impactArea","field_select"));
             if (!order.contains("impactArea")) {
@@ -452,7 +475,7 @@ public final class ModuleFields {
     private static List<Field> definitions(String type) { return switch (type) {
         case "propulsion" -> PhysicsModuleFields.propulsion();
         case "motion_damping" -> PhysicsModuleFields.damping();
-        case VirtualModule.LIGHT_SOURCE -> List.of(c("lightMode", "light_steady", "light_blink", "light_gradient"),
+        case VirtualModule.LIGHT_SOURCE -> List.of(defaultOn("displayAlways"), c("lightMode", "light_steady", "light_blink", "light_gradient"),
                 n("lightBrightness", 0, 15, 12), n("lightRadius", 1, LightSourceState.MAX_RADIUS, 8),
                 new Field("lightColor", 0, 7, 7, 1, List.of("strike_red", "strike_orange", "strike_blue",
                         "strike_purple", "strike_green", "strike_white", "strike_yellow", "light_warm_white")),
@@ -511,7 +534,7 @@ public final class ModuleFields {
         case "surface_field" -> List.of(c("fieldRelease","field_impact"),target(2),c("fieldShape","field_circle","field_rectangle"),n("fieldRadius",.25,16,4),n("fieldLength",.25,32,8),n("fieldWidth",.25,32,2),n("fieldAngle",-180,180,0),c("fieldPlacement","field_centered","field_ahead"),t("fieldDuration",1,12000,160),n("damage",0,1000,3),t("hitInterval",1,12000,20),c("fieldBurn","off","on"),n("burn",0,30,3),c("particles","particles"),n("density",0,128,24),
                 c("fieldBlast","off","on"),t("fieldBlastDelay",0,12000,20),n("blastDamage",0,1000,20),c("blastBlocks","off","on"),c("fieldBlastParticles","particles"),c("blastSound","library"));
         case "health_adjustment" -> List.of(n("healthAmount",-1000000,1000000,10),c("healthUnits","health_hp","health_percent"),c("healthMode","health_once","health_periodic"),t("healthInterval",1,12000,20),c("healthLethal","off","on"));
-        case "visual_shockwave" -> List.of(c("filterEnabled","off","on"),new Field("filterColor",0,6,3,1,List.of("strike_red","strike_orange","strike_blue","strike_purple","strike_green","strike_white","strike_yellow")),n("filterStrength",0,1,.25),t("filterFadeIn",0,200,4),t("filterFadeOut",0,200,8),new Field("shockWaveEnabled",0,1,1,1,List.of("off","on")),c("shockPattern","shock_ring","shock_radial","visual_gather","visual_mechanical","visual_shield","visual_jet","visual_fissures","visual_echo","visual_symbols","visual_deployable_shield","visual_sprite","visual_heat"),new Field("visualColor",0,6,2,1,List.of("strike_red","strike_orange","strike_blue","strike_purple","strike_green","strike_white","strike_yellow")),
+        case "visual_shockwave" -> List.of(c("filterEnabled","off","on"),new Field("filterColor",0,6,3,1,List.of("strike_red","strike_orange","strike_blue","strike_purple","strike_green","strike_white","strike_yellow")),n("filterStrength",0,1,.25),t("filterFadeIn",0,200,4),t("filterFadeOut",0,200,8),new Field("shockWaveEnabled",0,1,1,1,List.of("off","on")),c("shockPattern","shock_ring","shock_radial","visual_gather","visual_mechanical","visual_shield","visual_jet","visual_fissures","visual_echo","visual_symbols","visual_deployable_shield","visual_sprite","visual_heat","visual_flare","visual_vortex","visual_lines","visual_diamond","visual_barrier","visual_afterimage","visual_arc","visual_beam","visual_dome"),new Field("visualColor",0,6,2,1,List.of("strike_red","strike_orange","strike_blue","strike_purple","strike_green","strike_white","strike_yellow")),
                 c("spriteTexture","sprite_dot","sprite_ring","sprite_star","sprite_bolt","sprite_custom"),
                 n("spriteSize",.05,8,SpriteVisual.DEFAULT_SIZE),n("spriteHeight",.05,8,SpriteVisual.DEFAULT_SIZE),
                 n("spriteId",0,0,0),c("spriteFacing","sprite_face","sprite_camera"),n("spriteOpacity",0,1,1),
@@ -519,7 +542,7 @@ public final class ModuleFields {
                 n("spriteX",-8,8,0),n("spriteY",-8,8,0),n("spriteZ",-8,8,0),n("spriteRoll",-180,180,0),
                 c("spriteAnimation","sprite_static","sprite_loop"),t("spritePeriod",1,200,3),
                 n("heatWidth",.1,32,1.68),n("heatHeight",.1,32,2),n("heatDepth",.1,32,1.68),
-                n("visualSize",.1,32,2),t("visualTime",1,1200,30),n("visualSpeed",.1,8,1),n("visualStart",0,128,.05),c("visualPlacement","visual_follow","visual_world"),c("visualSymbol","symbol_exclamation","symbol_question","symbol_double_exclamation","symbol_question_exclamation","symbol_plus","symbol_ellipsis"),n("shockRadialStrength",0,1,.35),t("shockRadialTime",1,200,12),n("shockRadialClear",0,50,8),new Field("shockShakeEnabled",0,1,1,1,List.of("off","on")),new Field("shockZoomEnabled",0,1,1,1,List.of("off","on")),c("shockContact","off","on"),c("contactDirection","down","up","north","south","west","east"),n("contactDistance",.05,4,.25),t("contactCooldown",1,200,6),n("shockRadius",.5,128,18),c("shockReverse","off","on"),t("shockExpansion",1,200,9),n("shockWidth",.1,16,1.5),n("shockDistortion",0,1,.35),n("shockBlur",0,1,.25),n("shockShake",0,1,.15),n("shockShakeFrequency",.1,2,1),t("shockShakeTime",1,200,8),n("shockZoom",-100,30,4),t("shockZoomTime",1,200,10),n("shockRange",1,256,64),c("shockMode","shock_once","shock_repeat"),t("shockInterval",1,12000,40));
+                n("visualSize",.1,32,2),t("visualTime",1,1200,30),n("visualSpeed",.1,8,1),n("visualStart",0,128,.05),c("visualPlacement","visual_follow","visual_world"),c("visualTrailScope","trail_whole","trail_mark"),c("visualSymbol","symbol_exclamation","symbol_question","symbol_double_exclamation","symbol_question_exclamation","symbol_plus","symbol_ellipsis"),n("shockRadialStrength",0,1,.35),t("shockRadialTime",1,200,12),n("shockRadialClear",0,50,8),new Field("shockShakeEnabled",0,1,1,1,List.of("off","on")),new Field("shockZoomEnabled",0,1,1,1,List.of("off","on")),c("shockContact","off","on"),c("contactDirection","down","up","north","south","west","east"),n("contactDistance",.05,4,.25),t("contactCooldown",1,200,6),n("shockRadius",.5,128,18),c("shockReverse","off","on"),t("shockExpansion",1,200,9),n("shockWidth",.1,16,1.5),n("shockDistortion",0,1,.35),n("shockBlur",0,1,.25),n("shockShake",0,1,.15),n("shockShakeFrequency",.1,2,1),t("shockShakeTime",1,200,8),n("shockZoom",-100,30,4),t("shockZoomTime",1,200,10),n("shockRange",1,256,64),c("shockMode","shock_once","shock_repeat"),t("shockInterval",1,12000,40));
         case "hover_anchor" -> List.of(new Field("hoverX",0,1,1,1,List.of("off","on")),new Field("hoverY",0,1,1,1,List.of("off","on")),new Field("hoverZ",0,1,1,1,List.of("off","on")),c("hoverYaw","off","on"),c("hoverPitch","off","on"),c("hoverRoll","off","on"),c("hoverMode","hover_hard","hover_elastic"),n("hoverStrength",0,1000,20),n("hoverDamping",0,100,0),n("hoverOffset",0,16,2),n("hoverAngle",0,90,0));
         case "gyroscope" -> List.of(c("gyroCalibrate","gyro_record"),defaultOn("gyroPitch"),defaultOn("gyroRoll"),n("gyroTilt",0,180,20),n("gyroSpeed",.1,720,90),c("gyroReturn","gyro_level","gyro_limit"),new Field("gyroCollision",0,1,1,1,List.of("off","on")));
         case "auto_facing" -> List.of(c("facingSource","facing_self","facing_sensor","hear_point"),c("soundLink","select_sensor"),c("facingSensor","select_sensor"),ownerTarget(0),n("facingRange",1,256,64),n("facingSpeed",1,720,180),new Field("facingHorizontal",0,1,1,1,List.of("off","on")),c("facingVertical","off","on"),n("facingOffsetLeft",-64,64,0),n("facingOffsetUp",-64,64,0),c("facingCollision","off","on"),new Field("facingCreative",0,1,1,1,List.of("off","on")),c("lineOfSight","off","on"));

@@ -16,6 +16,7 @@ import java.util.*;
 @EventBusSubscriber(modid=SableLife.MOD_ID,value=Dist.CLIENT)
 public final class PatternVisualClient {
     public record Birth(PatternVisual packet,long born){}
+    private static final Map<UUID,PoseTrail<Frame>> trails=new HashMap<>();
     private record Frame(Vec3 point, Vec3 normal, Vec3 up) {}
     private static final class Shield {
         final DeployableShieldAnimation animation;
@@ -45,7 +46,7 @@ public final class PatternVisualClient {
         var level = Minecraft.getInstance().level;
         if (level != world) {
             SpriteVisualClient.clear();
-            effects.clear();
+            effects.clear();trails.clear();ModelTrailRenderer.clear();
             shields.clear();
             world = level;
         }
@@ -58,6 +59,10 @@ public final class PatternVisualClient {
 
     public static void receiveSprite(SpriteVisual packet, float height) {
         SpriteVisualClient.receive(currentWorld(),packet,height);
+    }
+    public static void receiveTrail(ModelTrail trail){
+        receive(trail.effect());
+        if(effects.containsKey(trail.effect().id())) ModelTrailRenderer.add(trail);
     }
     public static void receive(PatternVisual packet){
         var level=currentWorld();
@@ -84,12 +89,14 @@ public final class PatternVisualClient {
         }
     }
 
-    public static void clear(){SpriteVisualClient.clear();effects.clear();shields.clear();world=null;PatternVisualRenderer.release();}
+    public static void clear(){SpriteVisualClient.clear();effects.clear();trails.clear();ModelTrailRenderer.clear();shields.clear();world=null;PatternVisualRenderer.release();}
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){
         var level=Minecraft.getInstance().level;
         if(level==null||level!=world){if(world!=null)clear();return;}
         SpriteVisualClient.tick(level.getGameTime());
         effects.values().removeIf(effect->level.getGameTime()-effect.born()>=effect.packet().duration());
+        ModelTrailRenderer.retain(effects.keySet());
+        trails.keySet().retainAll(effects.keySet());
         shields.values().removeIf(shield -> shield.animation.advance(level.getGameTime()));
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
@@ -100,6 +107,7 @@ public final class PatternVisualClient {
         var mc=Minecraft.getInstance();if(world==null||world!=mc.level||effects.isEmpty()&&shields.isEmpty()&&SpriteVisualClient.empty())return;
         var camera=event.getCamera().getPosition();float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
         double now=world.getGameTime()+partial;int strokes=0;
+        ModelTrailRenderer.begin();
         for(var effect:List.copyOf(effects.values())){
             var packet=effect.packet();boolean symbol=packet.pattern()==6;
             double age=now-effect.born();if(age<0||age>=packet.duration())continue;
@@ -107,6 +115,22 @@ public final class PatternVisualClient {
             if(frame==null){effects.remove(packet.id());continue;}
             if(frame.point().distanceToSqr(camera)>packet.range()*packet.range())continue;
             if(symbol){PatternVisualRenderer.symbol(event,packet,frame.point(),age);continue;}
+            if(packet.pattern()==15) {
+                if(ModelTrailRenderer.draw(packet,event,age,partial))continue;
+                var history=trails.computeIfAbsent(packet.id(),key->new PoseTrail<>());
+                if(!history.moving(age,frame,(a,b)->Math.max(a.point().distanceTo(b.point()),
+                        Math.max(a.normal().distanceTo(b.normal()),a.up().distanceTo(b.up()))/Math.toRadians(15))))continue;
+                double interval=2.0/packet.speed();
+                for(var sample:history.sample(now,interval,frame)) {
+                    double alpha=Math.max(0,1-(now-sample.time())/(5*interval))*Math.min(1,(packet.duration()-age)/4);
+                    var ghost=sample.pose();
+                    var outline=PatternGeometry.outline(packet.size(),alpha);
+                    if(strokes+outline.size()>8192)break;
+                    if(!outline.isEmpty())PatternVisualRenderer.strokes(event,ghost.point(),ghost.normal(),ghost.up(),packet.rgb(),outline);
+                    strokes+=outline.size();
+                }
+                continue;
+            }
             var lines=PatternGeometry.strokes(packet.pattern(),age,packet.duration(),packet.speed(),packet.size());
             if(strokes+lines.size()>8192)break;
             PatternVisualRenderer.strokes(event,frame.point(),frame.normal(),frame.up(),packet.rgb(),lines);strokes+=lines.size();
@@ -141,6 +165,9 @@ public final class PatternVisualClient {
         var local = ModuleHealthBar.localPoint(packet.anchor(), body, packet.startDistance());
         var render = client.renderPose(partial);
         var point = render.transformPosition(local);
+        if (packet.pattern()==16 || packet.pattern()==17)
+            return new Frame(point,render.transformPosition(local.add(packet.normal())).subtract(point).normalize(),
+                    render.transformPosition(local.add(packet.up())).subtract(point).normalize());
         var normal = Vec3.atLowerCornerOf(packet.anchor().face().getNormal());
         var right = normal.cross(Math.abs(normal.y) > .9 ? new Vec3(0,0,1) : new Vec3(0,1,0)).normalize();
         return new Frame(point, render.transformPosition(local.add(normal)).subtract(point).normalize(),

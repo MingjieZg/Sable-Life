@@ -280,6 +280,85 @@ public final class CorePreviewGameTests {
         h.assertTrue(!dev.sablelife.sound.SoundTimelineMenu.open(player,heart,null,"deathTailSound","death"),"Removed secondary editor still opens");h.succeed();
     }
     @GameTest(template="combat")
+    public static void CosmeticDeathRocketSettings(GameTestHelper h) {
+        var level=h.getLevel();
+        var pos=h.absolutePos(new BlockPos(2,6,2));
+        level.setBlockAndUpdate(pos,SableLife.HEART.get().defaultBlockState());
+        var core=(HeartBlockEntity)level.getBlockEntity(pos);
+        var player=new MenuPlayer(level);
+        player.setPos(pos.getCenter());
+        var effect=core.deathPresentation();
+        var old=effect.save();
+        h.assertTrue(effect.value("deathFirework")==0 && !core.editCore(player,"vanishFirework",1,""),"Wrong stage");
+        for(double bad:new double[]{-1,129,Double.NaN,.25})
+            h.assertFalse(core.editCore(player,"deathRocketHeight",bad,""),"Invalid launch height");
+        h.assertFalse(core.editCore(player,"deathRocketShape",5,""),"Unknown shape");
+        for(var key:DeathPresentation.ROCKET_KEYS) {
+            int value=key.equals("deathRocketHeight")?128:key.equals("deathRocketShape")?4:1;
+            h.assertTrue(core.editCore(player,key,value,""),"Rejected "+key);
+        }
+        var copy=core.copyConfiguration();
+        h.assertTrue(core.editCore(player,"deathRestore",0,"") && effect.value("deathFirework")==0,"Restore");
+        h.assertTrue(core.pasteConfiguration(player,copy) && effect.value("deathRocketHeight")==128 && effect.value("deathFirework")==1,"Copy lost rocket");
+        var restored=new DeathPresentation();
+        restored.load(effect.save());
+        for(var key:DeathPresentation.ROCKET_KEYS) h.assertTrue(restored.value(key)==effect.value(key),"Reload lost "+key);
+        restored.load(old);
+        h.assertTrue(restored.value("deathFirework")==0 && restored.value("deathRocketHeight")==12,"Legacy preset");
+        var buf=new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(),level.registryAccess());
+        try {
+            for(int shape=0;shape<5;shape++) for(int height:new int[]{0,128}) {
+                var packet=new dev.sablelife.heart.DeathFirework(pos.getCenter(),height,shape,true,false);
+                var codec=dev.sablelife.heart.DeathFirework.CODEC;
+                codec.encode(buf,packet);
+                h.assertTrue(buf.readableBytes()==28 && packet.equals(codec.decode(buf)),"Rocket payload");
+            }
+        } finally {buf.release();}
+        h.succeed();
+    }
+
+    @GameTest(template="combat")
+    public static void DeathPatternParticleRoundTrip(GameTestHelper h) {
+        var pos=h.absolutePos(new BlockPos(2,6,2));
+        var level=h.getLevel();
+        var player=new MenuPlayer(level);
+        player.setPos(pos.getX()+.5,pos.getY()+1,pos.getZ()+.5);
+        for (var block:java.util.List.of(SableLife.HEART.get(),SableLife.SURVIVAL_LIFE_CORE.get(),SableLife.REDSTONE_CORE.get())) {
+            level.setBlockAndUpdate(pos,block.defaultBlockState());
+            var heart=(HeartBlockEntity)level.getBlockEntity(pos);
+            for (int page:new int[]{2,3}) {
+                heart.openSettings(player,page);
+                var menu=(HeartSettingsMenu)player.containerMenu;
+                boolean opened=menu.clickMenuButton(player,page==2?HeartSettingsMenu.DEATH_PATTERN_PARTICLES:HeartSettingsMenu.VANISH_PATTERN_PARTICLES);
+                if (heart.isControlCore() || page==3 && heart.isSurvivalCore()) {
+                    h.assertFalse(opened,"Unexpected particle picker access");
+                    continue;
+                }
+                h.assertTrue(opened,"Particle picker unavailable");
+                var picker=(dev.sablelife.module.EffectSelectionMenu)player.containerMenu;
+                var selection=(page==2?heart.deathPresentation():heart.removalPresentation()).particleSelection();
+                var id=selection.id();
+                h.assertTrue(picker.action(player,id,"add",0,"minecraft:dust")
+                        && picker.action(player,id,"size",2,"minecraft:dust")
+                        && picker.action(player,id,"duration",3,"minecraft:dust")
+                        && picker.action(player,id,"color",page,"minecraft:dust"),"Parameter edit rejected");
+                h.assertTrue(picker.clickMenuButton(player,0),"Cannot return to pattern");
+                menu=(HeartSettingsMenu)player.containerMenu;
+                var data=menu.snapshot();
+                h.assertTrue(data.getBoolean("ReturnToPattern") && data.getInt("InitialPage")==page,"Wrong return page");
+                var rows=data.getList(page==2?"deathEntries":"vanishEntries",10);
+                var dust=rows.getCompound(rows.size()-1);
+                h.assertTrue(dust.getInt("Color")==page && dust.getInt("Ticks")==60 && dust.getFloat("Size")==2,"Selection data lost");
+                h.assertTrue(menu.clickMenuButton(player,page==2?4:5),"Direct selector unavailable");
+                player.containerMenu.clickMenuButton(player,0);
+                h.assertFalse(((HeartSettingsMenu)player.containerMenu).snapshot().getBoolean("ReturnToPattern"),"Direct picker returned to preview");
+            }
+            player.closeContainer();
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="combat")
     public static void PreviewClosesEditorAndReopensAtTheSavedCorePage(GameTestHelper h){
         var pos=h.absolutePos(new BlockPos(2,6,2));h.getLevel().setBlockAndUpdate(pos,SableLife.HEART.get().defaultBlockState());
         var heart=(HeartBlockEntity)h.getLevel().getBlockEntity(pos);var player=new MenuPlayer(h.getLevel());player.setPos(pos.getX()+.5,pos.getY()+1,pos.getZ()+.5);

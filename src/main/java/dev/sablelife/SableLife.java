@@ -213,6 +213,7 @@ public final class SableLife {
         NeoForge.EVENT_BUS.addListener(dev.sablelife.combat.EntityHitboxes::endTick);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.ownership.BlueprintSpawns::tick);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.ownership.CommandBlueprintSpawns::tick);
+        NeoForge.EVENT_BUS.addListener(dev.sablelife.ownership.WildEncounters::start);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.ownership.WildEncounters::tick);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.ownership.BlueprintCleanup::tick);
         NeoForge.EVENT_BUS.addListener(dev.sablelife.ownership.ArenaRespawns::beforeTick);

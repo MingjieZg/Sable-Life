@@ -24,7 +24,7 @@ public final class PatternVisualRenderer extends RenderType {
         if(!texture){
             var image=new NativeImage(8,8,false);
             for(int y=0;y<8;y++)for(int x=0;x<8;x++){
-                int alpha=(int)(255*Math.min(1,Math.min(Math.min(x+.5,7.5-x),Math.min(y+.5,7.5-y))/1.5));
+                int alpha=(int)(255*Math.min(1,Math.min(y+.5,7.5-y)/1.5));
                 image.setPixelRGBA(x,y,(alpha<<24)|0xFFFFFF);
             }
             var dynamic=new DynamicTexture(image);Minecraft.getInstance().getTextureManager().register(WHITE,dynamic);
@@ -48,15 +48,35 @@ public final class PatternVisualRenderer extends RenderType {
     public static void strokes(RenderLevelStageEvent event,Vec3 origin,Vec3 normal,Vec3 up,int rgb,List<PatternGeometry.Stroke> lines){
         var camera=event.getCamera().getPosition();var out=BUFFERS.getBuffer(material());var matrix=event.getPoseStack().last().pose();
         var u=up.cross(normal).normalize();var v=normal.cross(u).normalize();
-        for(var line:lines){
+        for(int i=0;i<lines.size();i++){
+            var line=lines.get(i);
             var a=local(line.a(),origin,u,v,normal);var b=local(line.b(),origin,u,v,normal);
             var side=b.subtract(a).cross(camera.subtract(a)).normalize();
             if(side.lengthSqr()<.1)side=u;side=side.scale(line.width()*.5);
+            // Use a shared edge at each joint so adjacent quads meet without dark seams.
+            Vec3 start=side,end=side;
+            if(i>0){
+                var prev=lines.get(i-1);
+                if(prev.b().distanceToSqr(line.a())<1e-12)
+                    start=joint(local(prev.a(),origin,u,v,normal),a,b,camera,prev.width(),line.width(),side);
+            }
+            if(i+1<lines.size()){
+                var next=lines.get(i+1);
+                if(line.b().distanceToSqr(next.a())<1e-12)
+                    end=joint(a,b,local(next.b(),origin,u,v,normal),camera,line.width(),next.width(),side);
+            }
             int color=((int)(line.alpha()*255)<<24)|(rgb&0xFFFFFF);
-            vertex(out,matrix,a.add(side).subtract(camera),0,0,color);vertex(out,matrix,a.subtract(side).subtract(camera),0,1,color);
-            vertex(out,matrix,b.subtract(side).subtract(camera),1,1,color);vertex(out,matrix,b.add(side).subtract(camera),1,0,color);
+            vertex(out,matrix,a.add(start).subtract(camera),0,0,color);vertex(out,matrix,a.subtract(start).subtract(camera),0,1,color);
+            vertex(out,matrix,b.subtract(end).subtract(camera),1,1,color);vertex(out,matrix,b.add(end).subtract(camera),1,0,color);
             renderedStrokes++;
         }
+    }
+    private static Vec3 joint(Vec3 a,Vec3 b,Vec3 c,Vec3 camera,float before,float after,Vec3 fallback){
+        Vec3 view=camera.subtract(b);
+        Vec3 first=b.subtract(a).cross(view).normalize(),second=c.subtract(b).cross(view).normalize();
+        if(first.dot(second)<-.65)return fallback;
+        var axis=first.add(second).normalize();
+        return axis.scale((before+after)*.25/Math.max(.6,axis.dot(first)));
     }
     private static void vertex(VertexConsumer out,org.joml.Matrix4f matrix,Vec3 p,float u,float v,int color){
         out.addVertex(matrix,(float)p.x,(float)p.y,(float)p.z).setColor(color).setUv(u,v).setLight(LightTexture.FULL_BRIGHT);

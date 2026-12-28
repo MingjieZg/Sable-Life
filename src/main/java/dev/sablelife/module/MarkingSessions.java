@@ -263,7 +263,7 @@ public final class MarkingSessions {
             case "auto_facing", "relative_follow", "signal_turn" -> "auto_facing_point";
             case "navigation" -> "navigation_point";
             case VirtualModule.ENTITY_PASS_THROUGH -> "pass_through_point";
-            default -> module.area() ? (second ? "second" : "first") : "point";
+            default -> PatternVisual.paired(module) ? (second ? "ray_end" : "ray_start") : module.area() ? (second ? "second" : "first") : "point";
         };
         player.displayClientMessage(Component.translatable("dashboard.sablelife.mark_" + key), true);
     }
@@ -445,6 +445,10 @@ public final class MarkingSessions {
         } else {
             if (!session.points.isEmpty()) {
                 var first = session.points.getFirst();
+                if (PatternVisual.paired(module) && first.offset().equals(anchor.offset()) && first.face()==anchor.face()) {
+                    prompt(player,module,false,false,true);
+                    return false;
+                }
                 if (ArmorWeakPoint.rectangle(module)) {
                     if (!first.status(session.heart).equals("valid")) {
                         session.points.clear();
@@ -461,7 +465,8 @@ public final class MarkingSessions {
                 }
             }
             session.points.add(anchor);
-            if (!session.watchedPart && module.area() && session.points.size() < 2) {
+            if (!session.watchedPart && (module.area() || PatternVisual.paired(module)) && session.points.size() < 2) {
+                if (PatternVisual.paired(module)) { prompt(player,module,false,false,true); return true; }
                 player.displayClientMessage(Component.translatable(ArmorWeakPoint.rectangle(module)
                         ? "dashboard.sablelife.mark_armor_rectangle_second" : "dashboard.sablelife.mark_second"), true);
                 return true;
@@ -585,7 +590,7 @@ public final class MarkingSessions {
     private static void preview(ServerPlayer player, HeartBlockEntity heart, List<ModuleAnchor> anchors, boolean showFacing) {
         preview(player, heart, anchors, showFacing, MarkOutline.MARK_COLOR);
     }
-    private static void preview(ServerPlayer player, HeartBlockEntity heart, List<ModuleAnchor> anchors, boolean showFacing, int color) {
+    static void preview(ServerPlayer player, HeartBlockEntity heart, List<ModuleAnchor> anchors, boolean showFacing, int color) {
         if (anchors.isEmpty()) return;
         var first=anchors.getFirst();
         if(!first.status(heart).equals("valid"))return;

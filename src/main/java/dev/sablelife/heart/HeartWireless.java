@@ -216,9 +216,16 @@ public final class HeartWireless {
     public WirelessChannel channel(int index) { return index >= 0 && index < channels.size() ? channels.get(index) : new WirelessChannel(); }
     public int limit() { return dev.sablelife.SableLifeServerConfig.maximumWirelessChannels(); }
     public int add() {
+        return addWithMode(0);
+    }
+    public int addInternalSequence() {
+        return addWithMode(3);
+    }
+    private int addWithMode(int mode) {
         if (channels.size() >= limit()) return -1;
         var channel = new WirelessChannel();
         channel.set(0, 1);
+        channel.set(6, mode);
         channel.onChange(() -> configurationChanged(channel));
         channel.onFacesChanged(this::facesChanged);
         channels.add(channel);

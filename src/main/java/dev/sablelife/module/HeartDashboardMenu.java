@@ -277,6 +277,10 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         if (operation.equals("preview") && player instanceof net.minecraft.server.level.ServerPlayer server) {
             var module = heart.modules().find(id);
             if (module == null||module.type().equals("surface_field")) return false;
+            if (key.equals(VirtualModule.POWER_INPUT)) {
+                return revision == heart.modules().revision() && value == 0 && text.isEmpty()
+                        && AnchorPower.available(module) && AnchorPower.preview(server, heart, module, revision);
+            }
             if (key.equals(ModuleRedstone.OUTPUT_FACE)) {
                 return revision == heart.modules().revision() && ModuleRedstone.validIndex(module, value, false)
                         && MarkingSessions.showOutputFace(server, heart, module, (int) value);
@@ -435,6 +439,16 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             case "reorder" -> result=Double.isFinite(value)&&(value==-1||value==1)&&heart.modules().reorder(id,(int)value);
             case "remove" -> { if(module!=null&&module.type().equals("command")&&!player.canUseGameMasterBlocks())return false;result=heart.modules().remove(id, player); }
             case "mark" -> {
+                if (key.equals(VirtualModule.POWER_INPUT)) {
+                    if (!AnchorPower.available(module) || !text.isEmpty()
+                            || module.type().equals("command") && !player.canUseGameMasterBlocks()) return false;
+                    if (value == 0) return AnchorPower.start(player, heart, module, revision);
+                    if (value != -1 || !module.customPower()) return false;
+                    module.resetPowerInput();
+                    heart.modules().changed();
+                    result = true;
+                    break;
+                }
                 if (module != null && module.type().equals(VirtualModule.STEP_ASSIST)) return false;
                 if (key.equals(ModuleRedstone.OUTPUT_FACE)) {
                     return ModuleRedstone.validIndex(module, value, true)

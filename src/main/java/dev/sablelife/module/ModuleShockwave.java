@@ -42,7 +42,14 @@ public final class ModuleShockwave {
  private static void sendPattern(ServerPlayer player,HeartBlockEntity core,VirtualModule module,net.minecraft.world.phys.Vec3 contact){
   if(module.value("shockWaveEnabled")!=1||module.value("shockPattern")<2||deployable(module))return;
   var effect=PatternVisual.create(core,module,contact);
-  if(effect.valid()&&dev.sablelife.compat.sable.SableBodyProbe.toWorld(core.getLevel(),player.position()).distanceToSqr(effect.point())<=effect.range()*effect.range()&&VisualBudget.allow(player,32))PacketDistributor.sendToPlayer(player,effect);
+  if(effect.valid()&&dev.sablelife.compat.sable.SableBodyProbe.toWorld(core.getLevel(),player.position()).distanceToSqr(effect.point())<=effect.range()*effect.range()&&VisualBudget.allow(player,32)){
+   if(effect.pattern()==15 && net.neoforged.neoforge.network.registration.NetworkRegistry.hasChannel(player.connection,ModelTrail.TYPE.id())){
+    var ids=new java.util.LinkedHashSet<java.util.UUID>();
+    ids.add(effect.anchor().bodyId());
+    if(module.value("visualTrailScope")==0)ids.addAll(SableBodyProbe.inspect(core.getLevel(),core.getBlockPos()).connectedBodies());
+    PacketDistributor.sendToPlayer(player,new ModelTrail(effect,ids.stream().limit(ModelTrail.LIMIT).toList()));
+   }else PacketDistributor.sendToPlayer(player,effect);
+  }
  }
  private static void send(ServerPlayer p,ShockwavePacket packet){if(VisualBudget.allow(p,32))PacketDistributor.sendToPlayer(p,packet);}
  private static void broadcast(ServerLevel level,ShockwavePacket packet){

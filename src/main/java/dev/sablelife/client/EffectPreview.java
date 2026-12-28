@@ -16,20 +16,20 @@ import net.minecraft.world.phys.Vec3;
 import java.util.List;
 
 /** Local examples only. Browsing never triggers world, camera or combat effects. */
-final class EffectPreview {
+public final class EffectPreview {
     private final VirtualModule module;
     private int last=-1;
     private long start;
     private DeployableShieldGeometry shield;
     private final int color;
 
-    EffectPreview(VirtualModule module) {
+    public EffectPreview(VirtualModule module) {
         this.module=module;
         var rgb=ModuleColors.vector(module,"visualColor");
         color=Math.round(rgb.x*255)<<16 | Math.round(rgb.y*255)<<8 | Math.round(rgb.z*255);
     }
 
-    void render(GuiGraphics g,Font font,int index,Component name,int x,int y,int width,int height) {
+    public void render(GuiGraphics g,Font font,int index,Component name,int x,int y,int width,int height) {
         if (last!=index) { last=index; start=Util.getMillis(); }
         double time=(Util.getMillis()-start)*.001;
         int cx=x+width/2,cy=y+height/2;
@@ -157,9 +157,13 @@ final class EffectPreview {
             var buffer=Tesselator.getInstance().begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
             var pose=g.pose().last().pose();
             float scale=height*.39F;
+            // The fracture mesh uses the marked wall's downward Y axis. Its X axis also
+            // points left when viewed from outside. Keep depth skew in screen space.
+            boolean fracture = index == 4;
+            float scaleY = fracture ? scale : -scale;
             for (var s:strokes) {
                 float x1=cx+scale*project(s.a(),index),x2=cx+scale*project(s.b(),index);
-                float y1=cy-scale*(float)s.a().y,y2=cy-scale*(float)s.b().y;
+                float y1=cy+scaleY*vertical(s.a(),index),y2=cy+scaleY*vertical(s.b(),index);
                 double length=Math.max(.01,Math.hypot(x2-x1,y2-y1));
                 float width=(float)(Math.max(.65,s.width()*scale)/length);
                 float dx=(y2-y1)*width,dy=(x1-x2)*width;
@@ -173,7 +177,13 @@ final class EffectPreview {
         } finally { RenderSystem.disableBlend(); RenderSystem.setShader(()->old); }
     }
 
+    private static float vertical(Vec3 v,int index){
+        return (float)(index==20 ? .43*v.y+.90*v.z-.24 : v.y);
+    }
     private static float project(Vec3 v,int index) {
+        if (index==15 || index==18 || index==19) return (float)(v.z-1.5+.32*v.x);
+        if(index==20)return (float)v.x;
+        if (index == 4) return (float)(-v.x + .25*v.z);
         return (float)(index==5 ? v.z-1.3+.2*v.x : v.x+.25*v.z);
     }
 }

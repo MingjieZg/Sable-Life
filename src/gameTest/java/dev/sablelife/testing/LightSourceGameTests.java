@@ -102,6 +102,39 @@ public final class LightSourceGameTests {
         h.succeed();
     }
 
+    @GameTest(template="combat", batch="light_dormant")
+    public static void dormantLamp(GameTestHelper h) {
+        var level=h.getLevel();
+        var core=ContactSensorGameTests.core(h,SableLife.HEART.get(),4);
+        var lamp=core.modules().add(VirtualModule.LIGHT_SOURCE);
+        lamp.anchors(List.of(ModuleAnchor.create(core,core.getBlockPos(),Direction.UP)));
+        var old=lamp.save();
+        old.getCompound("Settings").remove("displayAlways");
+        h.assertTrue(VirtualModule.load(old).value("displayAlways")==0 && lamp.value("displayAlways")==1,"Lamp migration");
+        var viewer=TestActors.creative(level);
+        var received=new java.util.ArrayList<LightSourceState>();
+        var channel=connect(viewer,received,true);
+        try {
+            viewer.setPos(lamp.anchors().getFirst().world(core,false));
+            level.players().add(viewer);
+            core.modules().tick(core);
+            h.assertTrue(!core.operational() && received.size()==1 && received.getLast().brightness()==15,"Dormant lamp off");
+            lamp.edit("displayAlways",0,"");
+            core.modules().changed();
+            core.modules().tick(core);
+            h.assertTrue(received.size()==2 && received.getLast().brightness()==0,"Lamp stayed on");
+            lamp.edit("displayAlways",1,"");
+            lamp.edit("enabled",0,"");
+            core.modules().changed();
+            core.modules().tick(core);
+            h.assertTrue(received.size()==2,"Disabled lamp lit");
+        } finally {
+            level.players().remove(viewer);
+            channel.finishAndReleaseAll();
+        }
+        h.succeed();
+    }
+
     @GameTest(template="combat", batch="light_mixed_viewers")
     public static void mixedViewersDisconnectRangeAndStop(GameTestHelper h) {
         var level = h.getLevel();

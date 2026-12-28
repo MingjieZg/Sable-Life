@@ -110,7 +110,7 @@ public final class SequenceMenu extends AbstractContainerMenu {
         }
         if (key.startsWith("wire_")) {
             switch (key) {
-                case "wire_add" -> { int added = heart.wireless().add(); if (added < 0) return false; wirelessSelected = added; }
+                case "wire_add" -> { int added = heart.wireless().addInternalSequence(); if (added < 0) return false; wirelessSelected = added; }
                 case "wire_delete" -> { if (!heart.wireless().remove(wirelessSelected)) return false; heart.modules().resetSequence(id); }
                 case "wire_master" -> heart.wireless().master(value != 0);
                 case "wire_cycle" -> {

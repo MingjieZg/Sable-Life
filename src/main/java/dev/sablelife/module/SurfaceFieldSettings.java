@@ -24,6 +24,8 @@ public final class SurfaceFieldSettings {
             boolean patternEnabled = m.value("shockWaveEnabled") == 1;
             boolean shield = isDeployableShield(m);
             if (key.equals("shockPattern")) return patternEnabled;
+            if(key.equals("visualTrailScope"))return patternEnabled && m.value("shockPattern")==17;
+            if(m.value("shockPattern")==17 && List.of("visualPlacement","visualStart","visualSize").contains(key))return false;
             boolean heat = m.value("shockPattern") == HeatHaze.PATTERN;
             if (key.startsWith("heat")) return heat && patternEnabled;
             if (heat && (key.startsWith("visual") || key.equals("shockDistortion")))
@@ -32,6 +34,7 @@ public final class SurfaceFieldSettings {
             if (key.startsWith("sprite")) {
                 if (!sprite || !patternEnabled) return false;
                 return switch (key) {
+                    case "spriteSize", "spriteHeight" -> false; // Edited together in the texture preview.
                     case "spritePeriod" -> m.value("spriteAnimation") == 1;
                     default -> true;
                 };
@@ -39,6 +42,7 @@ public final class SurfaceFieldSettings {
             if (sprite && key.startsWith("visual") && !key.startsWith("visualColor")) return false;
             if ((shield || sprite || heat) && List.of("shockContact", "contactDirection", "contactDistance", "contactCooldown", "shockMode", "shockInterval").contains(key)) return false;
             if(List.of("visualColor","visualSize","visualTime","visualSpeed","visualStart","visualPlacement","visualSymbol").contains(key)){
+                if(PatternVisual.paired(m) && m.anchors().size()==2 && (key.equals("visualSize") || key.equals("visualStart")))return false;
                 boolean world = patternEnabled && m.value("shockPattern") >= 2;
                 if(key.equals("visualSymbol"))return world&&m.value("shockPattern")==8;
                 if(!shield && List.of("visualStart","visualPlacement").contains(key)&&m.value("shockContact")==1)return false;
@@ -46,7 +50,7 @@ public final class SurfaceFieldSettings {
             }
             if(List.of("shockRadialStrength","shockRadialTime","shockRadialClear").contains(key))return m.value("shockWaveEnabled")==1&&m.value("shockPattern")==1;
             if(List.of("shockRadius","shockReverse","shockExpansion","shockWidth","shockDistortion","shockBlur").contains(key))return m.value("shockWaveEnabled")==1&&m.value("shockPattern")==0;
-            if(List.of("shockShake","shockShakeTime").contains(key))return m.value("shockShakeEnabled")==1;
+            if(List.of("shockShake","shockShakeFrequency","shockShakeTime").contains(key))return m.value("shockShakeEnabled")==1;
             if(List.of("shockZoom","shockZoomTime").contains(key))return m.value("shockZoomEnabled")==1;
         }
         if(m.type().equals("summoned_weapon")){

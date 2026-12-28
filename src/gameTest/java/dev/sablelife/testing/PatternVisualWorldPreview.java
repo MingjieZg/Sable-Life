@@ -77,6 +77,27 @@ public final class PatternVisualWorldPreview {
             player.getAbilities().flying=true;player.onUpdateAbilities();player.teleportTo(world,0,82.7,20,180,0);ready=true;
         });return;}
         if(!ready)return;
+        if(mc.gameDirectory.getAbsolutePath().contains("seam-check")){
+            if(++ticks==65)server(s->{
+                int[] ids={10,11,18,14};
+                for(int i=0;i<4;i++){
+                    Vec3 n=i==2?new Vec3(0,.91,.4146).normalize():new Vec3(0,0,1);
+                    var v=new PatternVisual(s.overworld().dimension().location(),UUID.randomUUID(),
+                        new ModuleAnchor(UUID.randomUUID(),BlockPos.ZERO,Direction.UP),
+                        new Vec3((i-1.5)*8,i==2?83:84,1),n,n.cross(new Vec3(-1,0,0)),0,3,1,120,i==2?0x1257ef:0xffffff,ids[i],0,false,64);
+                    PacketDistributor.sendToPlayer(s.getPlayerList().getPlayers().getFirst(),v);
+                }
+            });
+            if(ticks==100||ticks==130){
+                if(count()!=4)throw new AssertionError("Missing patterns "+count());
+                try(var im=Screenshot.takeScreenshot(mc.getMainRenderTarget())){
+                    im.writeToFile(new java.io.File(mc.gameDirectory,"seam"+ticks+".png"));
+                }
+                if(ticks==100)server(s->s.overworld().setDayTime(18000));
+            }
+            if(ticks==141)mc.stop();
+            return;
+        }
         if(lifecycle){lifecycleTick();return;}
         if(ticks==0)select();ticks++;
         if(mode==0&&ticks==20){server(server->{var player=server.getPlayerList().getPlayers().getFirst();for(int i=0;i<40;i++)PacketDistributor.sendToPlayer(player,

@@ -6,7 +6,8 @@ import net.minecraft.sounds.SoundSource;
 
 /** Stable bits. The first four are also written as the original individual switches. */
 public final class SoundCategories {
-    public static final String KEY="hearCategories";
+    public static final String KEY="hearCategories", EDIT="hearMix", BLOCKED="hearBlocked";
+    public static final int MIX=1<<29;
     public static final int STEPS=1, EAT=2, INSTRUMENT=4, SHOT=8, MOTION=16, DRINK=32,
             ATTACK=64, SWIM=128, PLACE=256, BREAK=512, USE=1024, CONTAINER=2048,
             EXPLOSION=4096, IMPACT=8192, DAMAGE=16384;
@@ -56,14 +57,52 @@ public final class SoundCategories {
         return true;
     }
 
+    public static boolean validMix(double bits,String text) {
+        int split=text.indexOf('|');
+        return bits>=0 && bits<=Integer.MAX_VALUE && bits==Math.rint(bits)
+                && ((int)bits & ~(ALL|SOURCE_BITS))==0
+                && split>=0 && split<=LIMIT && text.length()<=2*LIMIT+1
+                && valid(0,text.substring(0,split)) && valid(0,text.substring(split+1));
+    }
+
+    public static boolean raw(VirtualModule module) {
+        int mask=(int)module.value(KEY);
+        return (mask&MIX)==0 ? (mask&MODE)!=0 :
+                (mask&SOURCE_BITS)!=0 || !module.soundIds().isEmpty() || !module.blockedSounds().isEmpty();
+    }
+
     public static int mask(VirtualModule module) {
         int result=(int)module.value(KEY);
         for(int i=0;i<LEGACY.size();i++)if(module.value(LEGACY.get(i))==1)result|=1<<i;
         return result;
     }
 
+    // Only pair matching actions. Unrelated game events at the same location must survive.
+    static int companion(String id) {
+        if(id.endsWith(".step")) return STEPS;
+        if(id.endsWith(".place")) return PLACE;
+        if(id.endsWith(".break")) return BREAK;
+        if(id.endsWith(".open") || id.endsWith(".close")) return USE|CONTAINER;
+        if(id.endsWith(".click_on") || id.endsWith(".click_off") || id.equals("minecraft:block.lever.click")) return USE;
+        if(id.endsWith(".explode")) return EXPLOSION;
+        if(id.endsWith(".hurt")) return DAMAGE;
+        if(id.endsWith(".shoot")) return ATTACK;
+        if(id.endsWith(".hit")) return IMPACT;
+        if(id.endsWith(".swim") || id.endsWith(".splash")) return SWIM;
+        if(id.endsWith(".eat")) return EAT;
+        if(id.endsWith(".drink")) return DRINK;
+        if(id.contains(".goat_horn.sound.")) return INSTRUMENT;
+        return 0;
+    }
+
     static boolean accepts(VirtualModule module,int bit,String id) {
         int options=(int)module.value(KEY);
+        if ((options&MIX)!=0) {
+            if (id==null) return bit<=SHOT ? module.value(LEGACY.get(Integer.numberOfTrailingZeros(bit)))==1 : (options&bit)!=0;
+            if (module.blockedSounds().contains(id)) return false;
+            return (options&bit)!=0 || module.soundIds().contains(id)
+                    || (!module.blockedSounds().isEmpty() && module.soundIds().isEmpty() && (mask(module)&(ALL|SOURCE_BITS))==0);
+        }
         int mode=options&MODE;
         if(id!=null){
             if(mode==SOURCE)return (options&bit)!=0;

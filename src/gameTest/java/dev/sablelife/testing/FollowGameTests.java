@@ -300,6 +300,34 @@ public final class FollowGameTests {
         });
     }
 
+    @GameTest(template="combat",batch="follow_defaults")
+    public static void newAndLegacyTargetDefaults(GameTestHelper h) {
+        for (String type : List.of("sensor","navigation","auto_facing","linear_movement","mob_model","altitude_control",
+                "relative_follow","target_state_sensor")) {
+            var m = new VirtualModule(type);
+            boolean owner = type.equals("relative_follow") || type.equals("target_state_sensor");
+            h.assertTrue(m.value("target") == (owner ? 4 : 2), type + " new target");
+            h.assertTrue(VirtualModule.load(m.save()).value("target") == m.value("target"), type + " new reload");
+            var old = m.save();
+            old.getCompound("Settings").remove("target");
+            h.assertTrue(VirtualModule.load(old).value("target") == (owner ? 4 : 0), type + " legacy target");
+            m.edit("target",1,"");
+            h.assertTrue(VirtualModule.load(m.save()).value("target")==1,type+" custom target");
+        }
+        for (String type : List.of("relative_follow","auto_facing","signal_turn")) {
+            String key = type.equals("signal_turn") ? "turnCollision" : "facingCollision";
+            var m = new VirtualModule(type);
+            h.assertTrue(m.value(key)==0 && VirtualModule.load(m.save()).value(key)==0,type+" new collision");
+            var old = m.save();
+            old.getCompound("Settings").remove(key);
+            var restored = VirtualModule.load(old);
+            h.assertTrue(restored.value(key)==1 && VirtualModule.load(restored.save()).value(key)==1,type+" legacy collision");
+            restored.edit(key,0,"");
+            h.assertTrue(VirtualModule.load(restored.save()).value(key)==0,type+" disabled collision");
+        }
+        h.succeed();
+    }
+
     @GameTest(template="combat",batch="follow_gaze")
     public static void orientationWithoutTranslation(GameTestHelper h){
         var core=setup(h);

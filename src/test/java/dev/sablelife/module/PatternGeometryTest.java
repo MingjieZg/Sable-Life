@@ -7,6 +7,29 @@ import java.util.Comparator;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PatternGeometryTest {
+    @Test void domeHasRimAndApex(){
+        var lines=PatternGeometry.strokes(18,10,40,1,2);
+        assertTrue(lines.stream().anyMatch(l->l.a().z>1.9));
+        assertTrue(lines.stream().anyMatch(l->l.a().z==0));
+        for(var l:lines){
+            assertEquals(2,l.a().length(),1e-6);
+            assertTrue(l.a().z>=0);
+        }
+    }
+    @Test void previewShapes(){
+        for(int id=10;id<=18;id++)for(double r:new double[]{.1,1,32})for(double speed:new double[]{.1,1,8}){
+            for(int t:new int[]{0,10,30,39}){
+                var lines=PatternGeometry.strokes(id,t,40,speed,r);
+                assertFalse(lines.isEmpty(),"id="+id);
+                assertTrue(lines.size()<=512);
+                for(var line:lines){
+                    assertTrue(line.width()>0 && line.alpha()>0 && line.alpha()<=1);
+                    assertTrue(Double.isFinite(line.a().lengthSqr()+line.b().lengthSqr()));
+                }
+            }
+            assertTrue(PatternGeometry.strokes(id,40,40,speed,r).isEmpty());
+        }
+    }
     private static final int SHIELD_FRACTURE = 2;
 
     @Test

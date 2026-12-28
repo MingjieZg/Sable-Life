@@ -30,6 +30,151 @@ public final class VelocitySensorGameTests {
         return m;
     }
 
+    private static void displacementOnly(VirtualModule m) {
+        m.edit("velEnabled",0,"");
+        m.edit("velDisplacement",1,"");
+        m.edit("dispChannel",m.value("sensorChannel"),"");
+    }
+
+    @GameTest(template="combat",batch="velocity_wall")
+    public static void displacementWallAndSwitches(GameTestHelper h) {
+        var c=core(h,SableLife.HEART.get(),3);
+        var sensor=mark(c,c.getBlockPos(),0,1);
+        var moving=mark(c,c.getBlockPos(),0,2);
+        for(var m:List.of(sensor,moving)){
+            displacementOnly(m);
+            m.edit("dispAxis",1,"");
+            m.edit("dispTime",10,"");
+        }
+        moving.edit("dispCompare",1,"");
+        var old=sensor.save();
+        old.getCompound("Settings").getAllKeys().removeIf(k->k.startsWith("disp") || k.equals("velDisplacement") || k.equals("velEnabled"));
+        var legacy=VirtualModule.load(old);
+        h.assertTrue(legacy.value("velEnabled")==1 && legacy.value("velDisplacement")==0 && legacy.value("dispTime")==20
+                && legacy.anchors().equals(sensor.anchors()),"legacy settings");
+        var saved=VirtualModule.load(VirtualModule.load(sensor.save()).save());
+        h.assertTrue(saved.value("dispTime")==10 && saved.value("velDisplacement")==1,"reload");
+        activate(h,c);
+        var body=PhysicsModuleSupport.frame(c,sensor).body();
+        var physics=SubLevelPhysicsSystem.get(h.getLevel()).getPipeline();
+        var start=new Vector3d(body.logicalPose().position());
+        var wall=BlockPos.containing(start.x,start.y,start.z).east(4);
+        for(int y=-5;y<3;y++)h.getLevel().setBlockAndUpdate(wall.above(y),Blocks.STONE.defaultBlockState());
+        for(int i=1;i<=48;i++){
+            int step=i;
+            h.runAfterDelay(i,()->{
+                // Feed a repeatable approach, then alternating offsets against the wall.
+                double x=step<=15?step*.18:3-(step%2)*.12;
+                physics.teleport(body,new Vector3d(start).add(x,0,0),new Quaterniond());
+                physics.resetVelocity(body);
+            });
+        }
+        h.runAfterDelay(8,()->h.assertTrue(c.wireless().output(0)==0 && c.wireless().output(1)==0,"early output"));
+        h.runAfterDelay(14,()->h.assertTrue(c.wireless().output(0)==0 && c.wireless().output(1)==15,"moving"));
+        h.runAfterDelay(28,()->{
+            h.assertTrue(c.wireless().output(0)==15 && c.wireless().output(1)==0,"wall jitter");
+            sensor.edit("enabled",0,"");
+        });
+        h.runAfterDelay(31,()->{
+            h.assertTrue(c.wireless().output(0)==0,"disabled");
+            sensor.edit("enabled",1,"");
+        });
+        h.runAfterDelay(37,()->h.assertTrue(c.wireless().output(0)==0,"stale samples"));
+        h.runAfterDelay(45,()->{
+            h.assertTrue(c.wireless().output(0)==15,"restart");
+            c.wireless().master(false);
+            c.wireless().master(true);
+        });
+        h.runAfterDelay(48,()->{
+            h.assertTrue(c.wireless().output(0)==0,"wireless restart");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="combat",batch="velocity_push")
+    public static void sustainedPushAndTrigger(GameTestHelper h) {
+        var c=core(h,SableLife.HEART.get(),3);
+        var m=mark(c,c.getBlockPos(),0,2);
+        displacementOnly(m);
+        m.edit("dispAxis",1,"");
+        m.edit("trigger",2,"");
+        m.edit("channel",1,"");
+        var body=PhysicsModuleSupport.frame(c,m).body();
+        var physics=SubLevelPhysicsSystem.get(h.getLevel()).getPipeline();
+        var start=new Vector3d(body.logicalPose().position());
+        var a=BlockPos.containing(start.x,start.y,start.z);
+        for(int z=-2;z<=2;z++){
+            for(int x=-1;x<=5;x++)h.getLevel().setBlockAndUpdate(a.offset(x,-1,z),Blocks.STONE.defaultBlockState());
+            for(int y=0;y<=3;y++)h.getLevel().setBlockAndUpdate(a.offset(5,y,z),Blocks.STONE.defaultBlockState());
+        }
+        activate(h,c);
+        c.wireless().programOutputs("test",java.util.Map.of(0,15));
+        for(int tick=2;tick<=83;tick++){
+            h.runAfterDelay(tick,()->{
+                physics.resetVelocity(body);
+                physics.addLinearAndAngularVelocity(body,new Vector3d(5,0,0),new Vector3d());
+            });
+        }
+        h.runAfterDelay(23,()->{
+            double dx=body.logicalPose().position().x()-start.x;
+            h.assertTrue(dx>1 && c.wireless().output(1)==0,"Approach "+dx);
+        });
+        h.runAfterDelay(50,()->{
+            double dx=body.logicalPose().position().x()-start.x;
+            h.assertTrue(Math.abs(dx-4)<.35 && c.wireless().output(1)==15,"Blocked "+dx+" output "+c.wireless().output(1));
+            c.wireless().programOutputs("test",java.util.Map.of());
+        });
+        h.runAfterDelay(55,()->{
+            h.assertTrue(c.wireless().output(1)==0,"Trigger off");
+            c.wireless().programOutputs("test",java.util.Map.of(0,15));
+        });
+        h.runAfterDelay(69,()->h.assertTrue(c.wireless().output(1)==0,"Restarted too soon"));
+        h.runAfterDelay(80,()->{
+            h.assertTrue(c.wireless().output(1)==15,"Did not rearm");
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="combat",batch="velocity_dual")
+    public static void simultaneousAndIndependent(GameTestHelper h) {
+        var c=core(h,SableLife.HEART.get(),3);
+        var m=mark(c,c.getBlockPos(),1,1);
+        m.edit("velLimit",0,"");
+        m.edit("sensorPower",6,"");
+        m.edit("velDisplacement",1,"");
+        m.edit("dispTime",4,"");
+        m.edit("dispAxis",1,"");
+        m.edit("dispPower",11,"");
+        m.edit("dispChannel",2,"");
+        h.assertTrue(!m.edit("dispChannel",1.5,"") && !m.edit("dispPower",16,""),"Invalid settings accepted");
+        var copy=VirtualModule.load(m.save());
+        h.assertTrue(ModuleConnections.endpoints(List.of(copy)).size()==2,"Missing channel link");
+        copy.wirelessChannelDeleted(0);
+        h.assertTrue(copy.value("sensorChannel")==0 && copy.value("dispChannel")==1,"Channel remapping");
+        var tag=m.save();
+        var old=tag.getCompound("Settings");
+        old.remove("velEnabled"); old.remove("dispChannel"); old.remove("dispPower");
+        var migrated=VirtualModule.load(VirtualModule.load(tag).save());
+        h.assertTrue(migrated.value("velEnabled")==0 && migrated.value("velDisplacement")==1
+                && migrated.value("dispChannel")==1 && migrated.value("dispPower")==6
+                && migrated.value("sensorChannel")==0,"582 migration");
+        activate(h,c);
+        java.util.function.BiConsumer<Integer,Integer> check=(v,d)->{
+            int a=c.wireless().output(0),b=c.wireless().output(1);
+            h.assertTrue(a==v && b==d,"Expected "+v+"/"+d+" got "+a+"/"+b);
+        };
+        h.runAfterDelay(3,()->check.accept(6,0));
+        h.runAfterDelay(9,()->{check.accept(6,11);m.edit("velEnabled",0,"");});
+        h.runAfterDelay(12,()->{check.accept(0,11);m.edit("velDisplacement",0,"");});
+        h.runAfterDelay(15,()->{check.accept(0,0);m.edit("velEnabled",1,"");});
+        h.runAfterDelay(19,()->{check.accept(6,0);m.edit("velDisplacement",1,"");});
+        h.runAfterDelay(21,()->check.accept(6,0));
+        h.runAfterDelay(26,()->{check.accept(6,11);m.edit("dispChannel",1,"");});
+        h.runAfterDelay(29,()->{check.accept(11,0);m.edit("dispChannel",0,"");});
+        h.runAfterDelay(32,()->{check.accept(6,0);m.edit("sensorChannel",0,"");m.edit("dispChannel",2,"");});
+        h.runAfterDelay(39,()->{check.accept(0,11);h.succeed();});
+    }
+
     @GameTest(template="combat",batch="velocity_axes")
     public static void rotatedLocalAndWorldSignals(GameTestHelper h) {
         var c = core(h,SableLife.HEART.get(),3);
@@ -138,13 +283,22 @@ public final class VelocitySensorGameTests {
         controller.getClass().getMethod("assemble").invoke(controller);
         h.assertTrue(dev.ryanhcode.sable.api.SubLevelHelper.getConnectedChain(root).size()>1,"Swivel did not create a logical child structure");
         var child = (ServerSubLevel)SubLevelHelper.getConnectedChain(root).stream().filter(part->part!=root).findFirst().orElseThrow();
-        for(int i=0;i<2;i++) {
+        for(int i=0;i<4;i++) {
             int ch=c.wireless().add();
             c.wireless().channel(ch).set(6,3);
             c.wireless().channel(ch).set(0,1);
         }
         var m=mark(c,child.getPlot().getCenterBlock(),7,1);
         var parent=mark(c,c.getBlockPos(),7,2);
+        var childDistance=mark(c,child.getPlot().getCenterBlock(),0,3);
+        var rootDistance=mark(c,c.getBlockPos(),0,4);
+        for(var d:List.of(childDistance,rootDistance)){
+            displacementOnly(d);
+            d.edit("dispTime",4,"");
+            d.edit("dispAxis",1,"");
+            d.edit("dispCompare",1,"");
+            d.edit("dispLimit",.15,"");
+        }
         m.edit("velLimit",60,"");
         parent.edit("velLimit",60,"");
         activate(h,c);
@@ -153,10 +307,13 @@ public final class VelocitySensorGameTests {
         h.runAfterDelay(9,()-> {
             h.assertTrue(c.wireless().output(0)==15 && c.wireless().output(1)==0,
                     "Child/root "+c.wireless().output(0)+"/"+c.wireless().output(1)+" angular "+child.latestAngularVelocity+" "+root.latestAngularVelocity);
+            h.assertTrue(c.wireless().output(2)==15 && c.wireless().output(3)==0,
+                    "Swivel face displacement child/root "+c.wireless().output(2)+"/"+c.wireless().output(3));
+            childDistance.anchors(List.of());
             m.anchors(List.of());
         });
         h.runAfterDelay(13,()->{
-            h.assertTrue(c.wireless().output(0)==0,"Missing mark left a signal");
+            h.assertTrue(c.wireless().output(0)==0 && c.wireless().output(2)==0,"Missing mark left a signal");
             h.succeed();
         });
     }

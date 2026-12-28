@@ -34,6 +34,7 @@ public final class WildEncounterMenu extends AbstractContainerMenu {
     private long deleteUntil;
     private CompoundTag clipboard;
     private int ruleRevision;
+    private final WildPresetMenu presets=new WildPresetMenu();
     private final List<String> biomes;
     private final boolean resumeConditions;
 
@@ -91,6 +92,7 @@ public final class WildEncounterMenu extends AbstractContainerMenu {
             if(status.equals("confirm_delete_blueprint"))status="";
         }
         var tag = WildEncounters.get(author.server).snapshot(dimension, selected);
+        presets.snapshot(tag);
         tag.putBoolean("Ready", true);
         tag.putBoolean("ResumeConditions",resumeConditions);
         tag.putBoolean("Available", BlueprintSpawns.available());
@@ -132,6 +134,16 @@ public final class WildEncounterMenu extends AbstractContainerMenu {
 
     public void action(Player player, String operation, String text) {
         if (author == null || !stillValid(player) || !BlueprintSpawns.available()) return;
+        if (operation.startsWith("preset_")) {
+            status=presets.action(author.server,operation.substring(7),text);
+            if (status.equals("preset_applied")) {
+                files=files();
+                selected=files.contains(selected)?selected:files.isEmpty()?"":files.getFirst();
+                ruleRevision++;
+            }
+            broadcastChanges();
+            return;
+        }
         // Bound nesting before either the legacy conditions editor or the current rules parser recurses.
         if ((operation.equals("conditions") || operation.endsWith("_rule")) && !AuthoringLimits.presetText(text)) return;
         if(java.util.Set.of("load_rule","toggle_rule","remove_rule","clear_rule","number_rule","save_rule","save_preview_rule","save_try_rule").contains(operation)){
@@ -221,7 +233,8 @@ public final class WildEncounterMenu extends AbstractContainerMenu {
             switch(operation){
                 case "load_rule" -> {
                     if(!BlueprintSpawns.files(author).contains(file))return;
-                    encounters.loadBlueprint(dimension,settings.getString("Previous"),file,settings.getBoolean("ActivateCore"));
+                    var previous=settings.getString("Previous");
+                    encounters.loadBlueprint(dimension,previous,file,settings.getBoolean("ActivateCore"));
                     files=files();
                     selected=file;
                     status="rule_loaded";
@@ -231,7 +244,11 @@ public final class WildEncounterMenu extends AbstractContainerMenu {
                     configure(encounters,file,rule,WildEncounters.Conditions.load(rule.getCompound("Conditions")));
                     status="saved";
                 }
-                case "remove_rule" -> status=encounters.removeRule(dimension,file)?"removed":"active";
+                case "remove_rule" -> {
+                    if (rule.getBoolean("Active")) {status="active";break;}
+                    encounters.removeRule(dimension,file);
+                    status="removed";
+                }
                 case "clear_rule" -> status=encounters.clearCurrent(dimension,file)?"clear_queued":"nothing_to_clear";
                 case "number_rule" -> {
                     var key=settings.getString("Field");
@@ -258,7 +275,8 @@ public final class WildEncounterMenu extends AbstractContainerMenu {
                 }
             }
             ruleRevision++;
-        }catch(IOException|RuntimeException|com.mojang.brigadier.exceptions.CommandSyntaxException failure){
+        }catch(IOException|RuntimeException|LinkageError|com.mojang.brigadier.exceptions.CommandSyntaxException failure){
+            ruleRevision++;
             status="error";
             error=failure.getMessage()==null?failure.getClass().getSimpleName():failure.getMessage();
             ruleRevision++;

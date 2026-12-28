@@ -967,11 +967,17 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     void openFootAreaSettings(Player player, UUID area) {
         openSettings(player, 5, true, area, null);
     }
+    public void openSettings(Player player, int page, boolean returnToPattern) {
+        openSettings(player,page,false,null,null,returnToPattern);
+    }
     private void openSettings(Player player, int page, boolean footAreas, UUID footAreaEditor, UUID footAreaReveal) {
+        openSettings(player,page,footAreas,footAreaEditor,footAreaReveal,false);
+    }
+    private void openSettings(Player player, int page, boolean footAreas, UUID footAreaEditor, UUID footAreaReveal, boolean returnToPattern) {
         if (!(level instanceof ServerLevel) || !canAccessEditor(player)) return;
         int initialPage = isControlCore() ? 0 : page;
         dev.sablelife.module.CoreEditorPosition.remember(this,player.getUUID(),dev.sablelife.module.CoreEditorPosition.Section.SETTINGS,initialPage);
-        player.openMenu(new SableLifeMenuProvider((id, inventory, ignored) -> new HeartSettingsMenu(id, inventory, this, initialPage, footAreas, footAreaEditor, footAreaReveal),
+        player.openMenu(new SableLifeMenuProvider((id, inventory, ignored) -> new HeartSettingsMenu(id, inventory, this, initialPage, footAreas, footAreaEditor, footAreaReveal,returnToPattern),
                 Component.translatable(isControlCore() ? "core.sablelife.redstone_settings" : canEdit(player) ? "menu.sablelife.heart"
                         : canToggleBreaking(player) ? "menu.sablelife.heart_live" : "menu.sablelife.heart_locked")));
     }

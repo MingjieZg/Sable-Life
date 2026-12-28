@@ -32,7 +32,7 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
     private boolean picking;
     private String searchText="", pickerText="";
     private EditBox search, name, pickerSearch;
-    private Button enabled, moveEnabled, addMove, copyMove, deleteMove, movePrev, moveNext, up, down, tabActions, tabRules, actionAdd, actionPrev, actionNext, statusHelp;
+    private Button moveEnabled, addMove, copyMove, deleteMove, movePrev, moveNext, up, down, tabActions, tabRules, actionAdd, actionPrev, actionNext, statusHelp;
     private Button conditions;
     private final List<Button> moveButtons=new ArrayList<>(), actionButtons=new ArrayList<>(), deletes=new ArrayList<>(), actionUps=new ArrayList<>(), actionDowns=new ArrayList<>(), pickerButtons=new ArrayList<>();
     private final List<EditBox> starts=new ArrayList<>(), durations=new ArrayList<>(), ruleInputs=new ArrayList<>();
@@ -240,11 +240,18 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
                 b.setTooltip(Tooltip.create(tr("folder_help")));
                 LifeUiStyle.bookmark(b,FolderLayout.COLORS[table.moveSet().folderColor(row.folder())]);
             }else{
-                b.setMessage(Component.literal(!picked.isEmpty()?(chosen(m)?"[✓] ":"[ ] "):m.config().id().equals(selected)?"▶ ":"").append(moveName(m))
-                        .append(" · ").append(m.priority()?tr("priority_short"):Component.literal("W"+(int)m.config().value("dispatchWeight")))
-                        .append(" / "+seconds(m.config().value("dispatchCooldown"))+"s"));
+                var label=Component.literal(!picked.isEmpty()?(chosen(m)?"[✓] ":"[ ] "):m.config().id().equals(selected)?"▶ ":"");
+                if (m.config().enabled()) {
+                    label.append(moveName(m)).append(" · ")
+                            .append(m.priority()?tr("priority_short"):Component.literal("W"+(int)m.config().value("dispatchWeight")))
+                            .append(" / "+seconds(m.config().value("dispatchCooldown"))+"s");
+                } else {
+                    label.append(tr("off_tag").copy().withColor(0xFF9999)).append(" ")
+                            .append(moveName(m).copy().withColor(0xBBBBBE));
+                }
+                b.setMessage(label);
                 b.setTooltip(Tooltip.create(moveStatus(m)));
-                LifeUiStyle.bookmark(b,ModuleCategory.SIGNAL.color);
+                LifeUiStyle.bookmark(b,m.config().enabled()?ModuleCategory.SIGNAL.color:0xFFC54B54);
             }
         }
     }
@@ -300,8 +307,9 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         ruleSlots = ruleFields.size() <= visibleRuleRows ? ruleFields.size()
                 : Math.max(1, (imageHeight - 45 - RULES_START_Y) / RULES_ROW_HEIGHT);
         super.init();moveButtons.clear();actionButtons.clear();deletes.clear();actionUps.clear();actionDowns.clear();starts.clear();durations.clear();ruleInputs.clear();ruleChoices.clear();applyButtons.clear();pickerButtons.clear();
-        button(tr("back"),imageWidth-65,7,55,18,this::onClose);
-        enabled=button(Component.empty(),imageWidth-153,7,82,18,()->{if(table!=null)PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId,snapshot.getInt("Revision"),tableId,"edit","enabled",table.enabled()?0:1,""));});
+        int toggleWidth = Math.min(82, rightWidth / 3);
+        int toggleX = rightX + rightWidth - toggleWidth;
+        button(tr("back"),toggleX,7,toggleWidth,18,this::onClose);
         foldersButton=button(Component.literal("≡"),leftWidth-17,33,18,16,this::openFolders);
         foldersButton.setTooltip(Tooltip.create(tr("folder_help")));
         search=input(9,33,leftWidth-29,40,tr("search"));search.setValue(searchText);search.setHint(tr("search"));search.setResponder(s->{searchText=s;movePage=0;});
@@ -319,9 +327,14 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         deleteMove=button(tr("delete"),13+2*third,imageHeight-23,third,17,()->{if(deleteUntil>ticks){send("delete",0,"");deleteUntil=0;}else deleteUntil=ticks+60;});
         up=button(Component.literal("↑"),leftWidth-38,52,18,13,()->reorderMove("up"));
         down=button(Component.literal("↓"),leftWidth-17,52,18,13,()->reorderMove("down"));
-        name=input(rightX,33,rightWidth-64,40,tr("name"));
-        moveEnabled=button(Component.empty(),imageWidth-68,32,29,18,()->{var m=current();if(m!=null)send("enabled",m.config().enabled()?0:1,"");});
-        applyButtons.add(button(Component.literal("✓"),imageWidth-35,32,25,18,this::applyName));
+        int confirmX = toggleX - 29;
+        name=input(rightX,33,confirmX-rightX-5,40,tr("name"));
+        applyButtons.add(button(Component.literal("✓"),confirmX,32,25,18,this::applyName));
+        moveEnabled=button(Component.empty(),toggleX,32,toggleWidth,18,()->{
+            var move=current();
+            if(move!=null)send("enabled",move.config().enabled()?0:1,"");
+        });
+        moveEnabled.setTooltip(Tooltip.create(tr("toggle_move")));
         int tabWidth = (rightWidth - 8) / 3;
         tabActions = button(tr("actions"), rightX, 54, tabWidth, 18, () -> selectTab(Tab.ACTIONS));
         tabRules = button(tr("timing"), rightX + tabWidth + 4, 54, tabWidth, 18, () -> selectTab(Tab.TIMING));
@@ -467,10 +480,12 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         var details=current==null?null:problemDetails(current);
         statusHelp.visible=!picking&&details!=null;statusHelp.active=statusHelp.visible;
         if(details!=null){statusHelp.setTooltip(Tooltip.create(details));var label=moveStatus(current);float scale=Math.min(.8f,Math.max(.3f,(rightWidth-18)/(float)Math.max(1,font.width(label))));statusHelp.setX(leftPos+rightX+Math.min(rightWidth-13,(int)Math.ceil(font.width(label)*scale)+4));}
-        enabled.active=editable;enabled.setMessage(tr(table!=null&&table.enabled()?"enabled":"disabled"));
         addMove.active=editable&&moves.size()<MoveSet.LIMIT;copyMove.active=addMove.active&&current!=null;deleteMove.active=editable&&current!=null;deleteMove.setMessage(tr(deleteUntil>ticks?"confirm":"delete"));up.active=down.active=editable&&current!=null&&picked.isEmpty();
         if(!picked.isEmpty())copyMove.active=deleteMove.active=false;
-        moveEnabled.active=editable&&current!=null;moveEnabled.setMessage(Component.literal(current!=null&&current.config().enabled()?"✓":"—"));moveEnabled.setTooltip(Tooltip.create(tr("toggle_move")));
+        moveEnabled.active=editable&&current!=null;
+        boolean on=current!=null&&current.config().enabled();
+        moveEnabled.setMessage(current==null ? Component.literal("—") : tr(on?"enabled":"disabled"));
+        LifeUiStyle.fill(moveEnabled,on ? 0xFF24583D : 0xFF88383E);
         name.active=editable&&current!=null;if(!name.isFocused())name.setValue(current==null?"":current.config().name());name.setHint(current==null?tr("name"):moveName(current));for(var b:applyButtons)b.active=editable&&current!=null;
         foldersButton.active=editable;
         updateMoveList();
@@ -540,7 +555,9 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         return any?details:null;
     }
     private Component moveStatus(MoveSet.Move move){
-        if(table==null||!table.enabled())return tr("disabled");if(runtime.hasUUID("Current")&&runtime.getUUID("Current").equals(move.config().id()))return tr("running");
+        if(table==null||!table.enabled())return tr("table_disabled");
+        if(!move.config().enabled())return tr("move_disabled");
+        if(runtime.hasUUID("Current")&&runtime.getUUID("Current").equals(move.config().id()))return tr("running");
         var rows=runtime.getList("Rows",10);for(int i=0;i<rows.size();i++){var r=rows.getCompound(i);if(r.hasUUID("Id")&&r.getUUID("Id").equals(move.config().id())){if(!r.getString("Status").equals("ready"))return tr(r.getString("Status"));if(r.getInt("Cooldown")>0)return Component.translatable("moveset.sablelife.cooldown_left",seconds(r.getInt("Cooldown")));}}return tr("ready");
     }
 
@@ -562,7 +579,8 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
             for(int i=0;i<actionSlots;i++){int n=actionPage*actionSlots+i;if(n>=current.actions().size())break;var a=current.actions().get(n);var target=target(a.module());int pitch=Math.max(3,(ch-5)/actionSlots),y=cy+3+i*pitch,x=cx+(int)(cw*a.start()/(double)length),end=cx+(int)(cw*a.end()/(double)length);g.fill(x,y,Math.max(x+2,end),y+Math.max(2,pitch-2),target==null?0xFF777777:ModuleCategory.of(target.type()).color);}
             if(runtime.hasUUID("Current")&&runtime.getUUID("Current").equals(selected)){int x=cx+(int)(cw*Math.min(1,runtime.getInt("Elapsed")/(double)length));g.fill(x,cy,x+1,cy+ch,0xFFFFFFFF);}
         }
-        text(g,moveStatus(current),leftPos+rightX,topPos+imageHeight-15,statusHelp.visible?rightWidth-18:rightWidth,0x81DDAE);
+        text(g,moveStatus(current),leftPos+rightX,topPos+imageHeight-15,statusHelp.visible?rightWidth-18:rightWidth,
+                table.enabled() && current.config().enabled() ? 0x81DDAE : 0xFF9999);
     }
     @Override protected void renderLabels(GuiGraphics g,int x,int y){}
     @Override public void render(GuiGraphics g,int x,int y,float partial){super.render(g,x,y,partial);renderTooltip(g,x,y);}

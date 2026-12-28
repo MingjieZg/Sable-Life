@@ -29,6 +29,14 @@ import java.util.*;
 
 @EventBusSubscriber(modid=SableLife.MOD_ID,bus=EventBusSubscriber.Bus.MOD,value=Dist.CLIENT)
 public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSettingsMenu> {
+    static final int BUTTON_GAP = 5;
+    private static final int FIELD_LEFT = 150;
+    private static final int FIELD_RIGHT = 320;
+    private static final int PAIR_WIDTH = (FIELD_RIGHT - FIELD_LEFT - BUTTON_GAP) / 2;
+    private static final int SECOND_LEFT = FIELD_LEFT + PAIR_WIDTH + BUTTON_GAP;
+    private static final int SECOND_WIDTH = FIELD_RIGHT - SECOND_LEFT;
+    private static final int INPUT_WIDTH = 292 - FIELD_LEFT - BUTTON_GAP;
+    private static final int LEFT_ACTION_WIDTH = FIELD_LEFT - 10 - BUTTON_GAP;
     private static final int BUTTON_HEIGHT = 16;
     private static final int FIELD_SPACING = 18;
     private static final int LIMB_CLEANUP_NOTE_Y = 90;
@@ -38,6 +46,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
     @SubscribeEvent public static void register(RegisterMenuScreensEvent event) { event.register(SableLife.SETTINGS_MENU.get(),HeartSettingsScreen::new); }
     private int page;
     private boolean pageInitialized;
+    private Button rocketSettings;
     private boolean footEditorOpened;
     private boolean controlCore;
     private String[] keys={};
@@ -144,7 +153,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
         }
         if (!controlCore && page == 6) layoutLimbCleanupNote();
         for(int i=0;i<keys.length;i++) {
-            final int n=i;int y=fieldY(i);var input=new EditBox(font,leftPos+150,topPos+y,textKey(keys[i])?135:85,16,tr(keys[i]));
+            final int n=i;int y=fieldY(i);var input=new EditBox(font,leftPos+150,topPos+y,textKey(keys[i])?INPUT_WIDTH:85,16,tr(keys[i]));
             if(keys[i].equals("name"))input.setTooltip(net.minecraft.client.gui.components.Tooltip.create(tr("name_help")));
             input.setMaxLength(keys[i].equals("ownerName")?16:keys[i].equals("name")?64:10);
             if (!textKey(keys[i])) {
@@ -167,7 +176,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
             sync();
             return;
         }
-        if(page==0&&!survival()){var heal=button(Component.empty(),150,177,170,()->edit("killHeal",menu.snapshot().getBoolean("killHeal")?0:1,""));LifeUiStyle.reverse(heal,heal::onPress);heal.setTooltip(Tooltip.create(tr("killHeal_help")));toggles.put("killHeal",heal);experienceMode=button(Component.empty(),100,105,44,this::switchExperience);experienceMode.setTooltip(Tooltip.create(tr("xp_units_help")));}
+        if(page==0&&!survival()){var heal=button(Component.empty(),150,177,170,()->edit("killHeal",menu.snapshot().getBoolean("killHeal")?0:1,""));LifeUiStyle.reverse(heal,heal::onPress);heal.setTooltip(Tooltip.create(tr("killHeal_help")));toggles.put("killHeal",heal);experienceMode=button(Component.empty(),100,105,FIELD_LEFT-100-BUTTON_GAP,this::switchExperience);experienceMode.setTooltip(Tooltip.create(tr("xp_units_help")));}
         if(page==1) {
             targetPriority=button(Component.empty(),150,31,170,()->minecraft.setScreen(new TargetPriorityScreen(this,(key,value)->edit(key,value,""))));
             targetPriority.setTooltip(Tooltip.create(tr("target_priority_help")));
@@ -175,14 +184,15 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
             for(int i=0;i<options.length;i++) {
                 String key=options[i];
                 int row=survival()?i+1:Math.max(1,i);
-                var b=button(Component.empty(),key.equals("miningDrops")?238:150,31+row*settingsStride(),170,()->toggleSetting(key,1));
+                var b=button(Component.empty(),key.equals("miningDrops")?SECOND_LEFT:FIELD_LEFT,31+row*settingsStride(),170,()->toggleSetting(key,1));
                 b.setHeight(Math.min(16,settingsStride()-2));
                 LifeUiStyle.reverse(b,()->toggleSetting(key,-1));
                 toggles.put(key,b);
-                if(key.equals("breaking") || key.equals("miningDrops"))b.setWidth(82);
+                if(key.equals("breaking"))b.setWidth(PAIR_WIDTH);
+                if(key.equals("miningDrops"))b.setWidth(SECOND_WIDTH);
                 if(key.equals("bossbar")){
-                    b.setWidth(82);
-                    bossAppearance=button(BossAppearanceScreen.tr("open"),238,b.getY()-topPos,82,
+                    b.setWidth(PAIR_WIDTH);
+                    bossAppearance=button(BossAppearanceScreen.tr("open"),SECOND_LEFT,b.getY()-topPos,SECOND_WIDTH,
                             ()->minecraft.setScreen(new BossAppearanceScreen(this)));
                     bossAppearance.setHeight(b.getHeight());
                     bossAppearance.setTooltip(Tooltip.create(BossAppearanceScreen.tr("open_help")));
@@ -190,7 +200,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
                 if(!key.equals("bossbar"))b.setTooltip(Tooltip.create(tr(key.equals("survivalInteraction")?"survivalInteraction_help":key.equals("forceChunkLoading")?"force_chunk_help":key.equals("breaking")?"protection_help":key.equals("explosion")?"explosion_help":key.equals("miningDrops")?"miningDrops_help":"lifeAttacks_help")));
             }
         }
-        if(page==1&&!survival())button(tr("limbCleanup_title"),10,imageHeight-44,134,()->showPage(6));
+        if(page==1&&!survival())button(tr("limbCleanup_title"),10,imageHeight-44,LEFT_ACTION_WIDTH,()->showPage(6));
         if(page==6){
             var toggle=button(Component.empty(),150,51,170,()->cycleLimbCleanupMode(1));
             LifeUiStyle.reverse(toggle,()->cycleLimbCleanupMode(-1));
@@ -224,20 +234,26 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
             immunityOpen.setTooltip(Tooltip.create(tr("immuneTime_help")));
         }
         if(page<=1&&!survival())button(tr("defense_open"),150,page==1?imageHeight-44:195,170,()->showPage(4));
-        if(page==0)button(tr("hit_particles_title"),10,survival()?169:195,134,()->showPage(HeartSettingsMenu.HIT_EFFECT_PAGE));
+        if(page==0)button(tr("hit_particles_title"),10,survival()?169:195,LEFT_ACTION_WIDTH,()->showPage(HeartSettingsMenu.HIT_EFFECT_PAGE));
         if(hitEffectPage()){
             hitParticles=button(Component.empty(),150,51,170,()->navigation(6));
             hitParticles.setTooltip(Tooltip.create(tr("hit_particles_help")));
         }
+        rocketSettings=null;
         if(page==2||page==3) {
-            pattern=button(Component.empty(),150,141,170,()->cyclePattern(1));LifeUiStyle.reverse(pattern,()->cyclePattern(-1));pattern.setTooltip(Tooltip.create(tr("pattern_help")));
+            if(page==2) {
+                var toggle=button(Component.empty(),FIELD_LEFT,123,PAIR_WIDTH,()->toggleSetting(DeathPresentation.FIREWORK,1));
+                LifeUiStyle.reverse(toggle,()->toggleSetting(DeathPresentation.FIREWORK,-1));
+                toggle.setTooltip(Tooltip.create(tr("rocket_help")));
+                toggles.put(DeathPresentation.FIREWORK,toggle);
+                rocketSettings=button(tr("rocket_settings"),SECOND_LEFT,123,SECOND_WIDTH,()->minecraft.setScreen(
+                        new DeathFireworkScreen(this,menu,(key,value)->edit(key,value,""),this::previewDeath)));
+            }
+            pattern=button(Component.empty(),150,141,170,this::openPattern);LifeUiStyle.reverse(pattern,this::openPattern);pattern.setTooltip(Tooltip.create(tr("pattern_help")));
             particle=button(Component.empty(),150,159,170,()->navigation(page==3?5:4));particle.setTooltip(Tooltip.create(tr(page==3?"vanish_help":"death_help")));
             soundRow(prefix()+"Sound",177);
-            int pairLeft = release.getX() - leftPos;
-            int pairRight = back.getX() + back.getWidth() - leftPos;
-            int pairWidth = (pairRight - pairLeft - 6) / 2;
-            restore=button(tr("restore"),pairLeft,31,pairWidth,()->{inputs.forEach(b->{b.setFocused(false);b.setTextColor(0xE0E0E0);});edit(prefix()+"Restore",0,"");});restore.setTooltip(Tooltip.create(tr("restore_help")));
-            preview=button(tr("preview"),pairRight-pairWidth,31,pairWidth,this::previewDeath);preview.setTooltip(Tooltip.create(tr(page==3?"vanish_help":"death_help")));
+            restore=button(tr("restore"),FIELD_LEFT,31,PAIR_WIDTH,()->{inputs.forEach(b->{b.setFocused(false);b.setTextColor(0xE0E0E0);});edit(prefix()+"Restore",0,"");});restore.setTooltip(Tooltip.create(tr("restore_help")));
+            preview=button(tr("preview"),SECOND_LEFT,31,SECOND_WIDTH,this::previewDeath);preview.setTooltip(Tooltip.create(tr(page==3?"vanish_help":"death_help")));
         }
         if(hitEffectPage()){
             sync();
@@ -281,7 +297,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
                 addonRows.add(new AddonRow(setting, null, toggle));
                 continue;
             }
-            var input = new EditBox(font, leftPos + 150, topPos + y, 136, BUTTON_HEIGHT, name);
+            var input = new EditBox(font, leftPos + 150, topPos + y, INPUT_WIDTH, BUTTON_HEIGHT, name);
             input.setMaxLength(25);
             input.setFilter(setting.kind() == CoreSetting.Kind.INTEGER
                     ? text -> text.matches("[+-]?[0-9]*") : text -> text.matches("[0-9eE.+-]*"));
@@ -482,10 +498,15 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
     private void apply(int i) { var input=inputs.get(i);if(!input.active)return;if(!valid(i)){input.setTextColor(0xFF7777);return;}edit(keys[i],textKey(keys[i])?0:Double.parseDouble(input.getValue()),textKey(keys[i])?input.getValue():"");input.setTextColor(0xE0E0E0);input.setFocused(false); }
     private void switchExperience(){for(int i=0;i<keys.length;i++)if(keys[i].equals("xp")&&inputs.get(i).isFocused()){if(!valid(i)){inputs.get(i).setTextColor(0xFF7777);return;}apply(i);}edit("xpLevels",menu.snapshot().getBoolean("xpLevels")?0:1,"");}
     private void previewDeath() { for(int i=0;i<inputs.size();i++)if(!valid(i)){inputs.get(i).setTextColor(0xFF7777);return;}for(int i=0;i<inputs.size();i++)apply(i);edit(prefix()+"Preview",0,""); }
-    private void cyclePattern(int direction) {
+    private void openPattern() {
         String key=prefix()+"Pattern";
-        VisualEffectPickerScreen.choose(this,tr(key),VisualEffectPickerScreen.range(6),
-                (int)menu.snapshot().getDouble(key),direction,id->tr("pattern_"+id),id->edit(key,id,""));
+        var data=menu.snapshot();
+        int selected=(int)data.getDouble(key);
+        var names=VisualEffectPickerScreen.range(6).stream().map(id->tr("pattern_"+id)).toList();
+        var stage=tr(page==3?"vanish_stage":survival()?"depleted_stage":"death_stage");
+        minecraft.setScreen(new VisualEffectPickerScreen(this,stage,names,selected,
+                id->{ if(id!=selected) edit(key,id,""); },new DeathPatternPreview(page==3,survival(),data),
+                ()->navigation(page==3?HeartSettingsMenu.VANISH_PATTERN_PARTICLES:HeartSettingsMenu.DEATH_PATTERN_PARTICLES)));
     }
     private void sync() {
         var data=menu.snapshot();boolean ready=data.getBoolean("Ready"),live=ready&&data.getBoolean("LiveControls");
@@ -537,6 +558,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
             if (!active) input.setFocused(false);
         }
         if(immunityOpen!=null)immunityOpen.active=live;
+        if(rocketSettings!=null) rocketSettings.active=live;
         toggles.forEach((key,b)->{
             boolean locked = key.equals("explosion") && data.getBoolean("ExplosionLocked");
             b.active = key.equals("forceChunkLoading") ? ready && data.getBoolean("ChunkLoadingEditable") : live && !locked;
@@ -577,6 +599,10 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
                 page = settingsPage(data.getInt("InitialPage"));
                 pageInitialized = true;
                 rebuildWidgets();
+                if (data.getBoolean("ReturnToPattern") && (page==2||page==3) && data.getBoolean("LiveControls")) {
+                    openPattern();
+                    return;
+                }
             }
         }
         sync();
@@ -611,7 +637,7 @@ public final class HeartSettingsScreen extends AbstractContainerScreen<HeartSett
             renderAddonLabels(g);
             return;
         }
-        label(g,controlCore?"redstone_settings":hitEffectPage()?"hit_particles_title":page==6?"limbCleanup_title":page==5?"crush_title":immunityPanel?"immunePanel":page==4?"defense_title":page==2?(survival()?"depleted_stage":"death_stage"):page==3?"vanish_stage":page==1?"target_priority_label":"title",34,page==2||page==3?158:page==1?134:230,0xD9C4ED);
+        label(g,controlCore?"redstone_settings":hitEffectPage()?"hit_particles_title":page==6?"limbCleanup_title":page==5?"crush_title":immunityPanel?"immunePanel":page==4?"defense_title":page==2?(survival()?"depleted_stage":"death_stage"):page==3?"vanish_stage":page==1?"target_priority_label":"title",34,page>=1&&page<=3?134:230,0xD9C4ED);
         for(int i=0;i<keys.length;i++){
             if (!inputs.get(i).visible) continue;
             int yLabel=fieldY(i)+4;

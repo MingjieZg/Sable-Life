@@ -118,7 +118,7 @@ public final class HeartBlueprintMapper implements SableBlueprintBlockMapper {
     }
 
     private static void mapMarks(CompoundTag module, BiFunction<CompoundTag, Boolean, CompoundTag> mapping) {
-        for (String key : List.of("Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "WatchedPart", ArmorWeakPoint.RECTANGLE_ANCHORS)) {
+        for (String key : List.of("Anchors", "ParticleAreaAnchors", "ParticlePointAnchors", "WatchedPart", VirtualModule.POWER_INPUT, ArmorWeakPoint.RECTANGLE_ANCHORS)) {
             if (!module.contains(key)) continue;
             boolean rectangle = key.equals(ArmorWeakPoint.RECTANGLE_ANCHORS);
             boolean stepPart = key.equals("Anchors") && VirtualModule.STEP_ASSIST.equals(module.getString("Type"));

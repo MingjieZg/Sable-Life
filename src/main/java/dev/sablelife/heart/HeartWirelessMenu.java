@@ -214,7 +214,7 @@ public final class HeartWirelessMenu extends AbstractContainerMenu {
         }
         if (field == 10) {
             if (!dev.sablelife.module.AuthoringRateLimit.allow(player, 5)) return false;
-            int added = heart.wireless().add(); if (added < 0) return false;
+            int added = heart.wireless().addInternalSequence(); if (added < 0) return false;
             selected = added; page = selected / rowCount; refresh(); sendAllDataToRemote(); return true;
         }
         if (heart.wireless().size() == 0 && field != 7) return false;

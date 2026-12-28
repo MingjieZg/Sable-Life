@@ -13,6 +13,7 @@ final class VelocitySensor {
     private static final String TYPE = "velocity_sensor";
     private static final Vec3 X = new Vec3(1,0,0), Y = new Vec3(0,1,0), Z = new Vec3(0,0,1);
     private final Map<UUID, Sample> samples = new HashMap<>();
+    private final Map<UUID, Window> windows = new HashMap<>();
     private final Set<UUID> warned = new HashSet<>();
     private List<VirtualModule> sensors;
     private HeartBlockEntity owner;
@@ -24,6 +25,7 @@ final class VelocitySensor {
         sensors = null;
         lastTick = Long.MIN_VALUE;
         samples.clear();
+        windows.clear();
         warned.clear();
     }
 
@@ -38,25 +40,77 @@ final class VelocitySensor {
         var trace = new HashMap<UUID,Map<Integer,Integer>>();
         for (var m : sensors) {
             try {
-                if (!heart.wireless().master() || !HeartModules.triggered(m,heart)
-                        || !"ready".equals(ModuleHealthPhase.channelStatus(m,heart,"sensorChannel"))) continue;
+                if (!heart.wireless().master() || !HeartModules.triggered(m,heart)) continue;
+                int speedChannel = readyChannel(m,heart,"velEnabled","sensorChannel");
+                int distanceChannel = readyChannel(m,heart,"velDisplacement","dispChannel");
+                if (speedChannel < 0 && distanceChannel < 0) continue;
                 var frame = PhysicsModuleSupport.frame(heart,m);
                 if (frame == null) continue;
                 var body = frame.body();
                 var sample = samples.computeIfAbsent(body.getUniqueId(), id -> new Sample());
                 sample.update(body,frame.rotation(),now);
-                if (sample.velocity == null) continue;
-                int power = strength(m,frame,sample.velocity,sample.turn);
-                if (power <= 0) continue;
-                int channel = (int)m.value("sensorChannel") - 1;
-                outputs.merge(channel,power,Math::max);
-                ChannelDiagnostics.record(trace,m.id(),channel,power);
+                if (speedChannel >= 0 && sample.velocity != null)
+                    emit(outputs,trace,m.id(),speedChannel,strength(m,frame,sample.velocity,sample.turn));
+                if (distanceChannel >= 0) {
+                    Vec3 point = PhysicsModuleSupport.origin(frame);
+                    if (sample.position == null || !Double.isFinite(point.lengthSqr())) continue;
+                    var window = windows.computeIfAbsent(m.id(), id -> new Window());
+                    var delta = window.push(now, body.getUniqueId(), frame.point(), point,
+                            (int)m.value("dispTime"), sample.velocity != null);
+                    if (delta != null)
+                        emit(outputs,trace,m.id(),distanceChannel,displacementStrength(m,delta));
+                }
             } catch (RuntimeException | LinkageError failure) {
                 if (warned.add(m.id())) LogUtils.getLogger().warn("Velocity sensor {} at {} could not sample its mark",m.id(),heart.getBlockPos(),failure);
             }
         }
+        if (!windows.isEmpty()) windows.values().removeIf(w -> w.tick != now);
         samples.values().removeIf(s -> s.tick != now);
         heart.wireless().programOutputs(TYPE,outputs,trace);
+    }
+
+    private static int readyChannel(VirtualModule m, HeartBlockEntity heart, String toggle, String key) {
+        if (m.value(toggle) != 1) return -1;
+        int number = (int)m.value(key);
+        return "ready".equals(ModuleHealthPhase.channelStatus(number,heart)) ? number - 1 : -1;
+    }
+
+    private static void emit(Map<Integer,Integer> outputs, Map<UUID,Map<Integer,Integer>> trace,
+                             UUID id, int channel, int power) {
+        if (power <= 0) return;
+        outputs.merge(channel,power,Math::max);
+        ChannelDiagnostics.record(trace,id,channel,power);
+    }
+
+    // Each sensor needs its own uninterrupted trigger history, even on a shared body.
+    static final class Window {
+        long tick = Long.MIN_VALUE;
+        private UUID body;
+        private Vec3 mark;
+        private Vec3[] history;
+        private int cursor, count;
+
+        Vec3 push(long now, UUID id, Vec3 local, Vec3 world, int ticks, boolean continuous) {
+            if (ticks < 1 || ticks > 200) return null;
+            if (history == null || history.length != ticks) {
+                history = new Vec3[ticks];
+                continuous = false;
+            }
+            if (!continuous || now != tick + 1 || !id.equals(body) || !local.equals(mark)) {
+                count = cursor = 0;
+                body = id;
+                mark = local;
+            }
+            tick = now;
+            Vec3 previous = history[cursor];
+            history[cursor] = world;
+            cursor = (cursor + 1) % ticks;
+            if (count < ticks) {
+                count++;
+                return null;
+            }
+            return world.subtract(previous);
+        }
     }
 
     private static final class Sample {
@@ -101,10 +155,26 @@ final class VelocitySensor {
             if (direction == 1 && component < 0 || direction == 2 && component > 0) return 0;
             speed = Math.abs(component);
         }
-        double threshold = m.value("velLimit");
-        if (!Double.isFinite(speed) || (m.value("velCompare") == 0 ? speed < threshold : speed > threshold)) return 0;
-        if (m.value("velOutput") == 0) return (int)m.value("sensorPower");
-        return (int)Math.round(15 * Math.min(1, speed / m.value("velFull")));
+        return output(m.value("sensorPower"), speed, m.value("velLimit"), m.value("velCompare") == 1,
+                m.value("velOutput"), m.value("velFull"));
+    }
+
+    static int displacementStrength(VirtualModule m, Vec3 delta) {
+        double distance = switch ((int)m.value("dispAxis")) {
+            case 0 -> delta.length();
+            case 1 -> delta.horizontalDistance();
+            case 2 -> Math.abs(delta.y);
+            default -> Double.NaN;
+        };
+        return output(m.value("dispPower"), distance, m.value("dispLimit"), m.value("dispCompare") == 0,
+                m.value("dispOutput"), m.value("dispFull"));
+    }
+
+    private static int output(double fixed, double value, double threshold, boolean below,
+                              double mode, double full) {
+        if (!Double.isFinite(value) || (below ? value > threshold : value < threshold)) return 0;
+        if (mode == 0) return (int)fixed;
+        return (int)Math.round(15 * Math.min(1, value / full));
     }
 
     private static Vec3 axis(PhysicsModuleSupport.Frame frame, int index) {
@@ -121,7 +191,7 @@ final class VelocitySensor {
 
     static List<Vec3> directions(PhysicsModuleSupport.Frame frame, VirtualModule m) {
         int index = (int)m.value("velAxis");
-        if (index == 0 || index == 7) return List.of();
+        if (m.value("velEnabled") == 0 || index == 0 || index == 7) return List.of();
         var a = axis(frame,index);
         return switch ((int)m.value("velDirection")) {
             case 1 -> List.of(a);

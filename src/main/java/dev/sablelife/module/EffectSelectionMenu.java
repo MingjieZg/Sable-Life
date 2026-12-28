@@ -39,6 +39,13 @@ public final class EffectSelectionMenu extends AbstractContainerMenu {
         }
     }
     private CorePresentation corePresentation;
+    private boolean returnToPattern;
+
+    public static EffectSelectionMenu pattern(int id, Inventory inventory, HeartBlockEntity heart, boolean removal) {
+        var menu=coreParticles(id,inventory,heart,removal?CorePresentation.REMOVAL:CorePresentation.DEATH);
+        menu.returnToPattern=true;
+        return menu;
+    }
 
     public static EffectSelectionMenu death(int id, Inventory inventory, HeartBlockEntity heart) {
         return coreParticles(id, inventory, heart, CorePresentation.DEATH);
@@ -92,7 +99,7 @@ public final class EffectSelectionMenu extends AbstractContainerMenu {
     @Override public boolean clickMenuButton(Player player, int button) {
         if (button != 0 || heart == null || !stillValid(player)) return false;
         if(arenaParent!=null){ArenaBuffMenu.open(player,heart,arenaParent,arenaGroup.id());return true;}
-        if(corePresentation!=null) { heart.openSettings(player, corePresentation.settingsPage); return true; }
+        if(corePresentation!=null) { heart.openSettings(player, corePresentation.settingsPage,returnToPattern); return true; }
         DashboardSelection.set(heart, player.getUUID(), movementParent==null?module.id():movementParent.id()); heart.openDashboard(player); return true;
     }
     @Override public void clicked(int slot, int button, ClickType type, Player player) {}

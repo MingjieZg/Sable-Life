@@ -34,11 +34,132 @@ public final class PatternGeometry {
     private static void arc(List<Stroke> out,double radius,double z,double offset,double span,int steps,double width,double alpha){
         for(int i=0;i<steps;i++)line(out,circle(offset+span*i/steps,radius,z),circle(offset+span*(i+1)/steps,radius,z),width,alpha);
     }
+    // All distances scale with the existing size control. Z points away from the marked face.
+    private static Vec3 dome(Vec3 point,double radius){
+        double distance=Math.hypot(point.x,point.y);
+        double angle=Math.min(1,distance)*Math.PI/2;
+        return point.scale(radius*Math.sin(angle)/Math.max(1e-9,distance)).add(0,0,radius*Math.cos(angle));
+    }
+    private static void experimental(List<Stroke> out,int pattern,double spin,double r,double w,double fade) {
+        switch(pattern) {
+            case 10 -> {
+                double pulse=.84+.16*Math.sin(spin*4);
+                for(int i=0;i<8;i++){
+                    double a=i*Math.PI/4, length=r*(i%4==0?1.45:i%2==0?.6:.37)*pulse;
+                    for(int j=0;j<8;j++)line(out,circle(a,length*j/8,0),circle(a,length*(j+1)/8,0),
+                            w*(8-j)*.45,fade*(1-j/8.));
+                }
+                for(int i=1;i<=5;i++)arc(out,r*i*.039,0,0,Math.TAU,24,w*3,fade*.82/i);
+            }
+            case 11 -> {
+                for(int i=0;i<6;i++)for(int j=0;j<36;j++){
+                    double f=j/36., a=i*Math.TAU/6+spin*2-5*f;
+                    line(out,circle(a,r*(.1+.9*f),r*(1-f)*.33),
+                            circle(a-5./36,r*(.1+.9*f+.025),r*(1-f-1./36)*.33),w*(3-2*f),fade*(1-f*f));
+                }
+                arc(out,r*.11,r*.33,0,Math.TAU,24,w*2,fade);
+            }
+            case 12 -> {
+                for(int i=0;i<66;i++){
+                    double a=2.399963*i, f=(i*.618+spin*(.55+i%5*.12))%1;
+                    double inner=.29+f*.59;
+                    line(out,circle(a,r*inner,0),circle(a,r*(inner+.12+i%6*.04),0),w*(.6+i%4*.28),fade*Math.sin(Math.PI*f));
+                }
+            }
+            case 13 -> {
+                for(int k=0;k<5;k++)for(int i=0;i<10;i++){
+                    double a=i*Math.TAU/10, z=k*.6*r, radius=r*(.31-.038*k)*(.93+.07*Math.sin(6*spin-k));
+                    var mid=circle(a,radius,z+.3*r);
+                    line(out,circle(a,r*.035,z),mid,w,fade*(1-.15*k));
+                    line(out,mid,circle(a,r*.035,z+.6*r),w,fade*(1-.15*k));
+                }
+            }
+            case 18 -> {
+                // Map a hexagonal disk to a hemisphere about the marked surface normal.
+                for(int q=-3;q<=3;q++)for(int s=-3;s<=3;s++){
+                    double x=.30*q,y=Math.sqrt(3)*.20*(s+q*.5);
+                    if(Math.hypot(x,y)>.93)continue;
+                    double glow=.72+.25*Math.sin(4*spin-7*Math.hypot(x,y));
+                    for(int i=0;i<6;i++){
+                        var a=circle(i*Math.PI/3,.186,0).add(x,y,0);
+                        var b=circle((i+1)*Math.PI/3,.186,0).add(x,y,0);
+                        Vec3 mid=dome(a.lerp(b,.5),r);
+                        line(out,dome(a,r),mid,w,fade*glow);
+                        line(out,mid,dome(b,r),w,fade*glow);
+                    }
+                }
+                arc(out,r,0,0,Math.TAU,64,w*1.4,fade);
+            }
+            case 14 -> {
+                for(int q=-2;q<=2;q++)for(int s=-2;s<=2;s++){
+                    double x=.33*q,y=.381*(s+q*.5);
+                    if(Math.hypot(x,y)>.82)continue;
+                    double glow=.55+.4*Math.sin(4*spin-7*Math.hypot(x,y));
+                    Vec3 c=new Vec3(x*r,y*r,0);
+                    for(int i=0;i<6;i++)line(out,circle(i*Math.PI/3,.204*r,0).add(c),
+                            circle((i+1)*Math.PI/3,.204*r,0).add(c),w*1.5,fade*glow);
+                }
+            }
+            case 15 -> {
+                // The picker has no world. Show a moving stepped silhouette.
+                double[] x={-.42,-.23,-.23,.15,.15,.42,.42,.15,.15,-.23,-.23,-.42};
+                double[] y={.18,.18,.38,.38,.18,.18,-.18,-.18,-.38,-.38,-.18,-.18};
+                for(int i=4;i>=0;i--){
+                    double shift=.85+.17*Math.sin(spin*3)-i*.43;
+                    for(int j=0;j<x.length;j++){
+                        int k=(j+1)%x.length;
+                        line(out,new Vec3(x[j]+shift,y[j],0).scale(r),new Vec3(x[k]+shift,y[k],0).scale(r),w*2,fade*(1-i*.2));
+                    }
+                }
+            }
+            case 16 -> {
+                var random=new Random((long)(spin*8));
+                Vec3 last=Vec3.ZERO;
+                for(int i=1;i<=32;i++){
+                    Vec3 next=i==32?new Vec3(0,0,3*r):new Vec3(random.nextGaussian()*.08,random.nextGaussian()*.12,i*3./32).scale(r);
+                    line(out,last,next,w*5,fade*.17);
+                    line(out,last,next,w*1.55,fade);
+                    if(i%5==0){
+                        Vec3 fork=next;
+                        for(int j=0;j<5;j++){
+                            var tip=fork.add(.04*r,(i%2==0?1:-1)*random.nextDouble()*.15*r,r*(.04+.11*random.nextDouble()));
+                            line(out,fork,tip,w,fade*(.7-.12*j));fork=tip;
+                        }
+                    }
+                    last=next;
+                }
+            }
+            case 17 -> {
+                for(int i=1;i<=5;i++)line(out,Vec3.ZERO,new Vec3(0,0,3*r),w*i*i,fade/(i*i));
+                for(int i=0;i<5;i++){
+                    double f=(spin*.48+i*.2)%1;
+                    arc(out,r*(.09+.09*f),3*r*f,0,Math.TAU,20,w,fade*Math.sin(Math.PI*f));
+                }
+            }
+        }
+    }
+
+    public static List<Stroke> outline(double size,double alpha){
+        var result=new ArrayList<Stroke>(4);
+        echo(result,size,0,alpha);
+        return result;
+    }
+    private static void echo(List<Stroke> out,double r,double x,double alpha) {
+        for(int j=0;j<4;j++){
+            double a=j*Math.PI/2+Math.PI/4;
+            line(out,circle(a,r*.63,0).add(x,0,0),circle(a+Math.PI/2,r*.63,0).add(x,0,0),.026*r,alpha);
+        }
+    }
+
     public static List<Stroke> strokes(int pattern,double age,int duration,double speed,double size){
-        if(pattern<0||pattern>=6||!Double.isFinite(age)||!Double.isFinite(size)||!Double.isFinite(speed)
+        if(pattern<0||(pattern>=6&&pattern<10)||pattern>18||!Double.isFinite(age)||!Double.isFinite(size)||!Double.isFinite(speed)
                 ||duration<1||age<0||age>=duration||size<.1||size>32||speed<.1||speed>8)return List.of();
         double t=age/duration,spin=age*.055*speed,fade=Math.min(1,age/Math.min(4,duration*.15)+.08)*Math.min(1,(1-t)*7);
         double width=Math.max(.012,size*.014);var out=new ArrayList<Stroke>();
+        if(pattern>=10) {
+            experimental(out, pattern, spin, size, width, fade);
+            return out;
+        }
         switch(pattern){
             case 0 -> { // Spirals contract into the muzzle, with short luminous tails.
                 for(int i=0;i<36;i++){

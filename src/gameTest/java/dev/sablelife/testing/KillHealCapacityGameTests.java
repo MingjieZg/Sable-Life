@@ -59,7 +59,7 @@ public final class KillHealCapacityGameTests {
   var originalIds=modules.all().stream().map(VirtualModule::id).toList();
   h.assertTrue(originalIds.size()==128,"Legacy module count changed");
   int limit=HeartModules.authoringLimit();
-  h.assertTrue(limit==256,"Unexpected default authoring capacity");
+  h.assertTrue(limit==512,"Unexpected default authoring capacity");
   for(int i=128;i<limit-1;i++)h.assertTrue(modules.add("item_display")!=null,"Module add stopped before configured limit");
 
   var player=author(h,core);

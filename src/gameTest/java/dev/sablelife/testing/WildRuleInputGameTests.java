@@ -110,12 +110,16 @@ public final class WildRuleInputGameTests {
     }
 
     private static void send(GameTestHelper h, WildEncounterMenu menu, ServerPlayer player, String operation, String text) {
-        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), h.getLevel().registryAccess());
+        send(menu,player,operation,text);
+    }
+
+    static void send(WildEncounterMenu menu, ServerPlayer player, String operation, String text) {
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), player.registryAccess());
         try {
             var request = new ModuleNetworking.Action(menu.containerId, 0, new UUID(0, 0), "wild_encounter", operation, 0, text);
             ModuleNetworking.Action.CODEC.encode(buffer, request);
             var received = ModuleNetworking.Action.CODEC.decode(buffer);
-            h.assertTrue(received.equals(request) && !buffer.isReadable(), "Rule packet did not round-trip");
+            if (!received.equals(request) || buffer.isReadable()) throw new AssertionError("Rule packet did not round-trip");
             menu.action(player, received.key(), received.text());
         } finally {
             buffer.release();

@@ -81,6 +81,13 @@ public final class AnchorTransfers {
     public static void replaced(ServerLevel level, BlockPos pos) {
         if (Sable.HELPER.getContaining(level, pos) == null) return;
         for (var heart : SableBodyProbe.findConnectedHearts(level, pos)) for (var module : heart.modules().all()) {
+            var input = module.powerInput();
+            var inputBody = input == null ? null : input.body(heart);
+            if (inputBody != null && input.position(inputBody).equals(pos)) {
+                module.powerInput(null);
+                heart.modules().changed();
+                heart.setChanged();
+            }
             var watched = module.watchedPart();
             var watchedBody = watched == null ? null : watched.body(heart);
             if (watchedBody != null && watched.position(watchedBody).equals(pos)) {
@@ -121,6 +128,10 @@ public final class AnchorTransfers {
     public static void released(HeartBlockEntity heart, Set<java.util.UUID> bodies) {
         boolean changed = false;
         for (var module : heart.modules().all()) {
+            if (module.powerInput() != null && bodies.contains(module.powerInput().bodyId())) {
+                module.powerInput(null);
+                changed = true;
+            }
             var watch = module.watchedPart();
             if (watch != null && bodies.contains(watch.bodyId())) {
                 module.watchedPart(null);
@@ -142,6 +153,10 @@ public final class AnchorTransfers {
     }
 
     private static boolean invalidate(VirtualModule module, VirtualModule.StoredAnchor stored) {
+        if (stored.group().equals(VirtualModule.POWER_INPUT)) {
+            module.powerInput(null);
+            return true;
+        }
         if (module.type().equals("move_set") && (stored.group().equals(MoveRules.DAMAGE_MARK)
                 || stored.group().equals(MoveRules.GROUND_MARK)))
             return replace(module, stored.group(), stored.index(), null);

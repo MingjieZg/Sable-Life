@@ -131,6 +131,15 @@ public final class VirtualModule {
     private boolean invalidated;
     private boolean detached;
     private ModuleAnchor watchedPart;
+    public static final String POWER_INPUT = "PowerInput";
+    // A present but empty list means the chosen input was lost. Never power from a fallback in that case.
+    private boolean customPower;
+    private ModuleAnchor powerInput;
+    public boolean customPower() { return customPower; }
+    public ModuleAnchor powerInput() { return powerInput; }
+    void powerInput(ModuleAnchor mark) { customPower = true; powerInput = mark; }
+    void resetPowerInput() { customPower = false; powerInput = null; }
+
     public ModuleAnchor watchedPart() { return watchedPart; }
     public void watchedPart(ModuleAnchor anchor) { watchedPart = anchor; }
     public boolean listensToPart() {
@@ -169,7 +178,7 @@ public final class VirtualModule {
     private final java.util.Map<String, ModuleParticles.Entry> particleProperties = new java.util.HashMap<>();
     public List<ModuleParticles.Entry> particleEntries() { return particles.stream().map(this::particleEntry).toList(); }
     public ModuleParticles.Entry particleEntry(String id) { return particleProperties.getOrDefault(id, new ModuleParticles.Entry(id, 0, 1F)); }
-    public static boolean supportsParticles(String type){return List.of("grab","freeze","surface_field","particles","flame","quake","ground_strike","pull","laser","slash","arrow","gun","mortar","homing").contains(type);}
+    public static boolean supportsParticles(String type){return List.of("ender_dodge","grab","freeze","surface_field","particles","flame","quake","ground_strike","pull","laser","slash","arrow","gun","mortar","homing").contains(type);}
     public boolean editParticle(String operation, String particle) { return editParticle(operation, particle, 0); }
     public boolean editParticle(String operation, String particle, double value) {
         if (!supportsParticles(type) || !ModuleParticles.valid(particle)) return false;
@@ -301,7 +310,8 @@ public final class VirtualModule {
         this(UUID.randomUUID(), TargetHealthSensor.canonical(type));
         // The loading constructor keeps historical defaults for saved modules missing these fields.
         switch (type) {
-            case "quake", "ground_strike", "homing", "laser", "mortar", "pull" ->
+            case "quake", "ground_strike", "homing", "laser", "mortar", "pull",
+                    "sensor", "navigation", "auto_facing", "linear_movement", MOB_MODEL, ALTITUDE ->
                     settings.putDouble("target", ModuleTargets.CHOICES.indexOf("all"));
             case "grab" -> settings.putDouble("grabTarget", 2);
             case "freeze" -> settings.putDouble("freezeTarget", 2);
@@ -365,6 +375,10 @@ public final class VirtualModule {
             settings.putString("chargeSound","minecraft:entity.warden.sonic_charge");settings.putString("blastSound","minecraft:entity.generic.explode");
         }
         if(type.equals("slash"))settings.putString("flightSound","minecraft:entity.player.attack.sweep");
+        if (type.equals("ender_dodge")) {
+            editParticle("add", "minecraft:portal");
+            settings.putString("dodgeAudio", DODGE_SOUND);
+        }
         if(type.equals("grab")){editParticle("add","minecraft:crit");editParticle("duration","minecraft:crit",.6);}
         if(type.equals("freeze")){editParticle("add","minecraft:snowflake");editParticle("duration","minecraft:snowflake",.6);editParticle("size","minecraft:snowflake",.75);}
         if (type.equals("pulse")) {settings.putString("sound", "minecraft:entity.warden.sonic_boom");for(var stage:List.of("Center","Wave")){var child=new VirtualModule("particles");child.editParticle("add",stage.equals("Center")?"minecraft:sonic_boom":"minecraft:electric_spark");movementParticles.put(stage,child);}}
@@ -426,6 +440,7 @@ public final class VirtualModule {
     public List<StoredAnchor> storedAnchors() {
         var result = new ArrayList<StoredAnchor>();
         if (source != null) result.add(new StoredAnchor("ImportSource", 0, source));
+        if (powerInput != null) result.add(new StoredAnchor(POWER_INPUT, 0, powerInput));
         if (watchedPart != null) result.add(new StoredAnchor("WatchedPart", 0, watchedPart));
         for (int i = 0; i < anchors.size(); i++) result.add(new StoredAnchor("Anchors", i, anchors.get(i)));
         if (type.equals("particles")) for (int i = 0; i < particlePointAnchors.size(); i++)
@@ -435,6 +450,7 @@ public final class VirtualModule {
         return List.copyOf(result);
     }
     public boolean replaceStoredAnchor(String group, int index, ModuleAnchor anchor) {
+        if (group.equals(POWER_INPUT) && index == 0 && powerInput != null) { powerInput(anchor); return true; }
         if (group.equals("WatchedPart")) { if (watchedPart == null) return false; watchedPart = anchor; return true; }
         if (group.equals("ImportSource")) { if (source == null) return false; source = anchor; return true; }
         var values = switch (group) {
@@ -522,6 +538,37 @@ public final class VirtualModule {
     public CompoundTag lootSamples() { return lootSamples.copy(); }
     public void lootSamples(CompoundTag tag) { lootSamples = tag.copy(); importData.putBoolean("TableMode", false); }
     void importSound(String key, String value) { settings.putString(key, value); }
+    private static final String DODGE_SOUND = "minecraft:entity.enderman.teleport";
+
+    // Older versions kept inactive editor contents behind Off (0) and Default (1).
+    // Keep those selections separate from the active lists when importing them.
+    private void loadDodgeEffects(CompoundTag saved) {
+        int visual = saved.contains("dodgeParticles") ? saved.getInt("dodgeParticles") : 1;
+        int sound = saved.contains("dodgeSound") ? saved.getInt("dodgeSound") : 1;
+        var inactive = saved.getCompound("InactiveDodgeEffects").copy();
+        if (visual != 2) {
+            if (!particles.isEmpty()) {
+                inactive.put("Particles", ModuleParticles.save(particles));
+                inactive.put("ParticleProperties", ModuleParticles.saveEntries(particleEntries()));
+            }
+            particles.clear();
+            particleProperties.clear();
+            if (visual != 0) editParticle("add", "minecraft:portal");
+        }
+        if (sound != 2) {
+            if (hasSoundTimeline("dodgeAudio") || !saved.getString("dodgeAudio").isEmpty())
+                inactive.put("Audio", soundTimeline("dodgeAudio").save());
+            soundTimelines.remove("dodgeAudio");
+            settings.putString("dodgeAudio", sound == 0 ? "" : DODGE_SOUND);
+        }
+        if (!inactive.isEmpty()) settings.put("InactiveDodgeEffects", inactive);
+    }
+
+    private dev.sablelife.sound.ProjectileAudio projectileAudio;
+    public dev.sablelife.sound.ProjectileAudio projectileAudio() {
+        if (projectileAudio == null) projectileAudio = dev.sablelife.sound.ProjectileAudio.from(this);
+        return projectileAudio;
+    }
     private CompoundTag soundTimelines = new CompoundTag();
     public boolean hasSoundTimeline(String key) { return soundTimelines.contains(key); }
     public boolean soundKey(String key) { return ModuleFields.forType(type).stream().anyMatch(f -> f.key().equals(key) && f.choices().equals(List.of("library"))); }
@@ -533,7 +580,7 @@ public final class VirtualModule {
         else if (ModuleFields.find(type,key+"Volume")!=null) { volume=value(key+"Volume");radius=value(key+"Radius"); }
         return dev.sablelife.sound.SoundTimeline.legacy(key,text(key),volume,pitch,radius);
     }
-    public void soundTimeline(String key, dev.sablelife.sound.SoundTimeline timeline) { if(soundKey(key)) soundTimelines.put(key,timeline.save()); }
+    public void soundTimeline(String key, dev.sablelife.sound.SoundTimeline timeline) { if(soundKey(key)) { soundTimelines.put(key,timeline.save()); projectileAudio=null; } }
     public boolean hasSound(String key) { return soundTimeline(key).audible(); }
     /** A known preset has a known schema; do not retain unrelated hidden payload groups. */
     public void sanitizeImportedAuthoring() {
@@ -541,12 +588,14 @@ public final class VirtualModule {
         for(var field:ModuleFields.forType(type))if(field.choices().equals(List.of("library"))&&soundTimelines.contains(field.key()))
             sounds.put(field.key(),dev.sablelife.sound.SoundTimeline.load(soundTimelines.getCompound(field.key())).save());
         soundTimelines=sounds;
+        projectileAudio=null;
         if(!List.of("arrow","gun","mortar","homing","ground_strike","item_display","summoned_weapon",SENSOR_MINE).contains(type))projectileItem=new CompoundTag();
         if(!List.of("wireless_redstone","damage_accumulation","sensor","hit_counter").contains(type))redBlue=new CompoundTag();
         else {var frequencies=new CompoundTag();for(var key:List.of("Red","Blue"))if(redBlue.contains(key))frequencies.put(key,redBlue.get(key).copy());redBlue=frequencies;}
         if(!type.equals("loot"))lootSamples=new CompoundTag();
         else {var samples=new CompoundTag();for(int i=0;i<27;i++)for(var prefix:List.of("Slot","Chance","Weight")){var key=prefix+i;if(lootSamples.contains(key))samples.put(key,lootSamples.get(key).copy());}lootSamples=samples;}
         impactField(null);summonAttack(null);facingSensor(null);soundLink(null);
+        if(type.equals("velocity_sensor"))settings.putDouble("dispChannel",0);
         if(type.equals("contact_sensor") || type.equals("velocity_sensor") || type.equals("sound_sensor") || type.equals(SENSOR_MINE))settings.putDouble("sensorChannel",0);
         if(type.equals("hit_counter")){settings.putDouble("hitChannel",0);hitSource(null,0);}
         if (type.equals(MOB_MODEL)) settings.putDouble("pilotChannel",0);
@@ -590,6 +639,8 @@ public final class VirtualModule {
     public boolean hasText(String key) { return settings.contains(key, Tag.TAG_STRING); }
     private java.util.Set<String> soundIds=java.util.Set.of();
     java.util.Set<String> soundIds(){return soundIds;}
+    private java.util.Set<String> blockedSounds=java.util.Set.of();
+    java.util.Set<String> blockedSounds(){return blockedSounds;}
 
     public String text(String key) { return settings.getString(key); }
     boolean sequenceResetFollowsMode() {
@@ -625,6 +676,10 @@ public final class VirtualModule {
         if(type.equals("navigation"))for(String direction:TargetNavigation.DIRECTIONS){String key="navigation"+direction+"Channel";int output=(int)value(key);if(output>index){settings.putDouble(key,output==index+1?0:output-1);changed=true;}}
         if(type.equals("signal_turn"))for(String direction:ModuleSignalTurn.DIRECTIONS){int output=(int)value(direction+"Channel");if(output>index){settings.putDouble(direction+"Channel",output==index+1?0:output-1);changed=true;}}
         if(type.equals("wireless_redstone")){int output=(int)value("redstoneChannel");if(output>index){settings.putDouble("redstoneChannel",output==index+1?0:output-1);changed=true;}}
+        if (type.equals("velocity_sensor")) {
+            int output=(int)value("dispChannel");
+            if(output>index){settings.putDouble("dispChannel",output==index+1?0:output-1);changed=true;}
+        }
         if(type.equals("sensor")||type.equals("contact_sensor") || type.equals("velocity_sensor") || type.equals("sound_sensor")||type.equals(SENSOR_MINE)){int output=(int)value("sensorChannel");if(output>index){settings.putDouble("sensorChannel",output==index+1?0:output-1);changed=true;}}
         if (type.equals("damage_accumulation")) {
             int output=(int)value("accumChannel");
@@ -673,11 +728,30 @@ public final class VirtualModule {
     }
 
     public boolean edit(String key, double value, String text) {
-        if (type.equals("sound_sensor") && SoundCategories.KEY.equals(key)) {
-            if (!SoundCategories.valid(value,text)) return false;
+        projectileAudio=null;
+        if (type.equals("ender_dodge") && key.equals("dodgePick")) {
+            if (!text.isEmpty() || !Double.isFinite(value) || value != Math.rint(value)
+                    || value < 0 || value > DodgeDirections.ALL) return false;
+            int mask = (int)value;
+            for (int i=0; i<DodgeDirections.LEGACY.size(); i++)
+                settings.putDouble(DodgeDirections.LEGACY.get(i), (mask >> i) & 1);
+            settings.putDouble("dodgeExtra", mask >> 4);
+            return true;
+        }
+        if ((key.equals("dodgeExtra") && type.equals("ender_dodge") || key.equals("displayAlways") && type.equals(LIGHT_SOURCE))
+                && (!Double.isFinite(value) || value != Math.rint(value) || !text.isEmpty()
+                    || value < 0 || value > (key.equals("displayAlways") ? 1 : 1023))) return false;
+        if (type.equals("sound_sensor") && (SoundCategories.KEY.equals(key) || SoundCategories.EDIT.equals(key))) {
+            boolean mixed=SoundCategories.EDIT.equals(key);
+            if (mixed ? !SoundCategories.validMix(value,text) : !SoundCategories.valid(value,text)) return false;
+            String blocked=mixed?text.substring(text.indexOf('|')+1):"";
+            if (mixed) text=text.substring(0,text.indexOf('|'));
+            if (blocked.isEmpty()) settings.remove(SoundCategories.BLOCKED);
+            else settings.putString(SoundCategories.BLOCKED,blocked);
+            blockedSounds=blocked.isEmpty()?java.util.Set.of():java.util.Set.copyOf(java.util.List.of(blocked.split(",")));
             for(int i=0;i<SoundCategories.LEGACY.size();i++)
                 settings.putDouble(SoundCategories.LEGACY.get(i), ((int)value>>i)&1);
-            settings.putDouble(key, (int)value & ~15);
+            settings.putDouble(SoundCategories.KEY, ((int)value & ~15) | (mixed?SoundCategories.MIX:0));
             if (text.isEmpty()) settings.remove("hearIds"); else settings.putString("hearIds",text);
             soundIds=text.isEmpty()?java.util.Set.of():java.util.Set.copyOf(java.util.List.of(text.split(",")));
             return true;
@@ -791,7 +865,7 @@ public final class VirtualModule {
                         return true;
                     }
                     if (!text.isEmpty() || value < field.min() || value > field.max()
-                            || (field.choice() || key.equals("sensorChannel") || key.equals("sensorPower") || key.equals("pilotChannel") || key.equals("dodgeChannel") || key.equals("watchChannel") || key.equals("watchStrength") || ChatControl.supports(type)) && value != Math.rint(value)) return false;
+                            || (field.choice() || key.equals("sensorChannel") || key.equals("sensorPower") || key.equals("dispChannel") || key.equals("dispPower") || key.equals("pilotChannel") || key.equals("dodgeChannel") || key.equals("watchChannel") || key.equals("watchStrength") || ChatControl.supports(type)) && value != Math.rint(value)) return false;
                 }
                 if (ModuleFields.arenaText(key)) {
                     if (text.length() > ModuleFields.ARENA_ANNOUNCEMENT_LENGTH
@@ -889,6 +963,11 @@ public final class VirtualModule {
         else if (interactionDyeSample != 0) tag.putInt(INTERACTION_DYE_TAG, interactionDyeSample);
         if (interactionUsesStock) tag.putBoolean(INTERACTION_USES_STOCK, true);
         var savedSettings = settings.copy();
+        // Older readers also play the editor contents in mode 2, including empty lists.
+        if (type.equals("ender_dodge")) {
+            savedSettings.putDouble("dodgeParticles", 2);
+            savedSettings.putDouble("dodgeSound", 2);
+        }
         if (type.equals("hover_anchor")) savedSettings.putDouble("hoverRotation", value("hoverRotation"));
         if (type.equals("armor")) savedSettings.putDouble("armorWholeBody", value("armorWholeBody"));
         if (type.equals("sequence") && sequenceResetFollowsMode()) savedSettings.putBoolean(SEQUENCE_RESET_FOLLOWS_CHANNEL, true);
@@ -897,6 +976,11 @@ public final class VirtualModule {
         for (var step : sequence) { var row = new CompoundTag(); row.putBoolean("Wait", step.waiting()); row.putInt("Channel", step.channel()); row.putInt("Power", step.power()); row.putInt("Ticks", step.ticks()); steps.add(row); }
         if (!steps.isEmpty()) tag.put("Sequence", steps);
         tag.put("ImportData", importData.copy()); if (source != null) tag.put("ImportSource", source.save());
+        if (customPower) {
+            var input = new ListTag();
+            if (powerInput != null) input.add(powerInput.save());
+            tag.put(POWER_INPUT, input);
+        }
         if (watchedPart != null) { var part = new ListTag(); part.add(watchedPart.save()); tag.put("WatchedPart", part); }
         var list = new ListTag();
         // Keep the original armor mark in its existing save slot, regardless of the selected face shape.
@@ -963,7 +1047,8 @@ public final class VirtualModule {
         if (module.type.equals("particles") && !saved.contains("trail", Tag.TAG_ANY_NUMERIC))
             module.settings.putDouble("trail", 1);
         // New modules default Off; old modules lacking this field historically checked collisions.
-        if (module.type.equals("auto_facing") && !saved.contains("facingCollision", 99))
+        if ((module.type.equals("auto_facing") || module.type.equals(RelativeFollow.TYPE))
+                && !saved.contains("facingCollision", Tag.TAG_ANY_NUMERIC))
             module.settings.putDouble("facingCollision", 1);
         if (module.type.equals("signal_turn") && !saved.contains("turnCollision", Tag.TAG_ANY_NUMERIC))
             module.settings.putDouble("turnCollision", 1);
@@ -992,6 +1077,8 @@ public final class VirtualModule {
                 }
             }
         }
+        if (module.type.equals(LIGHT_SOURCE) && !saved.contains("displayAlways"))
+            module.settings.putDouble("displayAlways",0);
         if (!datapack) for (var field : ModuleFields.forType(module.type)) if (saved.contains(field.key())) {
             if (field.key().equals(SoundCategories.KEY)) continue;
             if (ArenaBattleTitle.isTemplate(field.key()) && !saved.contains(field.key(), Tag.TAG_STRING)) continue;
@@ -1002,6 +1089,14 @@ public final class VirtualModule {
                 double choice = saved.getDouble(field.key());
                 if (choice == 0 || choice == 1) module.settings.putDouble(field.key(), choice);
             } else module.edit(field.key(), saved.getDouble(field.key()), ModuleFields.textInput(field.key()) ? saved.getString(field.key()) : "");
+        }
+        // 582 used one shared output and displacement replaced speed while active.
+        if (module.type.equals("velocity_sensor") && !saved.contains("velEnabled")
+                && module.value("velDisplacement") == 1) {
+            module.settings.putDouble("velEnabled", 0);
+            module.settings.putDouble("dispChannel", module.value("sensorChannel"));
+            module.settings.putDouble("dispPower", module.value("sensorPower"));
+            module.settings.putDouble("sensorChannel", 0);
         }
         if (module.type.equals("visual_shockwave") && module.value("shockPattern")==HeatHaze.PATTERN) {
             // The old camera-facing sheet was 84% as wide as it was tall.
@@ -1015,9 +1110,16 @@ public final class VirtualModule {
             module.settings.putDouble("spriteHeight", module.value("spriteSize"));
         if (module.type.equals("sound_sensor")) {
             // Legacy masks only contain the four individual switches. Never widen old listeners.
+            // Earlier sensors heard creative players. New sensors save an explicit zero.
+            if (!saved.contains("hearCreative")) module.settings.putDouble("hearCreative", 1);
             double extra=saved.getDouble(SoundCategories.KEY);
-            if (!SoundCategories.valid(extra,saved.getString("hearIds"))
-                    || !module.edit(SoundCategories.KEY, ((int)extra & ~15) | (SoundCategories.mask(module)&15),saved.getString("hearIds"))) {
+            boolean mixed=((int)extra & SoundCategories.MIX)!=0;
+            String ids=saved.getString("hearIds");
+            String blocked=saved.getString(SoundCategories.BLOCKED);
+            double bits=extra-(mixed?SoundCategories.MIX:0);
+            if (!(mixed ? SoundCategories.validMix(bits,ids+"|"+blocked) : SoundCategories.valid(bits,ids))
+                    || !module.edit(mixed?SoundCategories.EDIT:SoundCategories.KEY, ((int)bits & ~15) | (SoundCategories.mask(module)&15),
+                            mixed?ids+"|"+blocked:ids)) {
                 module.edit(SoundCategories.KEY,0,"");
                 com.mojang.logging.LogUtils.getLogger().warn("Invalid Sound Sensor filter on module {}",module.id());
             }
@@ -1108,9 +1210,10 @@ public final class VirtualModule {
         module.lootSamples = tag.getCompound("LootSamples").copy();
         module.importData = tag.getCompound("ImportData").copy();
         if(module.type.equals("flame")||module.type.equals("surface_field"))module.particles.clear();
-        if(module.type.equals("freeze")||module.type.equals("grab")){module.particles.clear();module.particleProperties.clear();}
+        if(module.type.equals("freeze")||module.type.equals("grab")||module.type.equals("ender_dodge")){module.particles.clear();module.particleProperties.clear();}
         module.particles.addAll(ModuleParticles.load(tag.getList("Particles", 8)));
         for (var e : ModuleParticles.loadEntries(tag.getList("ParticleProperties", 10), module.particles)) module.particleProperties.put(e.id(), e);
+        if (module.type.equals("ender_dodge")) module.loadDodgeEffects(saved);
         if(module.type.equals("flame")&&!tag.contains("FlameParticleSelectionVersion")){
             module.particles.clear();module.particleProperties.clear();
             String particle=saved.getDouble("flameVisual")==1?"minecraft:soul_fire_flame":"minecraft:flame";
@@ -1127,6 +1230,11 @@ public final class VirtualModule {
             if (ModuleEffects.valid(effect)) module.effects.add(new ModuleEffects.Entry(effect,
                     saved.contains("effectTicks") ? Math.clamp((int) saved.getDouble("effectTicks"), 0, 1200) : 60,
                     saved.contains("effectLevel") ? Math.clamp((int) saved.getDouble("effectLevel"), 1, 5) : 1));
+        }
+        if (tag.contains(POWER_INPUT)) {
+            var input = tag.getList(POWER_INPUT, 10);
+            module.powerInput(input.size() == 1 && input.getCompound(0).contains("Offset", 4)
+                    ? ModuleAnchor.load(input.getCompound(0)) : null);
         }
         var watched = tag.getList("WatchedPart", 10);
         if (!watched.isEmpty() && (module.type.equals("part_break") || module.type.equals("damage_accumulation")))

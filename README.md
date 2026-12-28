@@ -6,7 +6,7 @@ Downloads, screenshots and the full gameplay description are available on [Curse
 
 ## Current Source Version
 
-**0.1.576** (development snapshot for Minecraft 1.21.1)
+**0.1.600** (development snapshot for Minecraft 1.21.1)
 
 [0.1.518 以来的中文更新清单](docs/UPDATE_0.1.320_TO_CURRENT.md#未发布) · [Changes since 0.1.518](docs/UPDATE_0.1.320_TO_CURRENT_EN.md#unreleased) · [Stress-test results](docs/TEST_REPORTS.md)
 

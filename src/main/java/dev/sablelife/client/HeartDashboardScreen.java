@@ -333,6 +333,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
     private static final String ADD_OUTPUT_ROW = "__add_output_face";
     private static final ModuleFields.Field NAVIGATION_POINT_FIELD = new ModuleFields.Field(
             MarkingSessions.NAVIGATION_POINT, 0, 0, 0, 1, List.of("facing_world"));
+    private Button powerMark, powerPreview;
     private Button add, toggle, trigger, remove, mark, preview, channelApply, previousParameters, nextParameters, previousModules, nextModules;
     private EditBox name, channel;
     private CompoundTag snapshot = new CompoundTag();
@@ -562,6 +563,14 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         trigger = button(Component.empty(), detailX, triggerY(), detailWidth - 89, () -> chooseTrigger(1));
         LifeUiStyle.reverse(trigger, () -> chooseTrigger(-1));
         edits.add(trigger);
+        int powerWidth = Math.min(78, (detailWidth - 10) / 4);
+        powerMark = button(tr("power_mark"), detailX + detailWidth - powerWidth * 2 - 5, triggerY(), powerWidth,
+                () -> action("mark", VirtualModule.POWER_INPUT, 0, ""));
+        LifeUiStyle.reverse(powerMark, () -> {
+            if (selected() != null && selected().customPower()) action("mark", VirtualModule.POWER_INPUT, -1, "");
+        });
+        powerPreview = button(tr("power_preview"), detailX + detailWidth - powerWidth, triggerY(), powerWidth,
+                () -> action("preview", VirtualModule.POWER_INPUT, 0, ""));
         hurtSettings = button(tr("hurt_settings"), imageWidth - 94, triggerY(), 83, () -> { var m=selected(); if(m!=null) minecraft.setScreen(new HurtSettingsScreen(menu,minecraft.player.getInventory(),title,m.id())); });
         samples = button(tr("samples"), detailX, triggerY(), detailWidth, () -> action("samples", "", 0, ""));
         channel = new EditBox(font, leftPos + imageWidth - 94, topPos + triggerY() + 1, 47, 16, tr("channel"));
@@ -602,7 +611,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         return String.format(Locale.ROOT, "%.2f", value);
     }
     private static boolean channelInteger(String key) {
-        return key.equals(ModuleFields.SEQUENCE_RESET_CHANNEL) || key.equals("dodgeChannel") || key.equals("sensorChannel")
+        return key.equals(ModuleFields.SEQUENCE_RESET_CHANNEL) || key.equals("dodgeChannel") || key.equals("sensorChannel") || key.equals("dispChannel")
                 || key.equals("ownerSuccess") || key.equals("ownerFailure");
     }
     private static boolean twoDigitInteger(String key) {
@@ -703,6 +712,10 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         if(m.type().equals("wireless_redstone")&&m.value("redstoneStrengthMode")==2&&List.of("redstoneInvert","redstoneMode","redstonePulse").contains(field.key()))return;
         if(field.key().equals("summonAttack")){minecraft.setScreen(new SurfaceFieldPickerScreen(this,modules,m.summonAttackId(),indexValue->action("edit","summonAttack",indexValue,""),ModuleSummonedWeapon.ATTACKS,"summonAttack"));return;}
         if(field.key().equals("impactArea")){minecraft.setScreen(new SurfaceFieldPickerScreen(this,modules,m.impactFieldId(),indexValue->action("edit","impactArea",indexValue,"")));return;}
+        if (field.key().equals("dodgeDirections")) {
+            minecraft.setScreen(new DodgeDirectionsScreen(this,m,snapshot.getInt("Revision")));
+            return;
+        }
         if (field.key().equals(SoundCategories.KEY)) {
             minecraft.setScreen(new SoundCategoriesScreen(this,m,snapshot.getInt("Revision")));
             return;
@@ -973,6 +986,8 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         var nextFields = m == null ? List.<ModuleFields.Field>of() : ModuleFields.forType(m.type());
         if (m != null && m.type().equals("message_display"))
             nextFields = nextFields.stream().filter(field -> field.key().equals("messageEditor")).toList();
+        if (m != null && ModuleFields.find(m.type(),"flybySound") != null && !m.hasSound("flybySound"))
+            nextFields = nextFields.stream().filter(f -> !f.key().equals("flybyDistance") && !f.key().equals("flybySpeed")).toList();
         if(m!=null){var soundKeys=ModuleFields.forType(m.type()).stream().filter(f->f.choices().equals(List.of("library"))).map(ModuleFields.Field::key).toList();
             nextFields=nextFields.stream().filter(f->!soundKeys.stream().anyMatch(key->f.key().equals(key+"Volume")||f.key().equals(key+"Radius"))
                 && !(List.of("sound","trigger_sound").contains(m.type())&&List.of("volume","pitch").contains(f.key()))&&!f.key().equals("bgmVolume")).toList();}
@@ -1007,6 +1022,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             }).toList());
             if (mode == 2) lightFields.add(LIGHT_TIMELINE_FIELD);
             if (mode != 0) lightFields.sort(Comparator.comparingInt(field -> switch (field.key()) {
+                case "displayAlways" -> -1;
                 case "lightMode" -> 0;
                 case "lightBlinkPeriod", "lightTimeline" -> 1;
                 case "lightColor", "lightLoop" -> 2;
@@ -1048,7 +1064,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                     case "target","facingRange","lineOfSight" -> !sensor;
                     case "followHeight","followForward","followRight","followSpeed","followTolerance","followSlide" -> position;
                     case "followUp" -> position && m.value("followHeight") != 0;
-                    case "facingHorizontal","facingVertical","facingSpeed" -> m.value("followMode") != 0;
+                    case "facingHorizontal","facingVertical","facingSpeed","facingCollision" -> m.value("followMode") != 0;
                     case "watchStrength" -> m.value("watchPower") == 0;
                     case "watchCooldown" -> m.value("watchOutput") != 0;
                     default -> true;
@@ -1106,12 +1122,28 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         if(m!=null)nextFields=nextFields.stream().filter(f->ProjectileTracer.visible(m,f.key())).toList();
         if (m != null && m.type().equals(VirtualModule.SENSOR_MINE))
             nextFields = nextFields.stream().filter(field -> ModuleFields.mineFieldVisible(m, field.key())).toList();
-        if (m != null && m.type().equals("velocity_sensor")) nextFields = nextFields.stream().filter(f -> switch (f.key()) {
-            case "velDirection" -> m.value("velAxis") >= 1 && m.value("velAxis") <= 6;
-            case "velFull" -> m.value("velOutput") == 1;
-            case "sensorPower" -> m.value("velOutput") == 0;
-            default -> true;
-        }).toList();
+        if (m != null && m.type().equals("ender_dodge")) {
+            nextFields = nextFields.stream().filter(f -> switch (f.key()) {
+                case "dodgeLeft","dodgeRight","dodgeForward","dodgeBack","dodgeExtra" -> false;
+                case "dodgeSource","dodgeOffset","dodgeFace" -> dev.sablelife.module.DodgeDirections.hasTarget(m);
+                case "dodgeDistance" -> dev.sablelife.module.DodgeDirections.hasSelf(m);
+                default -> true;
+            }).toList();
+        }
+        if (m != null && m.type().equals("velocity_sensor")) {
+            boolean displacement = m.value("velDisplacement") == 1;
+            boolean speed = m.value("velEnabled") == 1;
+            nextFields = nextFields.stream().filter(f -> switch (f.key()) {
+                case "dispAxis", "dispTime", "dispCompare", "dispLimit", "dispOutput", "dispChannel" -> displacement;
+                case "dispFull" -> displacement && m.value("dispOutput") == 1;
+                case "dispPower" -> displacement && m.value("dispOutput") == 0;
+                case "velAxis", "velCompare", "velLimit", "velOutput", "sensorChannel" -> speed;
+                case "velDirection" -> speed && m.value("velAxis") >= 1 && m.value("velAxis") <= 6;
+                case "velFull" -> speed && m.value("velOutput") == 1;
+                case "sensorPower" -> speed && m.value("velOutput") == 0;
+                default -> true;
+            }).toList();
+        }
         if(m!=null&&m.type().equals("contact_sensor"))nextFields=nextFields.stream().filter(f->ContactSensorQuery.visible(m,f.key())).toList();
         if(m!=null&&m.type().equals("blueprint_spawn"))nextFields=nextFields.stream().filter(f->!f.key().equals("spawnEvent")).toList();
         if(m!=null&&m.type().equals("arena")) {
@@ -1241,7 +1273,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                 boolean announcement = exists && ModuleFields.textInput(field.key());
                 box.setWidth(announcement ? applyX - inputX - 4 : exists && field.key().equals("phaseChannel") ? 40 : applyX - inputX - 32);
                 boolean checkbox = exists && (ContactSensorQuery.checkbox(field.key())
-                        || List.of("dodgeLeft", "dodgeRight", "dodgeForward", "dodgeBack").contains(field.key())
+                        || field.key().equals("displayAlways") && VirtualModule.LIGHT_SOURCE.equals(m.type())
                         || field.key().equals("targetMultiple") && !m.type().equals("homing") || List.of(
                         "hitboxProvokeMobs", "hitboxRetaliateAgainstWhitelisted", "shockReverse",
                         "fieldBurn", "slashIgnite", "slashBlockable", "arrowFaceCamera", ModuleFields.MELEE_DISABLE_SHIELD,
@@ -1375,6 +1407,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                                 : tr("choice_" + field.choiceKey((int) m.value(field.key())));
                         if (field.key().equals("spriteTexture") && m.value("spriteTexture")==SpriteVisual.CUSTOM && !m.text("spriteId").isEmpty())
                             label=Component.literal(m.text("spriteId"));
+                        if (field.key().equals("dodgeDirections")) label=Component.translatable("dashboard.sablelife.dodgeCount", Integer.bitCount(dev.sablelife.module.DodgeDirections.active(m)));
                         if (field.key().equals(SoundCategories.KEY)) label=SoundCategoriesScreen.summary(m);
                         if (omittedDisplay && List.of("displayItem", "projectile").contains(field.key()))
                             label = ProjectileItemMenu.oversizedModelLabel();
@@ -1455,6 +1488,23 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         if(hurtSettings.visible) hurtSettings.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("hurt.sablelife.summary", Component.translatable("hurt.sablelife.mode_"+(int)m.value("hurtMode")), String.format(Locale.ROOT,"%.2f",m.value("hurtCooldown")/20))));
         if(m!=null&&m.type().equals("surface_field")){trigger.visible=channel.visible=channelApply.visible=hurtSettings.visible=mark.visible=preview.visible=false;}
         if(m!=null&&m.type().equals("part_break")&&m.listensToPart())trigger.visible=channel.visible=channelApply.visible=hurtSettings.visible=false;
+        boolean power = trigger.visible && usable && m.value("trigger") == 1;
+        powerMark.visible = powerPreview.visible = power;
+        trigger.setWidth(power ? powerMark.getX() - trigger.getX() - 5 : detailWidth - 89);
+        if (power) {
+            channel.visible = channelApply.visible = false;
+            var row = snapshot.getList("Modules", 10).getCompound(modules.indexOf(m));
+            boolean valid = row.contains("PowerSource");
+            var pos = net.minecraft.core.BlockPos.of(row.getLong("PowerOffset"));
+            var info = valid ? Component.translatable("dashboard.sablelife.power_info",
+                    tr("power_" + row.getString("PowerSource")), pos.toShortString(), row.getInt("PowerLevel"))
+                    : tr("power_mark_invalid");
+            powerMark.active = editable && trigger.active;
+            powerPreview.active = valid;
+            LifeUiStyle.fill(powerMark, !m.customPower() ? 0 : valid ? 0xFF24583D : 0xFF803535);
+            powerMark.setTooltip(Tooltip.create(info.copy().append("\n").append(tr("power_help"))));
+            powerPreview.setTooltip(Tooltip.create(info));
+        }
         preview.setMessage(tr("preview")); preview.active = usable && (bgm || TargetCastOrigin.targeted(m) || m.type().equals("arena") && m.arenaCenter() != null || !m.anchors().isEmpty());
         preview.setTooltip(null);
         if (m != null && m.type().equals(VirtualModule.SENSOR_MINE))

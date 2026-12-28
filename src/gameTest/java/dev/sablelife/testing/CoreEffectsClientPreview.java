@@ -87,9 +87,19 @@ public final class CoreEffectsClientPreview {
                     .map(net.minecraft.client.gui.components.Button.class::cast)
                     .filter(button -> button.getMessage().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents text
                             && text.getKey().equals("dashboard.sablelife.back")).findFirst().orElseThrow();
-            if (restore.getY() != preview.getY() || restore.getWidth() != preview.getWidth()
-                    || restore.getX() != release.getX() || preview.getX() + preview.getWidth() != back.getX() + back.getWidth()
-                    || restore.getX() + restore.getWidth() >= preview.getX())
+            int gap=back.getX()-release.getX()-release.getWidth();
+            if (page==2) {
+                var settings=effectButton("rocketSettings");
+                var toggle=panel.children().stream().filter(net.minecraft.client.gui.components.Button.class::isInstance)
+                        .map(net.minecraft.client.gui.components.Button.class::cast)
+                        .filter(b->b!=settings && b.getY()==settings.getY()).findFirst().orElseThrow();
+                if(toggle.getX()!=restore.getX() || toggle.getWidth()!=restore.getWidth() || settings.getX()!=preview.getX()
+                        || settings.getX()-toggle.getX()-toggle.getWidth()!=gap || settings.getX()+settings.getWidth()!=back.getX()+back.getWidth())
+                    throw new AssertionError("Firework controls misaligned");
+            }
+            if (restore.getY() != preview.getY() || preview.getWidth() - restore.getWidth() != 1
+                    || restore.getX() != effectButton("pattern").getX() || preview.getX() + preview.getWidth() != back.getX() + back.getWidth()
+                    || preview.getX()-restore.getX()-restore.getWidth()!=gap)
                 throw new AssertionError("Restore or Preview is misaligned");
         }
         private net.minecraft.client.gui.components.Button effectButton(String name) throws ReflectiveOperationException {

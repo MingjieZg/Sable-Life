@@ -1,5 +1,7 @@
 package dev.sablelife.attack;
 
+import dev.sablelife.sound.FlightEmitter;
+import dev.sablelife.sound.ProjectileAudio;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.item.ItemStack;
@@ -53,7 +55,17 @@ public final class ModuleArrow extends Arrow implements AttackHitCredit.MoveProj
     public ModuleArrow(Level level, double x, double y, double z, ItemStack arrow, ItemStack weapon) {
         this(SableLife.MODULE_ARROW.get(), level); setPos(x, y, z);
     }
+    private FlightEmitter flightAudio;
+    @Override public void startSeenByPlayer(net.minecraft.server.level.ServerPlayer player) {
+        super.startSeenByPlayer(player);
+        if (flightAudio != null) flightAudio.watch(player,this);
+    }
+    @Override public void stopSeenByPlayer(net.minecraft.server.level.ServerPlayer player) {
+        if (flightAudio != null) flightAudio.leave(player,this);
+        super.stopSeenByPlayer(player);
+    }
     public void configure(VirtualModule module) {
+        flightAudio = FlightEmitter.of(module.projectileAudio(),true);
         impactConfig=module.impactFieldId()==null?null:VirtualModule.load(module.save());fieldBlockSpent=false;fieldVictims.clear();
         entityData.set(APPEARANCE, module.projectileItem(level().registryAccess()));
         entityData.set(FACE_CAMERA,module.value("arrowFaceCamera")==1);
@@ -150,6 +162,7 @@ public final class ModuleArrow extends Arrow implements AttackHitCredit.MoveProj
         }
     }
     @Override public void addAdditionalSaveData(CompoundTag tag) {
+        if (flightAudio != null) flightAudio.save(tag);
         super.addAdditionalSaveData(tag);
         if(impactConfig!=null)tag.put("ImpactConfig",impactConfig.save());
         tag.putBoolean("FieldBlockSpent",fieldBlockSpent);var victims=new net.minecraft.nbt.ListTag();fieldVictims.stream().limit(64).forEach(id->victims.add(net.minecraft.nbt.NbtUtils.createUUID(id)));tag.put("FieldVictims",victims);
@@ -163,6 +176,7 @@ public final class ModuleArrow extends Arrow implements AttackHitCredit.MoveProj
         if (customLandingSound) tag.put("ModuleLandingSound", landingSound.save());
     }
     @Override public void readAdditionalSaveData(CompoundTag tag) {
+        flightAudio = FlightEmitter.of(ProjectileAudio.load(tag),true);
         super.readAdditionalSaveData(tag);
         impactConfig=tag.contains("ImpactConfig")?VirtualModule.load(tag.getCompound("ImpactConfig")):null;fieldBlockSpent=tag.getBoolean("FieldBlockSpent");fieldVictims.clear();
         var victims=tag.getList("FieldVictims",11);for(int i=0;i<Math.min(64,victims.size());i++)try{fieldVictims.add(net.minecraft.nbt.NbtUtils.loadUUID(victims.get(i)));}catch(IllegalArgumentException ignored){}
@@ -192,6 +206,10 @@ public final class ModuleArrow extends Arrow implements AttackHitCredit.MoveProj
         dev.sablelife.module.SurfaceFieldImpact.projectile(this,impactConfig,hit,getDeltaMovement());
     }
     @Override protected void onHitBlock(BlockHitResult hit) {
+        if (flightAudio != null) {
+            flightAudio.impact(this,hit.getLocation());
+            flightAudio=null;
+        }
         recordTracerImpact(hit);
         emitSurfaceField(hit);
         suppressNativeLanding = customLandingSound;
@@ -205,6 +223,10 @@ public final class ModuleArrow extends Arrow implements AttackHitCredit.MoveProj
         super.playSound(sound, volume, pitch);
     }
     @Override protected void onHitEntity(EntityHitResult hit) {
+        if (flightAudio != null) {
+            flightAudio.impact(this,hit.getLocation());
+            flightAudio=null;
+        }
         recordTracerImpact(hit);
         emitSurfaceField(hit);
         resolvingEntityImpact = true;

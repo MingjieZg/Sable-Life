@@ -14,7 +14,11 @@ public final class NumericWheelSteps {
     public static double module(String type,String key,double scale,double minimum){
         if (type.equals("visual_shockwave") && key.startsWith("heat")) return .1;
         if (key.startsWith("sprite")) return key.equals("spriteRoll") ? 1 : .05;
-        if (type.equals("velocity_sensor")) return key.equals("velLimit") || key.equals("velFull") ? .1 : 1;
+        if (type.equals("velocity_sensor")) return switch (key) {
+            case "dispTime" -> .05;
+            case "velLimit", "velFull", "dispLimit", "dispFull" -> .1;
+            default -> 1;
+        };
         if (type.equals("sound_sensor") || type.equals("chat_sensor") || type.equals("change_owner")) return scale == 20 ? .05 : 1;
         if (type.equals(VirtualModule.MOB_MODEL)) {
             if (key.startsWith("modelScale") || key.equals("pilotMultiplier") || key.startsWith("hitbox")) return .05;
@@ -28,7 +32,7 @@ public final class NumericWheelSteps {
         if(type.equals("wireless_redstone")&&key.equals("redstoneBufferTime"))return 1;
         if (type.equals("target_state_sensor") || type.equals("relative_follow"))
             return scale == 20 ? .05 : key.equals("followTolerance") ? .05 : key.startsWith("follow") ? .25 : 1;
-        if (type.equals("ender_dodge")) return scale == 20 ? .05 : key.equals("dodgeDistance") ? .5 : 1;
+        if (type.equals("ender_dodge")) return scale == 20 ? .05 : Set.of("dodgeDistance","dodgeOffset","dodgeMax").contains(key) ? .5 : 1;
         if (type.equals(VirtualModule.STEP_ASSIST)) return scale == 20 || key.equals(ModuleFields.STEP_EXTRA) ? .05 : .25;
         if (type.equals("altitude_control")) return switch (key) {
             case "altPeriod", "altTolerance", "altAmplitude", "altRise", "altFall", "altAccel" -> .1;

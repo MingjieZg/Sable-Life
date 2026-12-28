@@ -25,7 +25,11 @@ public final class ModuleConnections {
  public static List<Endpoint> endpoints(List<VirtualModule> modules){
   var result=new ArrayList<Endpoint>();for(var m:modules){
    int trigger=(int)m.value("trigger");if(trigger==2||trigger==3)endpoint(result,m,(int)m.value("channel")+1,trigger==3,false,"trigger");
-   String key=switch(m.type()){case "wireless_redstone"->"redstoneChannel";case "target_state_sensor"->"watchChannel";case "sensor","contact_sensor","velocity_sensor","sound_sensor"->"sensorChannel";case "signal_logic"->"logicChannel";case "hit_counter"->"hitChannel";case "damage_accumulation"->"accumChannel";default->"";};
+   String key=switch(m.type()){case "wireless_redstone"->"redstoneChannel";case "target_state_sensor"->"watchChannel";case "sensor","contact_sensor","sound_sensor"->"sensorChannel";case "signal_logic"->"logicChannel";case "hit_counter"->"hitChannel";case "damage_accumulation"->"accumChannel";default->"";};
+   if(m.type().equals("velocity_sensor")){
+    if(m.value("velEnabled")==1)endpoint(result,m,(int)m.value("sensorChannel"),false,true,"sensorChannel");
+    if(m.value("velDisplacement")==1)endpoint(result,m,(int)m.value("dispChannel"),false,true,"dispChannel");
+   }
    if(!key.isEmpty())endpoint(result,m,(int)m.value(key),false,true,key);
    if(m.type().equals("chat_sensor"))for(var r:m.chatRules().rows())endpoint(result,m,r.channel(),false,true,"chat");
    if(m.type().equals("change_owner"))for(var ownerKey:List.of("ownerSuccess","ownerFailure"))endpoint(result,m,(int)m.value(ownerKey),false,true,"owner");

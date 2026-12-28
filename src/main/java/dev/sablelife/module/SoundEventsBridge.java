@@ -45,6 +45,33 @@ public final class SoundEventsBridge {
         }
     }
 
+    // Vanilla passes a player on press but null on the scheduled release. Keep
+    // only creative activations for momentary switches, never the player itself.
+    private static final Map<ServerLevel,Map<net.minecraft.core.BlockPos,net.minecraft.world.level.block.Block>>
+            creativeSwitches=new WeakHashMap<>();
+
+    private static boolean creativeRelease(ServerLevel level, VanillaGameEvent event) {
+        var type=event.getVanillaEvent();
+        if (!type.is(GameEvent.BLOCK_ACTIVATE) && !type.is(GameEvent.BLOCK_DEACTIVATE)) return false;
+        var pos=net.minecraft.core.BlockPos.containing(event.getEventPosition());
+        var switches=creativeSwitches.get(level);
+        var previous=switches==null?null:switches.remove(pos);
+        if (type.is(GameEvent.BLOCK_DEACTIVATE)) {
+            return previous!=null && event.getCause()==null && level.hasChunkAt(pos)
+                    && level.getBlockState(pos).is(previous);
+        }
+        if (event.getCause() instanceof Player player && player.isCreative() && level.hasChunkAt(pos)) {
+            var block=level.getBlockState(pos).getBlock();
+            if (block instanceof net.minecraft.world.level.block.BasePressurePlateBlock
+                    || block instanceof net.minecraft.world.level.block.ButtonBlock) {
+                var active=creativeSwitches.computeIfAbsent(level, ignored->new LinkedHashMap<>());
+                if(active.size()>=1024)active.remove(active.keySet().iterator().next());
+                active.put(pos,block);
+            }
+        }
+        return false;
+    }
+
     private static void vanilla(VanillaGameEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level) || !level.getServer().isSameThread()) return;
         var type = event.getVanillaEvent();
@@ -82,7 +109,7 @@ public final class SoundEventsBridge {
             }
         } else return;
         if ((bit==STEPS || bit==INSTRUMENT) && !(event.getCause() instanceof LivingEntity))return;
-        emit(level,event.getCause(),event.getEventPosition(),bit,null);
+        emit(level,event.getCause(),event.getEventPosition(),bit,null,bit==USE && creativeRelease(level,event));
     }
 
     private static void jump(LivingEvent.LivingJumpEvent event) {
@@ -100,6 +127,39 @@ public final class SoundEventsBridge {
             emit(level,attacker,attacker.position(),ATTACK,null);
     }
 
+    // Player.playSound sends a positional event with no entity. Keep the emitter only
+    // during this synchronous call, without guessing from nearby players.
+    private record PlayerSound(Player player, net.minecraft.sounds.SoundEvent sound) {}
+    private static final ThreadLocal<PlayerSound> emitting = new ThreadLocal<>();
+    public static void withPlayerSound(Player player, net.minecraft.sounds.SoundEvent sound, Runnable play) {
+        if (!(player.level() instanceof ServerLevel level) || !level.getServer().isSameThread()
+                || rawListeners.getOrDefault(level, Set.of()).isEmpty()) {
+            play.run();
+            return;
+        }
+        var previous = emitting.get();
+        emitting.set(new PlayerSound(player, sound));
+        try {
+            play.run();
+        } finally {
+            if (previous == null) emitting.remove();
+            else emitting.set(previous);
+        }
+    }
+
+    // Some blocks add chimes or use custom sounds whose IDs do not end in ".step".
+    private static final ThreadLocal<Player> walking = new ThreadLocal<>();
+    public static void withSneakingStep(Player player, Runnable play) {
+        var previous = walking.get();
+        walking.set(player);
+        try {
+            play.run();
+        } finally {
+            if (previous == null) walking.remove();
+            else walking.set(previous);
+        }
+    }
+
     private static void sound(PlayLevelSoundEvent event) {
         if(!(event.getLevel() instanceof ServerLevel level) || !level.getServer().isSameThread()
                 || event.getSound()==null || !(event.getNewVolume()>0))return;
@@ -107,29 +167,68 @@ public final class SoundEventsBridge {
         if(raw==null || raw.isEmpty())return;
         int category=sourceBit(event.getSource());
         String id=event.getSound().value().getLocation().toString();
-        if(event instanceof PlayLevelSoundEvent.AtPosition at)emit(level,null,at.getPosition(),category,id);
-        else if(event instanceof PlayLevelSoundEvent.AtEntity at){
-            if(at.getEntity() instanceof Player player){
-                if(player.isShiftKeyDown() && event.getSound().value().getLocation().getPath().endsWith(".step"))return;
-                // A mod can attach a HOSTILE sound directly to a player. Keep the
-                // original ID for explicit filters, but don't report a hostile mob.
-                if(event.getSource()==SoundSource.HOSTILE)category=sourceBit(SoundSource.PLAYERS);
-            }
-            emit(level,at.getEntity(),at.getEntity().position(),category,id);
+        Entity actor;
+        Vec3 position;
+        if (event instanceof PlayLevelSoundEvent.AtPosition at) {
+            position = at.getPosition();
+            var current = emitting.get();
+            actor = current != null && current.player().level() == level
+                    && current.sound().getLocation().equals(event.getSound().value().getLocation())
+                    && current.player().position().equals(position) ? current.player() : null;
+        } else if (event instanceof PlayLevelSoundEvent.AtEntity at) {
+            actor = at.getEntity();
+            position = actor.position();
+        } else return;
+        if (actor instanceof Player player) {
+            if (player.isShiftKeyDown() && (id.endsWith(".step") || walking.get() == player)) return;
+            if (event.getSource()==SoundSource.HOSTILE) category=sourceBit(SoundSource.PLAYERS);
         }
+        emit(level,actor,position,category,id);
+    }
+
+    // Some mods send positional player sounds outside Player.playSound. Use the
+    // position only for exclusions, never to grant an owner-only match.
+    private static Player positionalPlayer(ServerLevel level, Vec3 at) {
+        Player best=null;
+        double nearest=Double.POSITIVE_INFINITY;
+        for (var player:level.players()) {
+            if (player.isRemoved() || player.isSpectator()) continue;
+            double dy=at.y-player.getY();
+            if (dy < -0.125 || dy > player.getBbHeight()+0.125) continue;
+            double dx=at.x-player.getX(), dz=at.z-player.getZ();
+            double distance=dx*dx+dz*dz;
+            if (distance>0.09 || distance>nearest) continue;
+            if (distance==nearest && best!=null && !best.isCreative()) continue;
+            nearest=distance;
+            best=player;
+        }
+        return best;
     }
 
     private static void emit(ServerLevel level, Entity cause, Vec3 position, int bit, String id) {
+        emit(level,cause,position,bit,id,false);
+    }
+
+    private static void emit(ServerLevel level, Entity cause, Vec3 position, int bit, String id, boolean creativeRelease) {
         if(!level.getServer().isSameThread())return;
         var group = (id==null?listeners:rawListeners).get(level);
         if(group==null || group.isEmpty())return;
         Entity actor=cause instanceof Projectile projectile?projectile.getOwner():cause;
         LivingEntity source=actor instanceof LivingEntity living?living:null;
         if(source!=null && (source.isSpectator() || source.isRemoved()))return;
+        boolean creative=creativeRelease || source instanceof Player player && player.isCreative();
+        if (cause==null && id!=null && (bit==sourceBit(SoundSource.PLAYERS)
+                || (bit==sourceBit(SoundSource.BLOCKS) && id.endsWith(".step")))) {
+            var nearby=positionalPlayer(level,position);
+            if (nearby!=null) {
+                if (nearby.isShiftKeyDown() && id.endsWith(".step")) return;
+                creative=nearby.isCreative();
+            }
+        }
         var world = SableBodyProbe.toWorld(level,position);
         for (var listener : group) {
             try {
-                listener.hear(level,source,world,bit,id);
+                listener.hear(level,source,world,bit,id,creative);
             } catch (RuntimeException | LinkageError failure) {
                 listener.warn(failure);
             }

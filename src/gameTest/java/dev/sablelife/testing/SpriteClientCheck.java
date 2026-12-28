@@ -28,6 +28,7 @@ import java.util.*;
 @EventBusSubscriber(modid="sablelife_tests",value=Dist.CLIENT)
 public final class SpriteClientCheck {
     private static boolean started,built;
+    private static final boolean POWER_CHECK = Boolean.getBoolean("sablelife.anchorInputPreview");
     private static int step,ticks,example;
     @SubscribeEvent public static void tick(ClientTickEvent.Post event) throws Exception {
         if (!Boolean.getBoolean("sablelife.spritePreview")) return;
@@ -90,7 +91,7 @@ public final class SpriteClientCheck {
                 m.edit("visualColor",5,"");
                 m.edit("spriteSize",.9,"");
                 m.edit("spriteAnimation",1,"");
-                m.edit("trigger",0,"");
+                m.edit("trigger",POWER_CHECK ? 1 : 0,"");
                 heart.modules().changed();
                 core=heart;
                 heart.openDashboard(player);
@@ -104,6 +105,50 @@ public final class SpriteClientCheck {
         if (ticks%14!=0) return;
         var ui=mc.screen;
         var dash=ui instanceof HeartDashboardScreen d ? d : null;
+        if (POWER_CHECK) {
+            if (step == 1) {
+                server.execute(() -> {
+                    var player = server.getPlayerList().getPlayers().getFirst();
+                    if (!MarkingSessions.select(player,core.getBlockPos().west(),Direction.SOUTH))
+                        throw new AssertionError("Independent input selection failed");
+                });
+                step++;
+                return;
+            }
+            if (dash == null) return;
+            var input = (Button)member(dash,"powerMark");
+            var preview = (Button)member(dash,"powerPreview");
+            var trigger = (Button)member(dash,"trigger");
+            if (!input.visible || !preview.visible || !preview.active || input.getY()!=trigger.getY()
+                    || input.getX()<=trigger.getX()+trigger.getWidth() || preview.getX()<=input.getX()+input.getWidth())
+                throw new AssertionError("Power control layout or preview unavailable at "+step);
+            switch (step++) {
+                case 0 -> {
+                    capture(mc,"power-default");
+                    click(dash,input,0);
+                }
+                case 2 -> {
+                    if (!module().customPower()) throw new AssertionError("Independent input not saved");
+                    capture(mc,"power-custom");
+                    language(mc,"zh_cn",3);
+                }
+                case 3 -> {
+                    capture(mc,"power-zh");
+                    click(dash,input,1);
+                }
+                case 4 -> {
+                    if (module().customPower()) throw new AssertionError("Right-click did not restore default");
+                    capture(mc,"power-reset");
+                    language(mc,"ru_ru",2);
+                }
+                case 5 -> {
+                    capture(mc,"power-ru");
+                    System.out.println("ANCHOR_INPUT_CLIENT_PASS");
+                    mc.stop();
+                }
+            }
+            return;
+        }
         if (step==3 && heatVisit==0 && !checkedEnglishHeat) {
             field(dash,"shockPattern",0);
             heatVisit=1;
@@ -174,6 +219,18 @@ public final class SpriteClientCheck {
                 return;
             }
             example++;
+        }
+        if (step==3 && checkedEnglishHeat && shakeStep<3 && dash!=null) {
+            var keys=((List<?>)member(dash,"parameters")).stream().map(f->((ModuleFields.Field)f).key()).toList();
+            if (keys.contains("spriteSize") || keys.contains("spriteHeight")) throw new AssertionError("Duplicate sprite dimensions");
+            for (String key : List.of("shockShake","shockShakeTime","shockShakeFrequency"))
+                if (keys.contains(key)!=(shakeStep==1)) throw new AssertionError("Shake visibility "+key+" at "+shakeStep);
+            slot(dash,"shockShakeEnabled");
+            if (shakeStep==1 || shakeStep==2) capture(mc,shakeStep==1?"shake-on":"shake-off");
+            if (shakeStep++ < 2) {
+                field(dash,"shockShakeEnabled",shakeStep==1?0:1);
+                return;
+            }
         }
         if (step==4 && pickerStep<10) {
             switch(pickerStep++) {
@@ -279,6 +336,7 @@ public final class SpriteClientCheck {
             }
             case 6 -> {
                 ((EditBox)member(ui,"search")).setValue("sablelife:light_ring");
+                ((EditBox)member(ui,"heightInput")).setValue("0.35");
                 click(ui,(Button)member(ui,"apply"),0);
             }
             case 7 -> {
@@ -288,9 +346,8 @@ public final class SpriteClientCheck {
                 click(ui,(Button)((List<?>)member(dash,"applyButtons")).get(i),0);
             }
             case 8 -> {
-                int i=slot(dash,"spriteHeight");
-                ((EditBox)((List<?>)member(dash,"fields")).get(i)).setValue("0.35");
-                click(ui,(Button)((List<?>)member(dash,"applyButtons")).get(i),0);
+                if (module().value("spriteHeight")!=.35 || module().value("spriteSize")!=.9)
+                    throw new AssertionError("Texture editor did not preserve independent dimensions");
                 language(mc,"zh_cn",3);
             }
             case 9 -> {
@@ -489,7 +546,7 @@ public final class SpriteClientCheck {
         var cell=cells.entrySet().stream().filter(e->e.getValue().equals(id)).findFirst().orElseThrow();
         click(ui,(Button)cell.getKey(),0);
     }
-    private static int pickerStep,libraryLanguage;
+    private static int pickerStep,libraryLanguage,shakeStep;
     private static void browse(HeartDashboardScreen screen) throws Exception {
         int i=slot(screen,"spriteId");
         click(screen,(Button)((List<?>)member(screen,"choices")).get(i),0);

@@ -77,6 +77,7 @@ public final class ModuleNetworking {
                 case "edit" -> switch (key) {
                     case SpriteVisual.EDIT -> SpriteVisual.EDIT_LIMIT;
                     case SoundCategories.KEY -> SoundCategories.LIMIT;
+                    case SoundCategories.EDIT -> 2*SoundCategories.LIMIT+1;
                     case ModuleLightSource.TIMELINE -> LightTimeline.MAX_TEXT;
                     default -> ModuleFields.arenaText(key) ? ModuleFields.ARENA_ANNOUNCEMENT_LENGTH : 80;
                 };
@@ -230,6 +231,8 @@ public final class ModuleNetworking {
                 (packet, context) -> dev.sablelife.client.WingtipTrailClient.receive(packet));
         registrar.playToClient(VisualFilterPacket.TYPE,VisualFilterPacket.CODEC,(p,ctx)->dev.sablelife.client.ShockwaveClient.receive(p));
         registrar.playToClient(ShockwaveZoomPacket.TYPE,ShockwaveZoomPacket.CODEC,(p,ctx)->dev.sablelife.client.ShockwaveClient.receive(p));
+        registrar.optional().playToClient(ModelTrail.TYPE,ModelTrail.CODEC,
+                (p,ctx)->dev.sablelife.client.PatternVisualClient.receiveTrail(p));
         registrar.playToClient(PatternVisual.TYPE,PatternVisual.CODEC,(p,ctx)->dev.sablelife.client.PatternVisualClient.receive(p));
         registrar.optional().playToClient(HeatHaze.TYPE,HeatHaze.CODEC,
                 (packet,context)->dev.sablelife.client.HeatHazeRenderer.receive(packet));
@@ -246,11 +249,15 @@ public final class ModuleNetworking {
         registrar.playToClient(FlameJet.TYPE,FlameJet.CODEC,(p,ctx)->dev.sablelife.client.FlameJetParticle.receive(p));
         registrar.playToClient(ParticleVisual.TYPE, ParticleVisual.CODEC, (p, ctx) -> dev.sablelife.client.ParticleVisualClient.receive(p));
         registrar.playToClient(SlashVisualPacket.TYPE,SlashVisualPacket.CODEC,(p,ctx)->dev.sablelife.client.SlashVisualClient.receive(p));
+        registrar.optional().playToClient(dev.sablelife.heart.DeathFirework.TYPE,dev.sablelife.heart.DeathFirework.CODEC,
+                (p,ctx)->dev.sablelife.client.DeathFireworkClient.receive(p));
         registrar.optional().playToClient(ParticleBurst.TYPE,ParticleBurst.CODEC,
                 (p,ctx)->dev.sablelife.client.ParticleBurstClient.receive(p));
         registrar.playToClient(ParticleTravelPacket.TYPE,ParticleTravelPacket.CODEC,(p,ctx)->dev.sablelife.client.ParticleVisualClient.receive(p));
         registrar.playToClient(MarkState.TYPE, MarkState.CODEC, (p, ctx) -> dev.sablelife.client.HeartDashboardScreen.marking = p.active);
         registrar.playToClient(BattleMusic.TYPE, BattleMusic.CODEC, (p, ctx) -> dev.sablelife.client.BattleMusicClient.receive(p));
+        registrar.optional().playToClient(dev.sablelife.sound.FlightPacket.TYPE, dev.sablelife.sound.FlightPacket.CODEC,
+                (p,ctx) -> dev.sablelife.client.FlightAudioClient.receive(p));
         registrar.playToClient(SoundMotionPacket.TYPE, SoundMotionPacket.CODEC, (p, ctx) -> dev.sablelife.client.ModuleSoundClient.motion(p));
         registrar.optional().playToClient(AttachedSound.TYPE, AttachedSound.CODEC,
                 (p, ctx) -> dev.sablelife.client.ModuleSoundClient.receiveAttached(p));

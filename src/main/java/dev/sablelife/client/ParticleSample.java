@@ -39,6 +39,10 @@ final class ParticleSample {
         return ((Map<?,?>)member.get(engine)).get(id);
     }
 
+    static SpriteSet spriteSet(ResourceLocation id) throws ReflectiveOperationException {
+        return lookup(Minecraft.getInstance().particleEngine,"spriteSets",id) instanceof SpriteSet set ? set : null;
+    }
+
     void show(ModuleParticles.Entry next) {
         if(next.equals(entry) && revision==SpriteTextures.generation()) return;
         entry=next;
@@ -51,7 +55,7 @@ final class ParticleSample {
         try {
             var mc=Minecraft.getInstance();
             var id=ResourceLocation.parse(next.id());
-            if(lookup(mc.particleEngine,"spriteSets",id) instanceof SpriteSet set) sprites=set;
+            sprites=spriteSet(id);
             boolean bundled=ModuleParticles.BUNDLED.contains(next.id());
             if(mc.level==null || !(bundled || id.getNamespace().equals("minecraft") && SIMPLE.contains(id.getPath()))) return;
             var registered=lookup(mc.particleEngine,"providers",id);

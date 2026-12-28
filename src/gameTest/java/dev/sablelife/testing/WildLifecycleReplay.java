@@ -90,7 +90,8 @@ public final class WildLifecycleReplay {
         wild.configure(level,FILES[index],0,index/2==1?60:0,10,enabled,false,FactionRegistry.WILDS,
                 new WildEncounters.Conditions(true,false,false,Set.of(),index/2==0?30:0),1,false,new WildEncounters.Density(1,8,24,48));
     }
-    private static CompoundTag template(boolean life)throws Exception{
+    private static CompoundTag template(boolean life)throws Exception{return template(level,life);}
+    static CompoundTag template(ServerLevel level,boolean life)throws Exception{
         var p=new BlockPos(life?4140:4160,level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,4140,4096)+4,4096);
         level.setBlockAndUpdate(p,(life?SableLife.HEART.get():Blocks.IRON_BLOCK).defaultBlockState());level.setBlockAndUpdate(p.east(),Blocks.IRON_BLOCK.defaultBlockState());
         var body=(ServerSubLevel)SubLevelAssemblyHelper.assembleBlocks(level,p,List.of(p,p.east()),new BoundingBox3i(p.getX(),p.getY(),p.getZ(),p.getX()+1,p.getY(),p.getZ()));

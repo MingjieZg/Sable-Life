@@ -21,6 +21,17 @@ final class SoundSensor {
         Memory(VirtualModule sensor) { this.sensor = sensor; }
     }
 
+    // Game events have no sound ID. Collect one tick of mixed notifications so an
+    // ID veto can arrive on either side of its corresponding game event.
+    private record Notice(long time, Vec3 point, int actor, int action, String id, boolean blocked) {
+        boolean pairs(Notice other) {
+            return time==other.time && (action & other.action)!=0
+                    && (actor==0 || other.actor==0 || actor==other.actor)
+                    && point.distanceToSqr(other.point)<1.0e-6;
+        }
+    }
+    private final Map<VirtualModule,List<Notice>> pending=new HashMap<>();
+
     private final Map<UUID,Memory> heard = new HashMap<>();
     private List<VirtualModule> sensors;
     private HeartBlockEntity owner;
@@ -52,29 +63,68 @@ final class SoundSensor {
     void forget() {
         transmitting = false;
         heard.clear();
+        pending.clear();
     }
 
-    void hear(ServerLevel level, LivingEntity source, Vec3 point, int bit, String id) {
+    void hear(ServerLevel level, LivingEntity source, Vec3 point, int bit, String id, boolean creative) {
         if (owner == null || owner.getLevel() != level || owner.isRemoved() || !owner.operational()
                 || !owner.wireless().master() || center == null) return;
         double distance = center.distanceToSqr(point);
         if (!(distance <= maxRadiusSquared)) return;
         long now = level.getGameTime();
+        int action=id==null ? bit : SoundCategories.companion(id);
+        boolean blockAction=(action & (SoundCategories.USE|SoundCategories.CONTAINER|SoundCategories.PLACE|SoundCategories.BREAK))!=0;
         for (var sensor : sensors) {
+            boolean excluded=creative && sensor.value("hearCreative")==0;
+            // An anonymous block sound can precede the event identifying the player.
+            // Keep that event only as a veto, even for an audio-only sensor.
+            boolean veto=excluded && id==null && blockAction && SoundCategories.raw(sensor);
+            if (excluded && !veto) continue;
             double range = sensor.value("hearRange");
-            if (distance > range * range || !SoundCategories.accepts(sensor,bit,id) || !HeartModules.triggered(sensor,owner)) continue;
+            if (distance > range * range) continue;
+            boolean blocked=veto || id!=null && sensor.blockedSounds().contains(id);
+            if ((!blocked && !SoundCategories.accepts(sensor,bit,id)) || !HeartModules.triggered(sensor,owner)) continue;
             int filter = (int)sensor.value("hearWho");
             if (filter != 0 && (source==null || owner.relations().isOwner(source) != (filter == 1))) continue;
-            var memory = heard.computeIfAbsent(sensor.id(), ignored -> new Memory(sensor));
-            if (now < memory.ready) continue;
-            memory.point = point;
-            memory.arrived = false;
-            memory.expires = now + (long)sensor.value("hearMemory");
-            // Events can arrive on either side of this core's tick.
-            long firstOutput = lastTick == now ? now + 1 : now;
-            memory.pulseEnd = firstOutput + (long)sensor.value("hearPulse");
-            memory.ready = now + (long)sensor.value("hearCooldown");
+            int mask=SoundCategories.mask(sensor);
+            boolean anonymousBlock=id!=null && source==null && blockAction
+                    && bit==SoundCategories.sourceBit(net.minecraft.sounds.SoundSource.BLOCKS) && sensor.value("hearCreative")==0;
+            var previous=pending.get(sensor);
+            if (previous!=null && !previous.isEmpty() && previous.getFirst().time()!=now) flush(sensor,previous,now);
+            if (veto || anonymousBlock || (previous!=null && !previous.isEmpty()) || ((mask&SoundCategories.MIX)!=0 && (mask&SoundCategories.ALL)!=0 && SoundCategories.raw(sensor))) {
+                var batch=pending.computeIfAbsent(sensor, ignored->new ArrayList<>());
+                var notice=new Notice(now,point,source==null?0:source.getId(),action,id,blocked);
+                if (batch.size()<64) batch.add(notice);
+                else if (blocked) batch.removeIf(n->(n.id()==null || veto && n.actor()==0) && n.pairs(notice));
+            } else if (!blocked) remember(sensor,point,now, lastTick==now?now+1:now);
         }
+    }
+
+    private void flush(VirtualModule sensor,List<Notice> batch,long now) {
+        if (HeartModules.triggered(sensor,owner)) {
+            // A sensor has one output and one destination. Preserve the first eligible
+            // match with cooldown, or the newest without it, and publish only once.
+            boolean first=sensor.value("hearCooldown")>0;
+            for (int i=0;i<batch.size();i++) {
+                var n=batch.get(first?i:batch.size()-1-i);
+                if (n.blocked()) continue;
+                if (n.id()!=null && n.actor()==0 && batch.stream().anyMatch(r->r.id()==null && r.blocked() && n.pairs(r))) continue;
+                if (n.id()==null && batch.stream().anyMatch(r->r.id()!=null && n.pairs(r))) continue;
+                remember(sensor,n.point(),n.time(),now);
+                break;
+            }
+        }
+        batch.clear();
+    }
+
+    private void remember(VirtualModule sensor,Vec3 point,long now,long firstOutput) {
+        var memory = heard.computeIfAbsent(sensor.id(), ignored -> new Memory(sensor));
+        if (now < memory.ready) return;
+        memory.point = point;
+        memory.arrived = false;
+        memory.expires = now + (long)sensor.value("hearMemory");
+        memory.pulseEnd = firstOutput + (long)sensor.value("hearPulse");
+        memory.ready = now + (long)sensor.value("hearCooldown");
     }
 
     Vec3 point(HeartBlockEntity heart, UUID id) {
@@ -133,9 +183,15 @@ final class SoundSensor {
             owner = heart;
             double radius = sensors.stream().mapToDouble(m -> m.value("hearRange")).max().orElse(0);
             maxRadiusSquared = radius * radius;
-            SoundEventsBridge.listen(this, level, sensors.stream().anyMatch(m -> ((int)m.value(SoundCategories.KEY)&SoundCategories.MODE)!=0));
+            SoundEventsBridge.listen(this, level, sensors.stream().anyMatch(SoundCategories::raw));
         }
         center = ModuleArena.corePosition(heart);
+        if (!pending.isEmpty()) {
+            if (!heart.wireless().master()) pending.clear();
+            else pending.forEach((sensor,batch)->{
+                if (!batch.isEmpty() && batch.getFirst().time()<now) flush(sensor,batch,now);
+            });
+        }
         if (heard.isEmpty() && !transmitting) return;
         var outputs = new HashMap<Integer,Integer>();
         var trace = new HashMap<UUID,Map<Integer,Integer>>();

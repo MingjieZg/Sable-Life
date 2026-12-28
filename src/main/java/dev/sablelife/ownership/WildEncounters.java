@@ -175,6 +175,7 @@ public final class WildEncounters extends SavedData {
         }
     }
     private static final class Rule {
+        boolean retired; // Removed by Replace, but still tracking live encounters or a cooldown.
         int gap, lifetime, cooldown = 120, maxActive = 1;
         boolean enabled, activateCore=true, clearing, releaseAfterSpawn;
         String announcement="";
@@ -203,6 +204,12 @@ public final class WildEncounters extends SavedData {
 
     private final Map<Key, Rule> rules = new LinkedHashMap<>();
     private int turn;
+    private final Set<Key> applied = new java.util.LinkedHashSet<>();
+    private final Set<ResourceLocation> localOnly = new java.util.HashSet<>();
+
+    private int configuredCount() {
+        return (int) rules.values().stream().filter(r -> !r.retired).count();
+    }
 
     public static WildEncounters get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(
@@ -210,7 +217,7 @@ public final class WildEncounters extends SavedData {
     }
 
     public java.util.List<String> configuredFiles(ServerLevel level) {
-        return rules.keySet().stream().filter(key -> key.dimension().equals(level.dimension().location())).map(Key::file).toList();
+        return rules.keySet().stream().filter(key -> !rules.get(key).retired && key.dimension().equals(level.dimension().location())).map(Key::file).toList();
     }
 
     public boolean removeRule(ServerLevel level, String file) {
@@ -232,6 +239,7 @@ public final class WildEncounters extends SavedData {
     }
 
     public boolean deleteBlueprint(MinecraftServer server, String file) throws IOException {
+        if (WildListFiles.references(server,file)) return false;
         if(rules.entrySet().stream().anyMatch(e->e.getKey().file().equals(file)&&!e.getValue().active.isEmpty()))return false;
         SpawnTemplateBridge.delete(server,file);
         if(rules.keySet().removeIf(key->key.file().equals(file)))setDirty();
@@ -254,7 +262,7 @@ public final class WildEncounters extends SavedData {
         tag.putInt("NearbyPopulationLimit",SableLifeServerConfig.maximumNearbyWildEncounters());
         tag.putUUID("Faction", faction(level, rule));
         tag.put("Conditions",rule==null?new CompoundTag():rule.conditions.save());
-        if (rule != null) {
+        if (rule != null && !rule.retired) {
             tag.putBoolean("ActivateCore",rule.activateCore);
             tag.putBoolean("Configured", true);
             tag.putInt("Gap", rule.gap);
@@ -305,8 +313,9 @@ public final class WildEncounters extends SavedData {
         var key=new Key(dimension,file);
         var old=rules.get(oldKey);
         if(!previous.isEmpty()&&old==null)throw new IllegalArgumentException("Rule no longer exists");
-        if(rules.containsKey(key)&&!key.equals(oldKey))throw new IllegalArgumentException("Blueprint already has a rule in this dimension");
-        if(old==null&&rules.size()>=MAX_RULES)throw new IllegalArgumentException("Wild encounter rule limit reached");
+        var retained=rules.get(key);
+        if(retained!=null&&!retained.retired&&!key.equals(oldKey))throw new IllegalArgumentException("Blueprint already has a rule in this dimension");
+        if((old==null||old.retired)&&configuredCount()>=MAX_RULES)throw new IllegalArgumentException("Wild encounter rule limit reached");
         if(old!=null&&!old.active.isEmpty())throw new IllegalArgumentException("This rule still has active encounters");
         var validated=new Rule();
         validated.activateCore=activateCore;
@@ -315,6 +324,7 @@ public final class WildEncounters extends SavedData {
         rule.activateCore=activateCore;
         rule.enabled=false;
         rule.next=0;
+        if (retained!=null && retained.retired) retainTracking(retained,rule);
         rule.template=validated.template;
         rule.geometry=validated.geometry;
         rule.occupied=null;
@@ -365,9 +375,10 @@ public final class WildEncounters extends SavedData {
             throw new IllegalArgumentException("Unknown biome");
         var key = new Key(level.dimension().location(), file);
         var rule = rules.get(key);
-        if (rule == null && rules.size() >= MAX_RULES) throw new IllegalArgumentException("Wild encounter rule limit reached");
+        if ((rule == null || rule.retired) && configuredCount() >= MAX_RULES) throw new IllegalArgumentException("Wild encounter rule limit reached");
         if (rule == null) rule = new Rule();
         if (enabled || !rules.containsKey(key)) template(level, key, rule);
+        rule.retired = false;
         rule.gap = gap;
         rule.lifetime = lifetime;
         rule.cooldown = cooldown;
@@ -577,7 +588,7 @@ public final class WildEncounters extends SavedData {
         var level = player.serverLevel();
         var key = new Key(level.dimension().location(), file);
         var rule = rules.get(key);
-        if (rule == null) throw new IllegalArgumentException("Save the rule before previewing or spawning");
+        if (rule == null || rule.retired) throw new IllegalArgumentException("Save the rule before previewing or spawning");
         template(level, key, rule);
         var bounds = rule.geometry.bounds(new BlueprintSpawnPlacement.Destination(key.dimension(), Vec3.ZERO, null));
         double distance = Math.max(24, Math.ceil(Math.hypot(bounds.getXsize(), bounds.getZsize()) / 2 + 8));
@@ -690,6 +701,19 @@ public final class WildEncounters extends SavedData {
         return true;
     }
 
+    public static void start(net.neoforged.neoforge.event.server.ServerStartedEvent event) {
+        var server = event.getServer();
+        if (!SableLifeServerConfig.wildEncountersEnabled() || !BlueprintSpawns.available()) return;
+        try {
+            var tag = WildListFiles.global(server);
+            if (tag == null || tag.getBoolean("Disabled")) return;
+            var result = get(server).applyPreset(server,tag,ImportMode.AUTO);
+            if (!result.error().isEmpty()) LogUtils.getLogger().warn("Invalid automatic encounter preset: {}",result.error());
+        } catch (IOException | RuntimeException | LinkageError failure) {
+            LogUtils.getLogger().warn("Could not apply SableLife-WildLists/global.nbt",failure);
+        }
+    }
+
     public static void tick(ServerTickEvent.Post event) {
         if (!SableLifeServerConfig.wildEncountersEnabled()) return;
         var server = event.getServer();
@@ -700,7 +724,13 @@ public final class WildEncounters extends SavedData {
         if (rules.isEmpty()) return;
         long now = server.overworld().getGameTime();
         var lifecycle = LifeLifecycle.get(server);
-        for (var rule : rules.values()) {
+        for (var iterator=rules.values().iterator(); iterator.hasNext();) {
+            var rule=iterator.next();
+            if (rule.retired && rule.active.isEmpty() && now >= rule.next) {
+                iterator.remove();
+                setDirty();
+                continue;
+            }
             rule.waitingForLoad = null;
             var entries=rule.active.entrySet().iterator();
             while(entries.hasNext()){
@@ -753,7 +783,7 @@ public final class WildEncounters extends SavedData {
             var entry = entries.get(Math.floorMod(turn++, entries.size()));
             var key = entry.getKey();
             var rule = entry.getValue();
-            if (!rule.enabled || !hasSlot(rule) || now < Math.max(rule.next,rule.retryAfter)) continue;
+            if (rule.retired || !rule.enabled || !hasSlot(rule) || now < Math.max(rule.next,rule.retryAfter)) continue;
             var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, key.dimension()));
             if (level == null || !rule.conditions.time().allows(level.getDayTime())) continue;
             var players = candidates.computeIfAbsent(level,current->current.players().stream()
@@ -776,7 +806,7 @@ public final class WildEncounters extends SavedData {
                     var placement=aboveGround(level,rule,x,z);
                     if(placement!=null&&spawn(level,rule,placement))break;
                 }
-            } catch (IOException | RuntimeException failure) {
+            } catch (IOException | RuntimeException | LinkageError failure) {
                 rule.enabled = false;
                 setDirty();
                 LogUtils.getLogger().warn("Disabled invalid wild encounter rule {}", key, failure);
@@ -935,7 +965,7 @@ public final class WildEncounters extends SavedData {
         var tag = new CompoundTag();
         tag.putInt("Version", 1);
         var rows = new ListTag();
-        rules.forEach((key, rule) -> rows.add(settings(key, rule)));
+        rules.forEach((key, rule) -> { if (!rule.retired) rows.add(settings(key, rule)); });
         tag.put("Rules", rows);
         return tag;
     }
@@ -946,7 +976,28 @@ public final class WildEncounters extends SavedData {
         }
     }
 
+    void markAutomaticSaved() {
+        applied.clear();
+        rules.forEach((key,rule) -> { if (!rule.retired) applied.add(key); });
+        localOnly.clear();
+        setDirty();
+    }
+
+    enum ImportMode { STRICT, MERGE, REPLACE, AUTO }
+
     public ImportResult importList(MinecraftServer server, CompoundTag tag) {
+        return applyPreset(server,tag,ImportMode.STRICT);
+    }
+
+    private static void retainTracking(Rule previous, Rule next) {
+        next.active.putAll(previous.active);
+        next.next = previous.next;
+        next.retryAfter = previous.retryAfter;
+        next.clearing = previous.clearing;
+    }
+
+    // Validate before committing. Only automatic loading may skip unavailable entries.
+    ImportResult applyPreset(MinecraftServer server, CompoundTag tag, ImportMode mode) {
         if (!server.isSameThread() || !SableLifeServerConfig.wildEncountersEnabled() || !BlueprintSpawns.available())
             return ImportResult.reject("unavailable", "");
         int count = tag.getList("Rules", Tag.TAG_COMPOUND).size();
@@ -955,42 +1006,71 @@ public final class WildEncounters extends SavedData {
         // A round trip rejects lossy coercions, duplicate keys, unknown fields and saved-world state.
         var incoming = load(tag, server.registryAccess());
         if (!tag.equals(incoming.exportList())) return ImportResult.reject("invalid", "");
-        var pending = new LinkedHashMap<Key, Rule>();
-        var factions = dev.sablelife.heart.FactionRegistry.get(server);
+        boolean replace = mode == ImportMode.REPLACE;
+        boolean automatic = mode == ImportMode.AUTO;
+        int initial = replace ? 0 : configuredCount();
+        var pending = new LinkedHashMap<Key,Rule>();
+        var seen = new java.util.LinkedHashSet<Key>();
         for (var entry : incoming.rules.entrySet()) {
             var key = entry.getKey();
-            var file = key.file();
             var candidate = entry.getValue();
             var existing = rules.get(key);
-            if (existing != null) {
-                if (!settings(key, existing).equals(settings(key, candidate)))
-                    return ImportResult.reject("conflict", file);
+            if (automatic && (applied.contains(key) || localOnly.contains(key.dimension()))) {
+                seen.add(key);
                 continue;
             }
-            if (rules.size() + pending.size() >= MAX_RULES) return ImportResult.reject("limit", file);
-            var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, key.dimension()));
-            if (level == null) return ImportResult.reject("dimension", file);
-            if (!factions.known(candidate.faction)) return ImportResult.reject("faction", file);
-            if (!validBiomes(level, candidate.conditions)) return ImportResult.reject("biome", file);
-            pending.put(key, candidate);
-        }
-        // Validate using the same per-blueprint limits as the tool, without retaining a batch of decoded templates.
-        for (var entry : pending.entrySet()) {
-            var key = entry.getKey();
-            var check = new Rule();
-            check.activateCore = entry.getValue().activateCore;
-            try {
-                template(server.getLevel(ResourceKey.create(Registries.DIMENSION, key.dimension())), key, check);
-            } catch (IOException | RuntimeException | LinkageError error) {
-                LogUtils.getLogger().warn("Wild list blueprint validation failed for {}", key, error);
-                return ImportResult.reject("blueprint", key.file());
+            if (!replace && existing != null && !existing.retired) {
+                if (mode == ImportMode.STRICT && !settings(key,existing).equals(settings(key,candidate)))
+                    return ImportResult.reject("conflict",key.file());
+                seen.add(key);
+                continue;
             }
+            String problem = initial + pending.size() >= MAX_RULES ? "limit" : validatePresetRule(server,key,candidate);
+            if (!problem.isEmpty()) {
+                if (!automatic) return ImportResult.reject(problem,key.file());
+                LogUtils.getLogger().warn("Skipping automatic encounter {}: {}", key,problem);
+                continue;
+            }
+            if (existing != null) retainTracking(existing,candidate);
+            pending.put(key,candidate);
+            seen.add(key);
         }
-        if (!pending.isEmpty()) {
-            rules.putAll(pending);
+        if (replace) {
+            // Never delete live bodies or reset timers when a preset drops a rule.
+            long now=server.overworld().getGameTime();
+            var retained=new LinkedHashMap<Key,Rule>();
+            rules.forEach((key,rule) -> {
+                if (!pending.containsKey(key) && (!rule.active.isEmpty() || rule.next>now)) retained.put(key,rule);
+            });
+            if (retained.size()>MAX_RULES) return ImportResult.reject("limit","");
+            retained.values().forEach(r -> {r.enabled=false; r.retired=true; r.template=null; r.geometry=null; r.occupied=null; r.terrain=null;});
+            rules.clear();
+            rules.putAll(retained);
+        }
+        rules.putAll(pending);
+        if (automatic && !applied.equals(seen)) {
+            applied.clear();
+            applied.addAll(seen);
             setDirty();
         }
-        return new ImportResult("", "", pending.size(), count - pending.size());
+        if (!pending.isEmpty()) setDirty();
+        return new ImportResult("","",pending.size(),count-pending.size());
+    }
+
+    private static String validatePresetRule(MinecraftServer server, Key key, Rule candidate) {
+        try {
+            var level=server.getLevel(ResourceKey.create(Registries.DIMENSION,key.dimension()));
+            if (level==null) return "dimension";
+            if (!dev.sablelife.heart.FactionRegistry.get(server).known(candidate.faction)) return "faction";
+            if (!validBiomes(level,candidate.conditions)) return "biome";
+            var check = new Rule();
+            check.activateCore=candidate.activateCore;
+            template(level,key,check);
+            return "";
+        } catch (IOException | RuntimeException | LinkageError failure) {
+            LogUtils.getLogger().warn("Wild list blueprint validation failed for {}",key,failure);
+            return "blueprint";
+        }
     }
 
     private static boolean validBiomes(ServerLevel level, Conditions conditions) {
@@ -1003,6 +1083,7 @@ public final class WildEncounters extends SavedData {
         var rows = new ListTag();
         rules.forEach((key, rule) -> {
             var row = settings(key, rule);
+            if (rule.retired) row.putBoolean("Retired",true);
             row.putBoolean("Clearing",rule.clearing);
             var active=new ListTag();
             rule.active.forEach((id,encounter)->active.add(saveEncounter(id,encounter)));
@@ -1011,40 +1092,68 @@ public final class WildEncounters extends SavedData {
             rows.add(row);
         });
         tag.put("Rules", rows);
+        var history = new ListTag();
+        for (var key : applied) {
+            var entry = new CompoundTag();
+            entry.putString("Dimension",key.dimension().toString());
+            entry.putString("File",key.file());
+            history.add(entry);
+        }
+        if (!history.isEmpty()) tag.put("AutoApplied",history);
+        var optOut = new ListTag();
+        localOnly.forEach(id -> optOut.add(net.minecraft.nbt.StringTag.valueOf(id.toString())));
+        if (!optOut.isEmpty()) tag.put("LocalOnly",optOut);
         return tag;
     }
 
     public static WildEncounters load(CompoundTag tag, HolderLookup.Provider registries) {
         var result = new WildEncounters();
+        for (var value : tag.getList("AutoApplied",10)) {
+            var entry=(CompoundTag)value;
+            var id=ResourceLocation.tryParse(entry.getString("Dimension"));
+            if (id!=null && result.applied.size()<MAX_RULES) result.applied.add(new Key(id,entry.getString("File")));
+        }
+        for (var value : tag.getList("LocalOnly",8)) {
+            var id = ResourceLocation.tryParse(value.getAsString());
+            if (id != null) result.localOnly.add(id);
+        }
         for (var value : tag.getList("Rules", 10)) {
-            if (result.rules.size() >= MAX_RULES) break;
+            if (result.rules.size() >= MAX_RULES*2) break;
             var row = (CompoundTag) value;
             var dimension = ResourceLocation.tryParse(row.getString("Dimension"));
             var file = row.getString("File");
             if (dimension == null || file.isBlank() || file.length() > 80) continue;
-            var rule = new Rule();
-            rule.announcement=cleanAnnouncement(row.getString("SpawnAnnouncement"));
-            rule.announcementCoordinates=!rule.announcement.isEmpty()&&row.getBoolean("SpawnAnnouncementCoordinates");
-            rule.gap = Math.clamp(row.getInt("Gap"), 0, 128);
-            rule.lifetime = Math.clamp(row.getInt("Lifetime"), 0, 86400);
-            rule.cooldown = Math.clamp(row.getInt("Cooldown"), 10, 86400);
-            rule.density=Density.load(row);
-            rule.enabled = row.getBoolean("Enabled");
-            rule.activateCore=!row.contains("ActivateCore")||row.getBoolean("ActivateCore");
-            if (row.hasUUID("Faction")) rule.faction = row.getUUID("Faction");
-            rule.conditions=Conditions.load(row.getCompound("Conditions"));
-            rule.maxActive=row.contains("MaxActive")?Math.clamp(row.getInt("MaxActive"),1,MAX_PER_RULE):1;
-            rule.clearing=row.getBoolean("Clearing");
-            rule.releaseAfterSpawn=row.getBoolean("ReleaseAfterSpawn");
-            if(row.hasUUID("Active"))rule.active.put(row.getUUID("Active"),loadEncounter(row,rule.conditions.absenceSeconds()));
-            for(var valueEntry:row.getList("Encounters",10)){
-                if(rule.active.size()>=MAX_PER_RULE)break;
-                var encounter=(CompoundTag)valueEntry;
-                if(encounter.hasUUID("Id"))rule.active.put(encounter.getUUID("Id"),loadEncounter(encounter,rule.conditions.absenceSeconds()));
-            }
-            rule.next = row.getLong("Next");
+            var rule = readRule(row);
+            if (!rule.retired && result.configuredCount()>=MAX_RULES) continue;
+            if (row.getBoolean("Shared") && result.localOnly.contains(dimension)) rule.enabled=false;
             result.rules.put(new Key(dimension, file), rule);
         }
         return result;
+    }
+
+    private static Rule readRule(CompoundTag row) {
+        var rule = new Rule();
+        rule.announcement=cleanAnnouncement(row.getString("SpawnAnnouncement"));
+        rule.announcementCoordinates=!rule.announcement.isEmpty()&&row.getBoolean("SpawnAnnouncementCoordinates");
+        rule.gap = Math.clamp(row.getInt("Gap"), 0, 128);
+        rule.lifetime = Math.clamp(row.getInt("Lifetime"), 0, 86400);
+        rule.cooldown = Math.clamp(row.getInt("Cooldown"), 10, 86400);
+        rule.density=Density.load(row);
+        rule.enabled = row.getBoolean("Enabled");
+        rule.activateCore=!row.contains("ActivateCore")||row.getBoolean("ActivateCore");
+        if (row.hasUUID("Faction")) rule.faction = row.getUUID("Faction");
+        rule.conditions=Conditions.load(row.getCompound("Conditions"));
+        rule.maxActive=row.contains("MaxActive")?Math.clamp(row.getInt("MaxActive"),1,MAX_PER_RULE):1;
+        rule.clearing=row.getBoolean("Clearing");
+        rule.releaseAfterSpawn=row.getBoolean("ReleaseAfterSpawn");
+        if(row.hasUUID("Active"))rule.active.put(row.getUUID("Active"),loadEncounter(row,rule.conditions.absenceSeconds()));
+        for(var valueEntry:row.getList("Encounters",10)){
+            if(rule.active.size()>=MAX_PER_RULE)break;
+            var encounter=(CompoundTag)valueEntry;
+            if(encounter.hasUUID("Id"))rule.active.put(encounter.getUUID("Id"),loadEncounter(encounter,rule.conditions.absenceSeconds()));
+        }
+        rule.next = row.getLong("Next");
+        rule.retired = row.getBoolean("Retired");
+        return rule;
     }
 }

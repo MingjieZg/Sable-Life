@@ -37,7 +37,9 @@ final class ModuleLightSource {
         long tick = world.getGameTime();
         for (var module : modules) {
             int brightness = (int) module.value("lightBrightness");
-            if (brightness == 0 || !HeartModules.triggered(module, core)) {
+            if (brightness == 0 || !(module.value("displayAlways") == 1
+                    ? module.enabled() && HeartModules.status(module, core).equals("valid")
+                    : HeartModules.triggered(module, core))) {
                 stop(module.id());
                 continue;
             }

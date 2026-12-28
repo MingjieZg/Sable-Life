@@ -5,10 +5,7 @@ import dev.sablelife.combat.ImpactKind;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.damagesource.DamageSource;
 import dev.sablelife.heart.HeartBlockEntity;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.AABB;
@@ -106,7 +103,12 @@ final class EnderDodge {
                 incoming=center.subtract(front);
                 if(!Double.isFinite(incoming.lengthSqr()) || incoming.horizontalDistanceSqr()<1e-8)continue;
             }
-            var choices = directions(module, incoming);
+            int mask = DodgeDirections.active(module);
+            LivingEntity target = (mask & DodgeDirections.TARGET)==0 ? null :
+                    target(level,heart,module,creature,source,attacker);
+            if (target==null) mask &= ~DodgeDirections.TARGET;
+            var choices = new ArrayList<Integer>(14);
+            for (int i=0;i<14;i++) if ((mask & (1<<i))!=0) choices.add(i);
             if (choices.isEmpty()) continue;
             // Bound collision work in volleys. A failed attempt still lets the hit resolve normally.
             attempted = now;
@@ -114,12 +116,40 @@ final class EnderDodge {
             if (level.random.nextDouble() * 100 >= module.value("dodgeChance")) return false;
             var bodies = LinearMovementGeometry.capture(heart);
             if (bodies.isEmpty()) return false;
+            var forward = new Vec3(-incoming.x,0,-incoming.z).normalize();
+            if (forward.lengthSqr()<.5) forward = new Vec3(0,0,-1);
+            boolean ground = module.value("dodgeGround")==1;
+            double clearance = origin.y - bodies.stream().mapToDouble(b -> b.box().minY).min().orElseThrow() + .05;
+            // Allow sub-milliblock pose jitter when resting on a solid floor.
+            double limit = module.value("dodgeMax") + .001;
             while (!choices.isEmpty()) {
-                var delta = choices.remove(level.random.nextInt(choices.size())).scale(module.value("dodgeDistance"));
-                if (heart.modules().hoverAnchor().blocksTranslation(delta)
-                        || !LinearMovementGeometry.clear(level, bodies, Vec3.ZERO, delta, false)
-                        || !safeLanding(level, bodies, delta, module.value("dodgeGround") == 1)) continue;
-                if (!movement.dodge(level, heart, bodies, delta)) return false;
+                int index = choices.remove(level.random.nextInt(choices.size()));
+                boolean relative = index >= 10;
+                Vec3 delta;
+                Vec3 aim = null;
+                if (relative) {
+                    var targetFront = target instanceof ModuleTargets.LifeTarget life ? coreFront(life.core())
+                            : Vec3.directionFromRotation(0,target.getYRot());
+                    if (targetFront.lengthSqr()<.5) continue;
+                    aim = dev.sablelife.compat.sable.SableBodyProbe.toWorld(level,target.position());
+                    delta = aim.add(0,clearance,0).add(DodgeDirections.vector(index,targetFront)
+                            .scale(module.value("dodgeOffset"))).subtract(origin);
+                } else delta = DodgeDirections.vector(index, forward).scale(module.value("dodgeDistance"));
+                double distance = delta.lengthSqr();
+                if (!Double.isFinite(distance) || distance<1e-8 || distance>limit*limit
+                        || heart.modules().hoverAnchor().blocksTranslation(delta)) continue;
+                var landing = bodies;
+                org.joml.Quaterniond turn = null;
+                if (relative && module.value("dodgeFace")==1) {
+                    var front = module.value("dodgeMarked")==1 ? forward : coreFront(heart);
+                    if (front.lengthSqr()<.5 || heart.modules().hoverAnchor().locks().yaw()) continue;
+                    turn = AutoFacingGeometry.turn(front,aim.subtract(origin.add(delta)),false,180);
+                    landing = AutoFacingGeometry.rotated(bodies,origin,turn);
+                }
+                if (!LinearMovementGeometry.clear(level, landing, Vec3.ZERO, delta, false)
+                        || !safeLanding(level, landing, delta, ground)) continue;
+                if (!movement.dodge(level, heart, landing, delta)) return false;
+                if (turn!=null) movement.turned(heart,origin,turn);
                 if (kind == ImpactKind.PROJECTILE)
                     dodgedShooter = dev.sablelife.combat.RecentIncomingDamage.attacker(creature, source, attacker);
                 ready = now + Math.max(1, (long) module.value("dodgeCooldown"));
@@ -140,16 +170,33 @@ final class EnderDodge {
         return false;
     }
 
-    private static List<Vec3> directions(VirtualModule module, Vec3 velocity) {
-        var toward = new Vec3(-velocity.x, 0, -velocity.z).normalize();
-        if (toward.lengthSqr() < .5) toward = new Vec3(0, 0, -1);
-        var left = new Vec3(toward.z, 0, -toward.x);
-        var options = new ArrayList<Vec3>(4);
-        if (module.value("dodgeLeft") == 1) options.add(left);
-        if (module.value("dodgeRight") == 1) options.add(left.reverse());
-        if (module.value("dodgeForward") == 1) options.add(toward);
-        if (module.value("dodgeBack") == 1) options.add(toward.reverse());
-        return options;
+    private static Vec3 coreFront(HeartBlockEntity core) {
+        var body = dev.ryanhcode.sable.Sable.HELPER.getContaining(core.getLevel(),core.getBlockPos());
+        if (body==null) return Vec3.ZERO;
+        var front = dev.sablelife.attack.ContactBox.rotate(new org.joml.Quaterniond(body.logicalPose().orientation()),new Vec3(0,0,-1));
+        return new Vec3(front.x,0,front.z).normalize();
+    }
+
+    private static LivingEntity target(ServerLevel level, HeartBlockEntity heart, VirtualModule module,
+                                       UUID creature, DamageSource source, Entity attacker) {
+        UUID id;
+        if (module.value("dodgeSource")==0) {
+            id = dev.sablelife.combat.RecentIncomingDamage.attacker(creature,source,attacker);
+        } else {
+            id = heart.modules().moveTarget(module.id());
+            if (id==null) {
+                var order=heart.modules().commandTarget().current(level);
+                if (order!=null) id=order.entity()==null ? order.lifeId() : order.entity().getUUID();
+            }
+            if (id==null) {
+                for (var weapon : heart.modules().all()) {
+                    id = heart.modules().weaponSight().target(heart,weapon);
+                    if (id!=null) break;
+                }
+            }
+        }
+        var target = ModuleTargets.resolve(level,id,heart.creatureId());
+        return target!=null && target.isAlive() && !target.isRemoved() && !target.isSpectator() ? target : null;
     }
 
     private static boolean safeLanding(ServerLevel level, List<LinearMovementGeometry.Body> bodies,
@@ -169,9 +216,12 @@ final class EnderDodge {
     }
 
     private static void effects(ServerLevel level, VirtualModule module, Vec3 p) {
-        if (module.value("dodgeParticles") == 1)
-            level.sendParticles(ParticleTypes.PORTAL, p.x, p.y, p.z, 24, .5, .5, .5, .1);
-        if (module.value("dodgeSound") == 1)
-            level.playSound(null, p.x, p.y, p.z, SoundEvents.ENDERMAN_TELEPORT, SoundSource.HOSTILE, 1, 1);
+        var entries = module.particleEntries();
+        // Share the original burst across selected particles, including any remainder.
+        for (int i = 0; i < entries.size(); i++) {
+            int count = 24 / entries.size() + (i < 24 % entries.size() ? 1 : 0);
+            ModuleParticles.send(level, entries.get(i), p.x, p.y, p.z, count, .5, .5, .5, .1);
+        }
+        ModuleAudio.play(level, module, "dodgeAudio", p);
     }
 }
