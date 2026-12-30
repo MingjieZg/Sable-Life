@@ -51,7 +51,9 @@ public final class TargetPriorityGameTests {
                     && ModuleTargets.comparator(core, entity -> entity.distanceToSqr(center)).compare(cow, player) == first,
                     "Inconsistent random ordering");
             core.relations().priority(1);
-            h.assertTrue(random.compare(player, cow) < 0, "Random ignored type priority");
+            // Each search captures its type preference when the comparator is created.
+            h.assertTrue(ModuleTargets.comparator(core, entity -> entity.distanceToSqr(center)).compare(player, cow) < 0,
+                    "Random ignored type priority");
             core.relations().targetSort(3);
             core.relations().priority(1);
             h.assertTrue(ProjectileAim.directions(core, gun, center).getFirst().z > .8, "Type must precede HP");

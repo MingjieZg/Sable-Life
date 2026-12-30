@@ -283,10 +283,9 @@ public final class MobWhitelistGameTests {
                 h.getLevel().addFreshEntity(mob);
             }
             var area = new AABB(point, point).inflate(7);
-            var order = ModuleTargets.comparator(core, target -> target.distanceToSqr(point));
             java.util.function.IntFunction<net.minecraft.world.entity.LivingEntity> select = mode ->
                     ModuleTargets.query(h.getLevel(), core.creatureId(), area, target -> ModuleTargets.matches(target, mode))
-                            .stream().min(order).orElse(null);
+                            .stream().min(ModuleTargets.comparator(core, target -> target.distanceToSqr(point))).orElse(null);
             h.assertTrue(select.apply(1) == near, "Default nearest mob was not selected");
             core.relations().priority(1);
             h.assertTrue(select.apply(2) == player, "Fixture did not establish the existing player category priority");

@@ -64,7 +64,8 @@ public final class SurfaceFieldAttackGameTests {
     private static HeartBlockEntity body(GameTestHelper h){var l=h.getLevel();var p=h.absolutePos(new BlockPos(4,40,4));l.setBlockAndUpdate(p,SableLife.HEART.get().defaultBlockState());var b=dev.ryanhcode.sable.api.SubLevelAssemblyHelper.assembleBlocks(l,p,List.of(p),new dev.ryanhcode.sable.companion.math.BoundingBox3i(p.getX(),p.getY(),p.getZ(),p.getX(),p.getY(),p.getZ()));var c=(HeartBlockEntity)l.getBlockEntity(b.getPlot().getCenterBlock());c.configure(100,60);return c;}
     private static void wall(GameTestHelper h,Vec3 at){var p=BlockPos.containing(at);for(int x=-3;x<=3;x++)for(int y=-3;y<=3;y++)h.getLevel().setBlockAndUpdate(p.offset(x,y,0),Blocks.STONE.defaultBlockState());}
     private static ModuleShot homingHit(GameTestHelper h,HeartBlockEntity c,VirtualModule m,LivingEntity victim,boolean reload){
-        var center=victim.getBoundingBox().getCenter();var shot=ModuleShot.homing(h.getLevel(),center.add(0,0,-1.2),center,m,c,0);shot.setDeltaMovement(0,0,2);
+        var center=victim.getBoundingBox().getCenter();// Deploy toward the victim. The first flight step follows the deployment vector.
+        var shot=ModuleShot.homing(h.getLevel(),center.add(0,0,-1.2),center.add(0,0,-2.4),m,c,0);shot.setDeltaMovement(0,0,2);
         if(reload){var tag=shot.saveWithoutId(new net.minecraft.nbt.CompoundTag());shot=new ModuleShot(SableLife.MODULE_SHOT.get(),h.getLevel());shot.load(tag);}
         h.getLevel().addFreshEntity(shot);for(int i=0;i<8&&!shot.isRemoved();i++)shot.tick();h.assertTrue(shot.isRemoved(),"Homing projectile did not make real contact: target="+shot.homingTarget()+" hovering="+shot.hovering()+" position="+shot.position());return shot;
     }

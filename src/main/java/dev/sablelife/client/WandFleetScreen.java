@@ -112,6 +112,7 @@ public final class WandFleetScreen extends Screen {
             String number="#"+(i+1)+" ";
             var select=button(Component.literal((on?"§a✓ §r":"   ")+number+font.plainSubstrByWidth(name,nameWidth-23-font.width(number))),
                     left,top,nameWidth,()->send(WandFleet.SELECT,i,on?0:1));
+            if (on) LifeUiStyle.fill(select, 0xFF4D6355);
             select.setTooltip(Tooltip.create(Component.literal(number+name+"\n"+row.getString("Dimension")+" · "+row.getUUID("Core").toString().substring(0,8))));
             int group=row.getInt("Group");
             groups[i]=button(group==0?tr("none"):Component.literal("G"+group),right-78,top,46,()->shiftGroup(i,1));

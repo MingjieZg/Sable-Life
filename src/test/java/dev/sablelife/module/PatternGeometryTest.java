@@ -20,6 +20,10 @@ class PatternGeometryTest {
         for(int id=10;id<=18;id++)for(double r:new double[]{.1,1,32})for(double speed:new double[]{.1,1,8}){
             for(int t:new int[]{0,10,30,39}){
                 var lines=PatternGeometry.strokes(id,t,40,speed,r);
+                if (id == 12) { // Removed speed lines must stay absent from the preview.
+                    assertTrue(lines.isEmpty());
+                    continue;
+                }
                 assertFalse(lines.isEmpty(),"id="+id);
                 assertTrue(lines.size()<=512);
                 for(var line:lines){

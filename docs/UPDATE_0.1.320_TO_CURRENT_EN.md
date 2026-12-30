@@ -1,10 +1,11 @@
 # Updates from 0.1.320 to the current build
 
-## Unreleased
+## 0.1.614
 
-### 0.1.614
+[Highlights since 0.1.518](releases/0.1.614_EN.md)
 
-- **Local test build only** — Selected creatures in the Command Wand fleet list have a green button background and retain their checkmark.
+- Afterimage animation speed now defaults to 0.3. Wireless channel rows now have consistent heights and spacing. The number of rows per page scales with UI density.
+- Selected creatures in the Command Wand fleet list have a green button background and retain their checkmark.
 - Aligned list entries with editing controls in the command editor, sound timeline and wireless channel settings. Adjusted button alignment in Move Set, the sprite picker and the manual.
 - Aligned list rows with the controls on the right in seven editors, including Input Conditions and Combat Events. The first two rows of the Visual Effects picker now group shockwaves, radial blur, heat haze and echo rings together. Existing selections are unchanged.
 - Flat and spherical Energy Barriers now use separate cell outlines with Animated Glow on by default in the world and preview. Existing Energy Barriers load as flat circular barriers.

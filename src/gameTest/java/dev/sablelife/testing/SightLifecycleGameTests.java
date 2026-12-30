@@ -151,6 +151,8 @@ public final class SightLifecycleGameTests {
     @GameTest(template = "combat", batch = "move_sensor_order", timeoutTicks = 35)
     public static void SensorProducerRunsFirstWithoutChangingAuthoredActionPriority(GameTestHelper helper) {
         var scene = setup(helper);
+        // Keep the sole sensor target alive through both authored orders.
+        scene.target().setInvulnerable(true);
         var heart = scene.heart();
         var sensor = sensor(scene);
         link(scene.table(), sensor);

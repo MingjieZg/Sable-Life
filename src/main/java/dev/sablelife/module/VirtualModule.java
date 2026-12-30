@@ -973,6 +973,11 @@ public final class VirtualModule {
                         settings.remove("LegacyDome");
                     if ((key.equals("orbSize") || key.equals("pierceEnabled")) && next!=value(key))
                         settings.remove("LegacyOrbPrice");
+                    if (key.equals("shockPattern") && type.equals("visual_shockwave") && next != value(key)) {
+                        double oldDefault = value(key) == 17 ? .3 : 1;
+                        if (value("visualSpeed") == oldDefault)
+                            settings.putDouble("visualSpeed", next == 17 ? .3 : 1);
+                    }
                     settings.putDouble(key, next);
                     if (key.equals("interactionSize")) {
                         // The legacy cube size is loaded before any saved per-axis dimensions.
@@ -1194,6 +1199,9 @@ public final class VirtualModule {
         if (module.type.equals("visual_shockwave")) {
             if (!saved.contains("sphereRadius", Tag.TAG_ANY_NUMERIC))
                 module.settings.putDouble("sphereRadius", module.value("visualSize"));
+            // Older saves without a speed used the shared pattern default.
+            if (!saved.contains("visualSpeed", Tag.TAG_ANY_NUMERIC))
+                module.settings.putDouble("visualSpeed", 1);
             // All saved shields now use independent cells. Keep the legacy barrier's circular footprint.
             module.settings.remove("LegacyDome");
             if (module.value("shockPattern")==ShieldVisualPacket.OLD_BARRIER) {

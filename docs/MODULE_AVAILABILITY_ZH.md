@@ -4,7 +4,7 @@
 
 普通生命核心支持 67 个内置模块，默认全部允许。生存生命核心支持 63 个，红石核心支持 33 个。这两种核心的「消息显示」默认关闭。下表列出服务器初始开关，实际运行还取决于权限、依赖、能源和触发条件。
 
-- 在 `sablelife-server.toml` 的 `[modules.heartCore]`、`[modules.survivalHeartCore]`、`[modules.redstoneCore]` 中分别设置。配置不能解锁核心本身不支持的模块。红石核心的直线移动强制碰撞检测，不能瞬移或强制位移。招式组忽略目标和生命值条件，仍使用权重、优先级和时序。
+- 在 `sablelife-server.toml` 的 `[modules.heartCore]`、`[modules.survivalHeartCore]`、`[modules.redstoneCore]` 中分别设置。配置不能解锁核心本身不支持的模块。红石核心的直线移动强制碰撞检测，不能瞬移或强制位移。招式组检查目标条件，忽略生命值条件，仍使用权重、优先级和时序。
 - 普通生命核心的生存编辑权限不包括虚拟命令方块和消息显示，这两项需创造模式和管理员权限。服务器蓝图选择也需要管理员权限。生存生命核心和红石核心的[消息显示](MESSAGE_DISPLAY.md)需单独开启，全服广播还需服主允许并在模块内打开。
 - `[modules]` 下的 `allowBlockInteractionPlacement` 默认开启。关闭后，三种核心的方块交互在世界和结构模式下都只允许染料与空手交互，原有方块可取回。
 - `disabledAddonModules` 可放在 `[modules]` 全局禁用扩展 ID，也可放在对应核心表中单独禁用。两者都适用于 Java 附属和数据包。

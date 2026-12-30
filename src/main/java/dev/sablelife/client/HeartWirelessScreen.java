@@ -159,16 +159,20 @@ public final class HeartWirelessScreen extends AbstractContainerScreen<HeartWire
         int bottomReserve = showTimeline ? 101 : 67;
         int availablePitch = (imageHeight - (showTimeline ? 83 : 52) - FIRST_FIELD_Y) / 6;
         fieldPitch = Math.min(availablePitch, Math.clamp((imageHeight - bottomReserve - FIRST_FIELD_Y) / 6, 13, 30));
-        var sidebar = new RuleListLayout(fieldPitch, NAME_ROW_Y, FREQUENCY_ROW_Y, FIRST_FIELD_Y);
-        requestedRows = 2 + Math.min(HeartWirelessMenu.PAGE_SIZE - 2,
-                (imageHeight - 51 - FIRST_FIELD_Y - 3) / fieldPitch);
+        // The name and frequency controls have fixed heights. Scale the channel list independently.
+        int listTop = 30;
+        int channelPitch = Math.max(12, (int) Math.ceil((font.lineHeight + 8) * LifeUiStyle.scale()));
+        int pagerY = imageHeight - 51;
+        requestedRows = Math.clamp((pagerY - listTop - 2) / channelPitch, 1, HeartWirelessMenu.PAGE_SIZE);
         menu.layoutSlots(detailX + 10, detailX + 41, FREQUENCY_ROW_Y + 1);
         super.init(); channelButtons.clear(); editButtons.clear(); inputs.clear();
         if (outputEditor) { initOutputEditor(); return; }
         for (int i = 0; i < HeartWirelessMenu.PAGE_SIZE; i++) {
             int row = i;
-            var control = button(Component.empty(), 10, sidebar.y(i), detailX - 20,
-                    () -> send(0, 6, page * menu.pageSize() + row)); if (i >= 2) control.setHeight(fieldPitch - 2); channelButtons.add(control);
+            var control = button(Component.empty(), 10, listTop + i * channelPitch, detailX - 20,
+                    () -> send(0, 6, page * menu.pageSize() + row));
+            control.setHeight(channelPitch - 2);
+            channelButtons.add(control);
         }
         previous = button(Component.literal("‹"), 10, imageHeight - 51, 28, () -> send(0, 12, page - 1));
         next = button(Component.literal("›"), detailX - 38, imageHeight - 51, 28, () -> send(0, 12, page + 1));

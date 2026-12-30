@@ -1,3 +1,11 @@
+## 0.1.614
+
+[Highlights since 0.1.518](docs/releases/0.1.614_EN.md) · [中文更新重点](docs/releases/0.1.614.md)
+
+- Deflect Energy Orbs, customize targeting priorities and chain moves together.
+- Command groups of machines and share encounter presets across saves.
+- Preview custom boss bars, honeycomb shields and death effects.
+
 ## 0.1.518
 
 Changes since the 0.1.500 stable release.

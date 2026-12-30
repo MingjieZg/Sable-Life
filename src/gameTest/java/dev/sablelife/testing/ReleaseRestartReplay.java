@@ -112,6 +112,8 @@ public final class ReleaseRestartReplay {
     private static void releaseAttack(){
         var c=cores.get(cycles%2);var laser=c.modules().all().stream().filter(m->m.type().equals("laser")).findFirst().orElseThrow();
         check(c.modules().snapshot(c,true).getList("Modules",10).getCompound(0).getString("LaserPhase").equals("firing"),"Laser was not firing during release check: status="+HeartModules.status(laser,c)+", phase="+c.modules().snapshot(c,true).getList("Modules",10).getCompound(0)+", candidates="+ModuleLaser.acquireTargets(level,c,laser,ModuleCombat.nozzle(c,laser)).size()+", target="+target.position());
+        // The structure keeps moving while firing. Open its menu within interaction range.
+        player.setPos(ModuleArena.corePosition(c));
         var menu=new HeartDashboardMenu(1,player.getInventory(),c);
         check(menu.action(player,c.modules().revision(),laser.id(),"release","",0,""),"Dashboard release failed during firing after restart");
         check(c.health().state()==HeartState.DORMANT&&c.modules().snapshot(c,true).getList("Modules",10).getCompound(0).getString("LaserPhase").equals("waiting"),"Release did not stop active laser");

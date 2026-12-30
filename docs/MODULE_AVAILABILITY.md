@@ -8,7 +8,7 @@ The server's `sablelife-server.toml` controls module availability. Clients follo
 - **Survival Heart Core** supports 63. Command, Limb Loot, Arena and Blueprint Spawner are unavailable. Energy and property restrictions still apply.
 - **Redstone Core** supports 33. Both this core and the Survival Heart Core default to Message Display off and all other supported module switches on.
 
-Redstone Core Linear Movement uses collision-checked Travel; Teleport and Force Movement are locked. Its Move Set always ignores target and health conditions while retaining priority, weight, timing and repeat rules. Switches cannot grant capabilities outside a core's catalog.
+Redstone Core Linear Movement uses collision-checked Travel; Teleport and Force Movement are locked. Its Move Set checks target requirements but ignores health conditions while retaining priority, weight, timing and repeat rules. Switches cannot grant capabilities outside a core's catalog.
 
 ## Configuration
 

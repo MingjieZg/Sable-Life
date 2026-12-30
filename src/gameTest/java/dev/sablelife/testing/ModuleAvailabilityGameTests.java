@@ -440,6 +440,7 @@ public final class ModuleAvailabilityGameTests {
             travel.edit("chargeTime",0,"");travel.edit("travelSpeed",10,"");
             var table=core.modules().add("move_set");
             table.moveSet().edit("add",0,"",core.modules());
+            h.assertTrue(table.moveSet().edit("dispatchTargetGate",2,"0",core.modules()),"Could not set target-free travel");
             table.moveSet().edit("action_add",0,"0|"+travel.id(),core.modules());
             var origin=ModuleArena.corePosition(core);
             core.modules().tick(core);

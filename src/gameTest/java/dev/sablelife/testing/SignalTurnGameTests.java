@@ -98,6 +98,7 @@ public final class SignalTurnGameTests {
         var initial = new Quaterniond(turn.anchors().getFirst().body(core).logicalPose().orientation());
         var moveSet = core.modules().add("move_set").moveSet();
         moveSet.edit("add", 0, "", core.modules());
+        h.assertTrue(moveSet.edit("dispatchTargetGate", 2, "0", core.modules()), "Could not set target-free turns");
         moveSet.edit("dispatchCooldown", 60, "0", core.modules());
         moveSet.edit("action_add", 0, "0|" + turn.id(), core.modules());
         moveSet.edit("action_add", 0, "0|" + turn.id(), core.modules());

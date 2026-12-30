@@ -2,6 +2,8 @@
 
 Minecraft 1.21.1 · NeoForge · Java 21
 
+[Highlights since 0.1.518](releases/0.1.614_EN.md) · [中文更新重点](releases/0.1.614.md)
+
 | English | 简体中文 |
 | --- | --- |
 | [Server configuration](CONFIGURATION.md) | [服务器配置与能源计费](CONFIGURATION_ZH.md) |
