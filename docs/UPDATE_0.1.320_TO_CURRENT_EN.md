@@ -2,16 +2,14 @@
 
 ## Unreleased
 
+### 0.1.614
+
 - Aligned list entries with editing controls in the command editor, sound timeline and wireless channel settings. Adjusted button alignment in Move Set, the sprite picker and the manual.
-
 - Aligned list rows with the controls on the right in seven editors, including Input Conditions and Combat Events. The first two rows of the Visual Effects picker now group shockwaves, radial blur, heat haze and echo rings together. Existing selections are unchanged.
-
-0.1.614 in development
-
 - Flat and spherical Energy Barriers now use separate cell outlines with Animated Glow on by default in the world and preview. Existing Energy Barriers load as flat circular barriers.
 - New Flamethrower modules have Surface spread on and Spread damage off by default. Existing modules keep their settings. Revised the Simplified Chinese, English and Russian manuals.
 
-0.1.613 in development
+### 0.1.613
 
 - The pending blueprint faction button sits beside Back. The name field, Create and Delete stay in place. Create opens the blueprint faction settings for review while a binding is pending.
 - New Target Alignment and combat modules with a separate search range default to 64 blocks. New sound layers also default to a 64-block playback radius. Attack reach, blast radii and existing settings are unchanged.
@@ -45,12 +43,12 @@
 - Players can optionally shoot down homing missiles in one hit without detonating them. Energy Orbs can fire at regular intervals while earlier orbs charge or fly. Both options default to off.
 - Combat Event rules line up with the enable toggle and the settings below it, with space reserved for the page controls.
 
-The 0.1.609 local test build adds the following changes.
+### 0.1.609
 
 - Bind up to 16 machines to a Command Wand. Hold it and press Tab to select individual cores, choose a group (G1–G8) or use All Command. Target Sensor and weapon targeting can independently follow your left-click target. Existing wands retain their bindings and settings.
 - Linear Movement can acquire its own target or use a linked Target Sensor. Command Wand destinations and targets have independent timers, so you can redirect fire while moving.
 
-The 0.1.608 development snapshot includes the following unreleased changes.
+### 0.1.608
 
 - Bullets, arrows, mortar shells, homing missiles and flames ignore the firing construct’s connected structures. Projectiles also ignore its hitboxes. In Direct Pursuit, missiles leave the hovering formation along their deployment direction and curve toward the target according to tracking strength. Set charge time to zero for a continuous launch.
 - Blueprint Spawn now disables editing controls when you lack permission. The module picker, preset list and Move Set action picker only offer Virtual Command Block and Message Display when you have permission to use them.
