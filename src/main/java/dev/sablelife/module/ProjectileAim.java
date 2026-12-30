@@ -27,7 +27,7 @@ public final class ProjectileAim {
             return squared > 1e-8 && squared <= range * range;
         };
         var bounds = new AABB(origin, origin).inflate(range);
-        var order = ModuleTargets.comparator(heart, distance);
+        var order = ModuleTargets.comparator(heart, m, distance);
         java.util.function.Function<net.minecraft.world.entity.LivingEntity, Vec3> direction = target -> {
             if (!ModuleTargets.attackVisible(level, heart, m, origin, target, aim)) return null;
             var delta = ModuleTargets.attackPoint(level, heart, m, target, aim).subtract(origin);

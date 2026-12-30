@@ -56,7 +56,7 @@ public final class ModulePull {
     private static List<LivingEntity> targets(ServerLevel level, HeartBlockEntity heart, VirtualModule module, Vec3 center, Vec3 point, PullGeometry shape) {
         return ModuleTargets.query(level, heart.creatureId(), shape==null?new AABB(center, center).inflate(module.value("pullRadius")):shape.bounds(),
                         entity -> eligible(entity, module) && inRange(entity, module, center,shape) && visible(level, heart, module, point, entity))
-                .stream().sorted(ModuleTargets.comparator(heart,entity -> entity.getBoundingBox().getCenter().distanceToSqr(center))).limit(MAX_TARGETS).toList();
+                .stream().sorted(ModuleTargets.comparator(heart, module,entity -> entity.getBoundingBox().getCenter().distanceToSqr(center))).limit(MAX_TARGETS).toList();
     }
     private static void particle(ServerLevel level, ServerPlayer viewer, DustParticleOptions dust, Vec3 point) {
         if (viewer == null) dev.sablelife.module.ModuleParticles.send(level, dust, point.x, point.y, point.z, 1, 0, 0, 0, 0);

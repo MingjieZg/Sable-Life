@@ -10,6 +10,6 @@
   "result": {
     "id": "sablelife:command_wand",
     "count": 1,
-    "components": { "minecraft:custom_data": "{SableLifeCommandModules:15}" }
+    "components": { "minecraft:custom_data": "{SableLifeCommandModules:47}" }
   }
 }

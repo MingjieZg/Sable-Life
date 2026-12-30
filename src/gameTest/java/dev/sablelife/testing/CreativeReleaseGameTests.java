@@ -202,8 +202,12 @@ public final class CreativeReleaseGameTests {
                     "Laser fixture did not fire: "+dev.sablelife.module.HeartModules.status(loadedLaser,heart)
                             +", candidates="+dev.sablelife.module.ModuleLaser.acquireTargets(level,heart,loadedLaser,dev.sablelife.module.ModuleCombat.nozzle(heart,loadedLaser)).size());
             var oldId = heart.creatureId();
+            var editorKey = menu.snapshot().getUUID("DashboardCore");
             helper.assertTrue(menu.action(player, heart.modules().revision(), loadedLaser.id(), "release", "", 0, ""), "Firing laser blocked dashboard Release");
             assertReset(helper, heart, oldId, heart.health().maximum(), heart.health().deathDelay());
+            var reopened = new dev.sablelife.module.HeartDashboardMenu(2, player.getInventory(), heart).snapshot();
+            helper.assertTrue(editorKey.equals(reopened.getUUID("DashboardCore"))
+                    && loadedLaser.id().equals(reopened.getUUID("Selected")), "Release lost dashboard navigation");
             helper.assertTrue(heart.modules().snapshot(heart, true).getList("Modules", 10).getCompound(0).getString("LaserPhase").equals("waiting"), "Laser remained active after Release");
             helper.assertTrue(dev.sablelife.module.VirtualModule.load(loadedLaser.save()).value("laserVisualStyle") == 1, "Beam style lost on reload");
             target.discard();

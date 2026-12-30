@@ -330,6 +330,11 @@ public final class BodyCombatGameTests {
         player.setShiftKeyDown(false);
         heart.getBlockState().useWithoutItem(helper.getLevel(), player, hit);
         helper.assertTrue(player.keys.contains("message.sablelife.status"), "Normal right click did not inspect");
+        helper.assertTrue(player.hintOverlay && player.status != null
+                && ((TranslatableContents) player.status.getContents()).getArgs()[2] instanceof Component hp
+                && hp.getString().equals("HP: 100/100") && player.status.getSiblings().isEmpty()
+                && ((TranslatableContents) player.status.getContents()).getArgs()[3].equals(heart.displayName()),
+                "Expected compact HP in chat and the original action bar hint");
         player.keys.clear();
         player.setShiftKeyDown(true);
         // A mod may route a wrench click to the default block interaction even while sneaking.
@@ -347,6 +352,14 @@ public final class BodyCombatGameTests {
         heart.getBlockState().useWithoutItem(helper.getLevel(), player, hit);
         helper.assertTrue(player.keys.contains("message.sablelife.already_active"), "Repeated activation reused the inspect response");
         helper.assertTrue(heart.health().current() == 80, "Repeated activation reset health");
+        player.setShiftKeyDown(false);
+        player.keys.clear();
+        player.receivedOverlay = false;
+        player.status = null;
+        heart.getBlockState().useWithoutItem(helper.getLevel(), player, hit);
+        helper.assertTrue(player.status != null && !player.receivedOverlay
+                && ((TranslatableContents) player.status.getContents()).getArgs()[2] instanceof Component activeHp
+                && activeHp.getString().equals("HP: 80/100"), "Active inspection should show HP in chat only");
         helper.succeed();
     }
 
@@ -427,9 +440,16 @@ public final class BodyCombatGameTests {
 
     private static final class RecordingPlayer extends FakePlayer {
         private final List<String> keys = new ArrayList<>();
+        private Component status;
+        private boolean hintOverlay, receivedOverlay;
         RecordingPlayer(ServerLevel level) { super(level, new GameProfile(UUID.randomUUID(), "SableLifeTest")); }
         @Override public void displayClientMessage(Component message, boolean overlay) {
-            if (message.getContents() instanceof TranslatableContents text) keys.add(text.getKey());
+            receivedOverlay |= overlay;
+            if (message.getContents() instanceof TranslatableContents text) {
+                keys.add(text.getKey());
+                if (!overlay && text.getKey().equals("message.sablelife.status")) status = message;
+                if (overlay && text.getKey().equals("message.sablelife.hint")) hintOverlay = true;
+            }
         }
     }
 }

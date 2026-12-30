@@ -43,7 +43,10 @@ public final class ModuleShockwave {
   if(module.value("shockWaveEnabled")!=1||module.value("shockPattern")<2||deployable(module))return;
   var effect=PatternVisual.create(core,module,contact);
   if(effect.valid()&&dev.sablelife.compat.sable.SableBodyProbe.toWorld(core.getLevel(),player.position()).distanceToSqr(effect.point())<=effect.range()*effect.range()&&VisualBudget.allow(player,32)){
-   if(effect.pattern()==15 && net.neoforged.neoforge.network.registration.NetworkRegistry.hasChannel(player.connection,ModelTrail.TYPE.id())){
+   if(effect.pattern()==SphericalShield.PATTERN-2 && !module.legacyDome()
+           && net.neoforged.neoforge.network.registration.NetworkRegistry.hasChannel(player.connection,SphericalShield.Packet.TYPE.id())){
+    PacketDistributor.sendToPlayer(player,new SphericalShield.Packet(effect,SphericalShield.from(module)));
+   }else if(effect.pattern()==15 && net.neoforged.neoforge.network.registration.NetworkRegistry.hasChannel(player.connection,ModelTrail.TYPE.id())){
     var ids=new java.util.LinkedHashSet<java.util.UUID>();
     ids.add(effect.anchor().bodyId());
     if(module.value("visualTrailScope")==0)ids.addAll(SableBodyProbe.inspect(core.getLevel(),core.getBlockPos()).connectedBodies());
@@ -74,7 +77,8 @@ public final class ModuleShockwave {
  }
  public static boolean preview(ServerPlayer p,HeartBlockEntity heart,VirtualModule m){
   if(!heart.canEdit(p)||!List.of("valid","disabled").contains(HeartModules.status(m,heart)))return false;
-  boolean shield=deployable(m);
+  boolean shield=deployable(m) || SphericalShield.held(m) && p.connection!=null
+          && net.neoforged.neoforge.network.registration.NetworkRegistry.hasChannel(p.connection,SphericalShield.State.TYPE.id());
   boolean sprite=SpriteAudience.supports(m);
   if((!shield&&!sprite)||hasCameraPulse(m)){
    var packet=packet(heart,m);
@@ -100,8 +104,9 @@ public final class ModuleShockwave {
    boolean edge=high&&(!s.high||token!=s.token);s.high=high;s.token=token;
    boolean sprite=SpriteAudience.supports(m);
    if(s.sprite!=null&&(!sprite||!s.sprite.matches(m))){s.sprite.close(level);s.sprite=null;}
-   if(s.shield!=null&&!deployable(m)){s.shield.close(level);s.shield=null;}
-   if(deployable(m)||sprite){
+   boolean holdShield=deployable(m)||SphericalShield.held(m);
+   if(s.shield!=null&&(!holdShield||!s.shield.matches(m))){s.shield.close(level);s.shield=null;}
+   if(holdShield||sprite){
     if(high&&m.value("shockWaveEnabled")==1){
      if(sprite){
       if(s.sprite==null)s.sprite=new SpriteAudience();

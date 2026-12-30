@@ -161,7 +161,7 @@ public final class CommandWandClientCheck {
             var wand = player.getMainHandItem();
             if (CommandWandItem.duration(wand) != 7 || CommandWandItem.enabledModulesMask(wand) != TEST_MODULES
                     || order.enabledModulesMask() != TEST_MOVEMENT_MODULES
-                    || core.modules().commandTarget().weaponTarget(level) != null) {
+                    || !targetLife.creatureId().equals(core.modules().commandTarget().weaponTarget(level))) {
                 throw new AssertionError("Duration or module toggles did not reach the server");
             }
             System.out.println("COMMAND_WAND_TERRAIN_TARGET_PASS " + player.getEyePosition().distanceTo(GROUND.getCenter()));
@@ -221,8 +221,8 @@ public final class CommandWandClientCheck {
                 String scope = Component.translatable("tooltip.sablelife.command_wand_weapon_scope").getString();
                 String targeting = Component.translatable("tooltip.sablelife.command_wand_weapon_target").getString();
                 boolean chinese = mc.options.languageCode.equals("zh_cn");
-                if (!(chinese ? scope.contains("武器跟随左键目标") && targeting.contains("自定义动作抽选")
-                        : scope.contains("left-click target") && targeting.contains("Move Set target"))) {
+                if (!(chinese ? scope.contains("目标感应器") && scope.contains("武器") && scope.contains("左键目标") && targeting.contains("自定义动作抽选")
+                        : scope.contains("Target Sensor") && scope.contains("weapons") && targeting.contains("Move Set target"))) {
                     throw new AssertionError("Weapon targeting notice was not localized");
                 }
                 var widths = event.getComponents().stream().map(line -> line.getWidth(mc.font)).toList();
@@ -337,12 +337,12 @@ public final class CommandWandClientCheck {
                 var disabled = Component.translatable("dashboard.sablelife.disabled").getString();
                 var toggles = mc.screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
                         .filter(button -> button.getTooltip() != null).toList();
-                var tooltipNames = java.util.List.of("alignment", "facing", "movement", "weapon");
-                if (toggles.size() != tooltipNames.size()) throw new AssertionError("Command Wand did not show four toggles");
+                var tooltipNames = java.util.List.of("alignment", "facing", "movement", "sensor", "weapon");
+                if (toggles.size() != tooltipNames.size()) throw new AssertionError("Command Wand did not show five toggles");
                 for (int i = 0; i < toggles.size(); i++) {
                     var toggle = toggles.get(i);
-                    boolean initiallyEnabled = i != 3 || (CommandWandItem.enabledModulesMask(player.getMainHandItem())
-                            & CommandTarget.WEAPON_TARGETING) != 0;
+                    boolean initiallyEnabled = i < 3 || (CommandWandItem.enabledModulesMask(player.getMainHandItem())
+                            & (i==3 ? CommandTarget.TARGET_SENSOR : CommandTarget.WEAPON_TARGETING)) != 0;
                     if (!toggle.getMessage().getString().equals(initiallyEnabled ? enabled : disabled)) {
                         throw new AssertionError("Unexpected default toggle for " + tooltipNames.get(i));
                     }
@@ -358,9 +358,9 @@ public final class CommandWandClientCheck {
                     if (!toggle.getMessage().getString().equals(initiallyEnabled ? disabled : enabled)) {
                         throw new AssertionError("Toggle did not change for " + tooltipNames.get(i));
                     }
-                    if (i != 1 && initiallyEnabled) {
+                    if (i == 3 ? !initiallyEnabled : i != 1 && initiallyEnabled) {
                         mc.screen.mouseClicked(toggle.getX() + toggle.getWidth() / 2.0, toggle.getY() + toggle.getHeight() / 2.0, 0);
-                        if (!toggle.getMessage().getString().equals(enabled)) throw new AssertionError("Module toggle did not turn on");
+                        if (!toggle.getMessage().getString().equals(i==3 ? disabled : enabled)) throw new AssertionError("Module toggle did not restore");
                     }
                 }
                 mc.screen.mouseClicked(input.getX() + 2, input.getY() + 2, 0);

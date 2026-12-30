@@ -91,7 +91,6 @@ final class WildPresetMenu {
                 case "merge","replace","update","delete" -> {
                     if (!visible.contains(text)) return "preset_invalid";
                     disk=WildListFiles.read(WildListFiles.named(server,text,false));
-                    if (op.equals("merge")) return apply(server,data,disk,WildEncounters.ImportMode.MERGE);
                 }
                 default -> {return "preset_invalid";}
             }
@@ -122,6 +121,7 @@ final class WildPresetMenu {
         return switch(request.operation) {
             case "delete" -> { Files.delete(path); yield "preset_deleted"; }
             case "update" -> { WildListFiles.write(path,request.world,true); yield "preset_saved"; }
+            case "merge" -> apply(server,data,request.disk,WildEncounters.ImportMode.MERGE);
             case "replace" -> apply(server,data,request.disk,WildEncounters.ImportMode.REPLACE);
             default -> "preset_invalid";
         };

@@ -48,9 +48,30 @@ public final class ProjectileAudioTests {
             m.soundTimeline(flight,voice);
             h.assertTrue(!m.projectileAudio().flight().isEmpty()&&m.projectileAudio().flyby().isEmpty(),"flight only");
             m.soundTimeline("flybySound",voice);
+            if (type.equals("slash")) {
+                for (String key : List.of("flybySound","flybyDistance","flybySpeed"))
+                    h.assertTrue(ModuleFields.find(type,key)==null,"Unexpected Slash field "+key);
+                var legacy=m.save();
+                legacy.getCompound("SoundTimelines").put("flybySound",voice.save());
+                legacy.getCompound("SoundTimelines").put("flightSound",voice.save());
+                var slash=VirtualModule.load(legacy);
+                h.assertTrue(slash.hasSound("flightSound") && slash.hasSound("slashFlightSound"),"Lost Slash sounds");
+                h.assertTrue(!slash.projectileAudio().flight().isEmpty() && slash.projectileAudio().flyby().isEmpty(),"Slash flight only");
+                slash.soundTimeline(flight,new SoundTimeline());
+                h.assertTrue(slash.projectileAudio().silent(),"Slash played legacy flyby sound");
+                continue;
+            }
             h.assertTrue(m.edit("flybyDistance",6,"")&&m.edit("flybySpeed",20,""),"edit");
             var mix=VirtualModule.load(m.save()).projectileAudio();
             h.assertTrue(mix.equals(m.projectileAudio())&&mix.distance()==6&&mix.minimumSpeed()==20,"module reload");
+            var endPoint = new Vec3(30,0,0);
+            h.assertTrue(mix.pass(Vec3.ZERO,endPoint,new Vec3(3.99,1,0))==null
+                    && mix.pass(Vec3.ZERO,endPoint,new Vec3(4,1,0))!=null
+                    && mix.pass(Vec3.ZERO,endPoint,new Vec3(8,1,0))!=null,type+" high-speed muzzle boundary");
+            var turn = new Vec3(0,0,2);
+            h.assertTrue(mix.pass(Vec3.ZERO,turn,new Vec3(0,1,.9),3)==null
+                    && mix.pass(Vec3.ZERO,turn,new Vec3(0,1,1),3)!=null
+                    && mix.pass(Vec3.ZERO,turn,new Vec3(0,1,.1),5)!=null,type+" accumulated flight distance");
             var nbt=new CompoundTag(); mix.save(nbt);
             h.assertTrue(ProjectileAudio.load(nbt).equals(mix),"projectile reload");
             m.soundTimeline(flight,new SoundTimeline());

@@ -8,7 +8,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 public final class SurvivalTokens {
-    public static final java.util.List<String> CAST_TYPES=java.util.List.of("flame","gun","mortar","homing","laser","sphere_blast",
+    public static final java.util.List<String> CAST_TYPES=java.util.List.of("flame","gun","mortar","homing","energy_orb","laser","sphere_blast",
             "slash","ground_strike","quake","pull","freeze","grab","pulse","surface_field","summoned_weapon",VirtualModule.SENSOR_MINE);
 
     public static boolean chargeCast(HeartBlockEntity heart,dev.sablelife.module.VirtualModule module,int units){
@@ -28,12 +28,14 @@ public final class SurvivalTokens {
     private static double area(double radius){return Math.PI*radius*radius;}
     private static double seconds(double ticks){return ticks/20;}
 
-    private static long castCost(dev.sablelife.module.VirtualModule m,int units,int rate){
+    public static long castCost(dev.sablelife.module.VirtualModule m,int units,int rate){
         double damage=m.value("damage");
         double blast=impactBlastCost(m);
         double cost=switch(m.type()){
             case "gun" -> gunVolleyCost(m, (int) m.value("arrows"));
             case "mortar" -> m.value("speed")*damage+blast;
+            case "energy_orb" -> (1+m.value("speed"))*(m.legacyOrbPrice()?1:Math.max(1,m.value("orbSize")/2))
+                    *potentialDamage(m)+blast;
             case "homing" -> m.value("homingCount")*homingShotCost(m,blast);
             case "flame" -> flameArea(m)*seconds(m.value("range")/.8)*(m.value("flameSpeed")/.8)*(damage+m.value("burn"));
             case "laser" -> m.value("beamLength")*m.value("beamWidth")*seconds(m.value("beamHits")*10)*(10/m.value("hitInterval"))*damage;
@@ -148,13 +150,17 @@ public final class SurvivalTokens {
         return values;
     }
 
+    private static double potentialDamage(VirtualModule module) {
+        return dev.sablelife.attack.ProjectilePiercing.from(module).totalDamage(module.value("damage"));
+    }
+
     public static long arrowCost(dev.sablelife.module.VirtualModule module,int count,int rate){
-        return (long)Math.ceil(count*(module.value("speed")*module.value("damage")+impactBlastCost(module))*rate);
+        return (long)Math.ceil(count*(module.value("speed")*potentialDamage(module)+impactBlastCost(module))*rate);
     }
 
     public static double gunVolleyCost(VirtualModule module, int shots) {
         if (shots <= 0) return 0;
-        double perShot = module.value("speed") * module.value("damage") * (module.value("range") / 64)
+        double perShot = module.value("speed") * potentialDamage(module) * (module.value("range") / 64)
                 + impactBlastCost(module);
         return Math.max(1, shots * perShot);
     }

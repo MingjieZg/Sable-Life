@@ -965,7 +965,7 @@ public final class MarkingSessions {
             var velocities = dev.sablelife.attack.ShotTrajectory.previewVelocities(level, heart, module);
             if (velocities.isEmpty()) { player.displayClientMessage(Component.translatable("dashboard.sablelife.no_mortar_target"), true); return; }
             for (var velocity : velocities) {
-                var flight = dev.sablelife.attack.ShotTrajectory.trace(level, ModuleCombat.nozzle(heart, module), velocity);
+                var flight = dev.sablelife.attack.ShotTrajectory.trace(level, ModuleCombat.nozzle(heart, module), velocity, dev.sablelife.attack.LauncherFilter.of(heart));
                 for (int i = 0; i < flight.points().size(); i += Math.max(1, flight.points().size() / 150)) particle(level, player, flight.points().get(i));
                 dev.sablelife.attack.ShotTrajectory.ring(level, player, flight.landing(), module.value("blastRadius"), dev.sablelife.module.ModuleColors.packed(module,"mortarWarningColor"));
             }

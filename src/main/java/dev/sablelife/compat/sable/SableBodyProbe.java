@@ -48,6 +48,12 @@ public final class SableBodyProbe {
         return root!=null&&!root.isRemoved()&&graph(level,root).membership.contains(body);
     }
 
+    /** Immutable IDs only, safe to retain for the lifetime of a projectile. */
+    public static java.util.Set<UUID> connectedIds(Level level, BlockPos core) {
+        var root = Sable.HELPER.getContaining(level, core);
+        return root == null || root.isRemoved() ? java.util.Set.of() : graph(level, root).membership;
+    }
+
     public static Snapshot inspect(Level level, BlockPos position) {
         SubLevel root = Sable.HELPER.getContaining(level, position);
         if (root == null || root.isRemoved()) return new Snapshot(null, List.of(), 0);

@@ -33,6 +33,7 @@
     "CreativeHeartBreakMixin",
     "LevelRewardOrbMixin",
     "ArrowGroundAccess",
+    "ModuleArrowClip",
     "ExplosionDamageAccess",
     "RespawnTextDisplayAccess",
     "RespawnDisplayAccess",

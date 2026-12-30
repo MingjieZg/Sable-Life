@@ -39,7 +39,14 @@ public final class ModuleArrow extends Arrow implements AttackHitCredit.MoveProj
     private boolean customLandingSound, suppressNativeLanding;
     private net.minecraft.core.BlockPos edgeBlock;
     private MoveOutcome.Attempt moveAttempt;
-    private boolean resolvingEntityImpact;
+    private boolean resolvingEntityImpact, passing;
+    private ProjectilePiercing.Flight piercing;
+
+    // Vanilla keeps a successful arrow alive during these hits only. Its normal
+    // final hit still embeds or discards it, even after a save and reload.
+    @Override public byte getPierceLevel() {
+        return passing ? (byte)piercing.rule.passes() : super.getPierceLevel();
+    }
 
     @Override public MoveOutcome.Attempt moveAttempt() { return moveAttempt; }
     @Override public void moveAttempt(MoveOutcome.Attempt attempt) { moveAttempt = attempt; }
@@ -65,6 +72,7 @@ public final class ModuleArrow extends Arrow implements AttackHitCredit.MoveProj
         super.stopSeenByPlayer(player);
     }
     public void configure(VirtualModule module) {
+        piercing=ProjectilePiercing.begin(module);
         flightAudio = FlightEmitter.of(module.projectileAudio(),true);
         impactConfig=module.impactFieldId()==null?null:VirtualModule.load(module.save());fieldBlockSpent=false;fieldVictims.clear();
         entityData.set(APPEARANCE, module.projectileItem(level().registryAccess()));
@@ -89,7 +97,22 @@ public final class ModuleArrow extends Arrow implements AttackHitCredit.MoveProj
     @Override protected AABB makeBoundingBox() { return new AABB(position(), position()).inflate(hitbox() / 2.); }
     @Override public void refreshDimensions() { super.refreshDimensions(); setBoundingBox(makeBoundingBox()); }
     @Override public void onSyncedDataUpdated(EntityDataAccessor<?> key) { super.onSyncedDataUpdated(key); if (key.equals(HITBOX)) refreshDimensions(); }
-    @Override protected boolean canHitEntity(Entity target){return !dev.sablelife.combat.OwnerPlayers.protectedFromProjectile(target,this)&&super.canHitEntity(target);}
+    private LauncherFilter launcher;
+    public void launcher(dev.sablelife.heart.HeartBlockEntity core) {
+        launcher = LauncherFilter.of(core);
+        getPersistentData().putUUID("SableLifeAttackOwner", core.creatureId());
+    }
+    private LauncherFilter launcher() {
+        if (launcher == null && level() instanceof ServerLevel world) {
+            var data = getPersistentData();
+            launcher = LauncherFilter.restore(world, data.hasUUID("SableLifeAttackOwner") ? data.getUUID("SableLifeAttackOwner") : null);
+        }
+        return launcher == null ? LauncherFilter.NONE : launcher;
+    }
+    public net.minecraft.world.level.ClipContext filterLauncher(net.minecraft.world.level.ClipContext ray) {
+        return launcher().filter(ray);
+    }
+    @Override protected boolean canHitEntity(Entity target){return (piercing==null || !piercing.passed(target.getUUID())) && !launcher().ignores(target) && !dev.sablelife.combat.OwnerPlayers.protectedFromProjectile(target,this)&&super.canHitEntity(target);}
     @Override protected EntityHitResult findHitEntity(Vec3 start, Vec3 end) {
         // Sable's block clip can return a plot-space endpoint during vanilla arrow flight.
         // Normalize both endpoints before building the expanded query, including arrows on a plot.
@@ -113,7 +136,23 @@ public final class ModuleArrow extends Arrow implements AttackHitCredit.MoveProj
         if (!inGround && !isNoPhysics() && level() instanceof ServerLevel world && getDeltaMovement().lengthSqr() > .000001) {
             var start = position(); var end = start.add(getDeltaMovement());
             var block = ModuleShot.blockHit(world, this, start, end, hitbox());
-            var center = world.clip(new net.minecraft.world.level.ClipContext(start, end, net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, this));
+            // Resolve intermediate hits before vanilla's sweep so it still sees a
+            // wall in the same tick. Always clip the sweep to the nearest solid.
+            if (piercing!=null && piercing.available()) {
+                Vec3 stop=block.getType()==HitResult.Type.MISS ? end : SableBodyProbe.toWorld(world,block.getLocation());
+                while (piercing.available()) {
+                    var hit=findHitEntity(start,stop);
+                    if (hit==null || !(hit.getEntity() instanceof LivingEntity victim)
+                            || victim instanceof dev.sablelife.combat.EntityHitbox) break;
+                    if (net.neoforged.neoforge.event.EventHooks.onProjectileImpact(this,hit) || isRemoved()) return;
+                    passing=true;
+                    try { hitTargetOrDeflectSelf(hit); }
+                    finally { passing=false; }
+                    if (isRemoved() || !piercing.passed(victim.getUUID())) return;
+                    setBaseDamage(getBaseDamage()*piercing.rule.retention());
+                }
+            }
+            var center = world.clip(filterLauncher(new net.minecraft.world.level.ClipContext(start, end, net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, this)));
             if (block.getType() == HitResult.Type.BLOCK && (center.getType() == HitResult.Type.MISS
                     || SableBodyProbe.toWorld(world, block.getLocation()).distanceToSqr(start) + .0001 < SableBodyProbe.toWorld(world, center.getLocation()).distanceToSqr(start))) {
                 var point = SableBodyProbe.toWorld(world, block.getLocation());
@@ -164,6 +203,7 @@ public final class ModuleArrow extends Arrow implements AttackHitCredit.MoveProj
     @Override public void addAdditionalSaveData(CompoundTag tag) {
         if (flightAudio != null) flightAudio.save(tag);
         super.addAdditionalSaveData(tag);
+        if (piercing!=null) piercing.save(tag);
         if(impactConfig!=null)tag.put("ImpactConfig",impactConfig.save());
         tag.putBoolean("FieldBlockSpent",fieldBlockSpent);var victims=new net.minecraft.nbt.ListTag();fieldVictims.stream().limit(64).forEach(id->victims.add(net.minecraft.nbt.NbtUtils.createUUID(id)));tag.put("FieldVictims",victims);
         if (!appearance().isEmpty()) tag.put("ModuleAppearance", appearance().save(level().registryAccess()));
@@ -178,6 +218,7 @@ public final class ModuleArrow extends Arrow implements AttackHitCredit.MoveProj
     @Override public void readAdditionalSaveData(CompoundTag tag) {
         flightAudio = FlightEmitter.of(ProjectileAudio.load(tag),true);
         super.readAdditionalSaveData(tag);
+        piercing=ProjectilePiercing.Flight.load(tag);
         impactConfig=tag.contains("ImpactConfig")?VirtualModule.load(tag.getCompound("ImpactConfig")):null;fieldBlockSpent=tag.getBoolean("FieldBlockSpent");fieldVictims.clear();
         var victims=tag.getList("FieldVictims",11);for(int i=0;i<Math.min(64,victims.size());i++)try{fieldVictims.add(net.minecraft.nbt.NbtUtils.loadUUID(victims.get(i)));}catch(IllegalArgumentException ignored){}
         entityData.set(APPEARANCE, ItemStack.parseOptional(level().registryAccess(), tag.getCompound("ModuleAppearance")));
@@ -223,12 +264,15 @@ public final class ModuleArrow extends Arrow implements AttackHitCredit.MoveProj
         super.playSound(sound, volume, pitch);
     }
     @Override protected void onHitEntity(EntityHitResult hit) {
-        if (flightAudio != null) {
+        if (passing) piercing.pass(hit.getEntity().getUUID());
+        if (!passing && flightAudio != null) {
             flightAudio.impact(this,hit.getLocation());
             flightAudio=null;
         }
-        recordTracerImpact(hit);
-        emitSurfaceField(hit);
+        if (!passing) {
+            recordTracerImpact(hit);
+            emitSurfaceField(hit);
+        }
         resolvingEntityImpact = true;
         try {
             if (hit.getEntity() instanceof LivingEntity target) {
@@ -239,6 +283,8 @@ public final class ModuleArrow extends Arrow implements AttackHitCredit.MoveProj
                 finally { if (target.isAlive()) target.invulnerableTime = Math.max(previous, target.invulnerableTime); }
                 AttackHitCredit.record(this,Math.max(0,before-target.getHealth()));
             } else super.onHitEntity(hit);
+            if (!passing && piercing!=null && level() instanceof ServerLevel world)
+                ModuleBlast.terminalArrowHit(world,this,hit);
         } finally {
             resolvingEntityImpact = false;
             if (isRemoved()) AttackHitCredit.resolveShot(this);

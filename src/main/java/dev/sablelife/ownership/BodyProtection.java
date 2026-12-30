@@ -78,6 +78,7 @@ public final class BodyProtection {
             var source = event.getExplosion().getDirectSourceEntity();
             var data = source == null ? null : source.getPersistentData();
             java.util.UUID attacker = data != null && data.hasUUID("SableLifeAttackOwner") ? data.getUUID("SableLifeAttackOwner") : null;
+            if (source instanceof dev.sablelife.attack.ModuleShot shot && shot.energyOrb()) attacker=shot.attackOwner();
             if (attacker==null && ((dev.sablelife.mixin.ExplosionDamageAccess)event.getExplosion()).sablelife$calculator() instanceof dev.sablelife.module.ModuleTerrainExplosion module) attacker=module.owner();
             final var attackOwner=attacker;
             event.getAffectedBlocks().removeIf(pos -> explosionLocked(level, pos)

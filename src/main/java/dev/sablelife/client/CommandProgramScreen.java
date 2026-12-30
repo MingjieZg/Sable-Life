@@ -37,22 +37,24 @@ public final class CommandProgramScreen extends AbstractContainerScreen<HeartDas
                 moduleId, "commands", key, value, index + "|" + text));
     }
     @Override protected void init(){
-        imageWidth=Math.min(540,width-12);imageHeight=Math.min(300,height-12);leftWidth=imageWidth*29/100;rightX=leftWidth+18;rightWidth=imageWidth-rightX-10;slots=Math.max(3,(imageHeight-107)/17);super.init();entries.clear();
+        imageWidth=Math.min(540,width-12);imageHeight=Math.min(300,height-12);leftWidth=imageWidth*29/100;rightX=leftWidth+18;rightWidth=imageWidth-rightX-10;
+        var layout=new RuleListLayout(21,65,94,122,167,190);
+        slots=layout.capacity(imageHeight-45);super.init();entries.clear();
         button(tr("back"),imageWidth-65,8,55,this::onClose);
         up=button(Component.literal("↑"),leftWidth-41,34,20,()->send("up",0,""));down=button(Component.literal("↓"),leftWidth-18,34,20,()->send("down",0,""));
-        for(int i=0;i<slots;i++){final int n=i;var b=button(Component.empty(),9,58+i*17,leftWidth-8,()->{int index=page*slots+n;if(index<rows.size()){selected=rows.get(index).id();clearDrafts();sync();}});b.setHeight(15);entries.add(b);}
+        for(int i=0;i<slots;i++){final int n=i;var b=button(Component.empty(),9,layout.y(i),leftWidth-8,()->{int index=page*slots+n;if(index<rows.size()){selected=rows.get(index).id();clearDrafts();sync();}});entries.add(b);}
         prev=button(Component.literal("‹"),9,imageHeight-45,22,()->page=Math.max(0,page-1));next=button(Component.literal("›"),leftWidth-21,imageHeight-45,22,()->page++);
         int third=(leftWidth-12)/3;add=button(tr("add"),9,imageHeight-23,third,()->send("add",0,""));copy=button(tr("copy"),11+third,imageHeight-23,third,()->send("copy",0,""));delete=button(tr("delete"),13+third*2,imageHeight-23,third,()->{if(deleteUntil>ticks){send("delete",0,"");deleteUntil=0;}else deleteUntil=ticks+60;});
-        rowEnabled=button(Component.empty(),rightX,35,rightWidth,()->{var r=current();if(r!=null)send("enabled",r.enabled()?0:1,"");});
-        mode=button(Component.empty(),rightX+rightWidth/2,65,rightWidth/2,()->cycle(1));LifeUiStyle.reverse(mode,()->cycle(-1));
-        conditional=button(Component.empty(),rightX+rightWidth/2,94,rightWidth/2,()->{var r=current();if(r!=null)send("conditional",r.conditional()?0:1,"");});LifeUiStyle.reverse(conditional,()->{var r=current();if(r!=null)send("conditional",r.conditional()?0:1,"");});conditional.setTooltip(Tooltip.create(tr("conditional_help")));
-        interval=addRenderableWidget(new EditBox(font,leftPos+rightX+rightWidth/2,topPos+123,rightWidth/2-30,16,tr("interval")));interval.setMaxLength(6);interval.setFilter(s->s.matches("[0-9]{0,3}(\\.[0-9]{0,2})?"));intervalSave=button(Component.literal("✓"),imageWidth-35,122,25,this::applyInterval);
-        command=addRenderableWidget(new EditBox(font,leftPos+rightX,topPos+167,rightWidth,18,tr("command")));command.setMaxLength(CommandProgram.MAX_TEXT);
+        rowEnabled=button(Component.empty(),rightX,34,rightWidth,()->{var r=current();if(r!=null)send("enabled",r.enabled()?0:1,"");});
+        mode=button(Component.empty(),rightX+rightWidth/2,layout.y(0),rightWidth/2,()->cycle(1));LifeUiStyle.reverse(mode,()->cycle(-1));
+        conditional=button(Component.empty(),rightX+rightWidth/2,layout.y(1),rightWidth/2,()->{var r=current();if(r!=null)send("conditional",r.conditional()?0:1,"");});LifeUiStyle.reverse(conditional,()->{var r=current();if(r!=null)send("conditional",r.conditional()?0:1,"");});conditional.setTooltip(Tooltip.create(tr("conditional_help")));
+        interval=addRenderableWidget(new EditBox(font,leftPos+rightX+rightWidth/2,topPos+layout.y(2),rightWidth/2-30,18,tr("interval")));interval.setMaxLength(6);interval.setFilter(s->s.matches("[0-9]{0,3}(\\.[0-9]{0,2})?"));intervalSave=button(Component.literal("✓"),imageWidth-35,layout.y(2),25,this::applyInterval);
+        command=addRenderableWidget(new EditBox(font,leftPos+rightX,topPos+layout.y(3),rightWidth,18,tr("command")));command.setMaxLength(CommandProgram.MAX_TEXT);
         suggestions=new CommandSuggestions(minecraft,this,command,font,true,true,0,Math.max(1,Math.min(7,(height-command.getY()-command.getHeight()-4)/12)),false,Integer.MIN_VALUE);
         suggestions.setAllowHiding(false);
         command.setResponder(value->{suggestions.setAllowSuggestions(completing());suggestions.updateCommandInfo();});
         command.setTooltip(Tooltip.create(tr("completion_help")));
-        save=button(tr("save"),rightX,190,rightWidth,()->{send("command",0,command.getValue());command.setFocused(false);});save.setTooltip(Tooltip.create(tr("origin_help")));sync();
+        save=button(tr("save"),rightX,layout.y(4),rightWidth,()->{send("command",0,command.getValue());command.setFocused(false);});save.setTooltip(Tooltip.create(tr("origin_help")));sync();
     }
     private void cycle(int direction){var r=current();if(r!=null)send("mode",Math.floorMod(r.mode()+direction,3),"");}
     private void applyInterval(){if(!interval.active)return;try{double seconds=Double.parseDouble(interval.getValue());if(!Double.isFinite(seconds)||seconds<.05||seconds>600)throw new NumberFormatException();send("interval",seconds,"");interval.setTextColor(0xFFFFFF);interval.setFocused(false);}catch(NumberFormatException e){interval.setTextColor(0xFF7777);}}

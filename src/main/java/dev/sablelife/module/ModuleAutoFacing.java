@@ -43,7 +43,7 @@ public final class ModuleAutoFacing {
         return ModuleTargets.queryForModule(level,heart,module,new AABB(pivot,pivot).inflate(range),e->eligible(e,module)).stream()
                 .filter(e->e.getBoundingBox().getCenter().distanceToSqr(pivot)<=range*range)
                 .filter(e->!sight||dev.sablelife.sense.SensorGeometry.visible(level,heart.creatureId(),pivot,e.getBoundingBox().getCenter(),e instanceof ModuleTargets.LifeTarget?e.getUUID():null,ownBodies))
-                .min(ModuleTargets.comparator(heart,e->e.getBoundingBox().getCenter().distanceToSqr(pivot)).thenComparing(e->e.getUUID().toString())).orElse(null);
+                .min(ModuleTargets.comparator(heart, module,e->e.getBoundingBox().getCenter().distanceToSqr(pivot)).thenComparing(e->e.getUUID().toString())).orElse(null);
     }
     private static LivingEntity linkedTarget(ServerLevel level, HeartBlockEntity heart, VirtualModule module, SightMemory.Target aim) {
         var sensor = heart.modules().find(module.facingSensorId());
@@ -135,7 +135,7 @@ public final class ModuleAutoFacing {
         if (target == null) return null;
         var point = SableBodyProbe.toWorld(level, target.getBoundingBox().getCenter());
         if (lock != null) {
-            lock.damageRanked = heart.relations().targetDamagePriority()
+            lock.damageRanked = ModuleTargets.inherits(module) && heart.relations().targetDamagePriority()
                     && heart.targetDamageScore(target.getUUID(), level.getGameTime()) > 0;
             lock.sight.see(target.getUUID(), point);
         }
@@ -144,7 +144,7 @@ public final class ModuleAutoFacing {
 
     private static Vec3 retainPoint(ServerLevel level, HeartBlockEntity heart, VirtualModule module, Vec3 pivot,
                                     double rangeSquared, FacingLock lock, SightMemory.Target retained, long now) {
-        if (!heart.relations().targetDamagePriority()) {
+        if (!ModuleTargets.inherits(module) || !heart.relations().targetDamagePriority()) {
             lock.damageRanked = false;
             return retained.point();
         }
@@ -163,7 +163,7 @@ public final class ModuleAutoFacing {
                 .filter(target -> SensorGeometry.visible(level, heart.creatureId(), pivot,
                         SableBodyProbe.toWorld(level, target.getBoundingBox().getCenter()),
                         target instanceof ModuleTargets.LifeTarget ? target.getUUID() : null, ownBodies))
-                .min(ModuleTargets.comparator(heart, target ->
+                .min(ModuleTargets.comparator(heart, module, target ->
                         SableBodyProbe.toWorld(level, target.getBoundingBox().getCenter()).distanceToSqr(pivot))
                         .thenComparing(target -> target.getUUID().toString())).orElse(null);
         if (challenger == null) return retained.point();

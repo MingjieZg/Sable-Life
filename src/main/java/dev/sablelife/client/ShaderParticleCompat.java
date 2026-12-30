@@ -12,15 +12,15 @@ import java.util.function.LongSupplier;
 /** Optional Iris public API bridge; no Iris dependency on ordinary clients or dedicated servers. */
 final class ShaderParticleCompat {
     private static final boolean IRIS_INSTALLED = ModList.get().isLoaded("iris");
-    private static volatile Query query;
+    private static volatile Query query, shadowQuery;
     private static volatile boolean initialized;
     private ShaderParticleCompat() {}
 
-    private static MethodHandle findApi() {
+    private static MethodHandle findApi(String method) {
         try {
             var api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
             var getInstance = api.getMethod("getInstance");
-            var packState = api.getMethod("isShaderPackInUse");
+            var packState = api.getMethod(method);
             if (!Modifier.isStatic(getInstance.getModifiers()) || !api.isAssignableFrom(getInstance.getReturnType())
                     || Modifier.isStatic(packState.getModifiers()) || packState.getReturnType() != boolean.class)
                 throw new NoSuchMethodException("Incompatible Iris shader-state API");
@@ -28,7 +28,7 @@ final class ShaderParticleCompat {
             if (instance == null) throw new IllegalStateException("Iris shader-state API returned no instance");
             return MethodHandles.publicLookup().unreflect(packState).bindTo(instance);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-            LogUtils.getLogger().warn("Sable Life could not read the Iris shader-state API", unavailable);
+            LogUtils.getLogger().warn("Sable Life could not access Iris {}", method, unavailable);
             return null;
         }
     }
@@ -42,9 +42,16 @@ final class ShaderParticleCompat {
     }
 
     static synchronized boolean reload() {
-        query = IRIS_INSTALLED ? new Query(findApi()) : null;
+        query = IRIS_INSTALLED ? new Query(findApi("isShaderPackInUse")) : null;
+        shadowQuery = IRIS_INSTALLED ? new Query(findApi("isRenderingShadowPass")) : null;
         initialized = true;
         return query != null && query.handle != null;
+    }
+
+    static boolean shadowPass() {
+        if (!IRIS_INSTALLED) return false;
+        if (!initialized) reload();
+        return Boolean.TRUE.equals(shadowQuery.read());
     }
 
     static boolean irisInstalled() {

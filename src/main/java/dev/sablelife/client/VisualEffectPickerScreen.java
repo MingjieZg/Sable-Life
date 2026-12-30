@@ -25,7 +25,54 @@ final class VisualEffectPickerScreen extends Screen {
                     int x, int y, int width, int height);
     }
     private Preview preview;
+    private boolean hideSinglePager;
+
+    static void orbBlast(Screen parent,Component title,VirtualModule module,List<Integer> allowed,
+                         java.util.function.IntFunction<Component> label,IntConsumer apply) {
+        // Preserve saved style IDs, including retired particles-only and implosion.
+        var ids=List.of(1,2,4,5).stream().filter(allowed::contains).toList();
+        if(ids.isEmpty())return;
+        int selected=ids.indexOf((int)module.value("blastStyle"));
+        var picker=new VisualEffectPickerScreen(parent,title,ids.stream().map(id->label.apply(id)).toList(),
+                selected,index->{if(index!=selected)apply.accept(ids.get(index));});
+        picker.hideSinglePager=true;
+        picker.preview=new Preview() {
+            private final VirtualModule sample=VirtualModule.load(module.save());
+            private int last=-1;
+            private long start;
+            private OrbImpactPreview animation;
+
+            @Override public void render(GuiGraphics g,net.minecraft.client.gui.Font font,int index,Component name,
+                                         int x,int y,int w,int h) {
+                long now=net.minecraft.Util.getMillis();
+                if(index!=last) {
+                    sample.edit("blastStyle",ids.get(index),"");
+                    animation=new OrbImpactPreview(sample);
+                    last=index;
+                    start=now;
+                }
+                g.fill(x,y,x+w,y+h,0xff101320);
+                g.enableScissor(x,y,x+w,y+h);
+                try {
+                    float time=((now-start)%(animation.cycleTicks()*50L))/50f;
+                    animation.draw(g,time,false,x+w*.5f,y+h*.5f,Math.min(w,h)*.47f);
+                    g.drawString(font,name,x+5,y+4,0xffe8def5,false);
+                } finally { g.disableScissor(); }
+            }
+        };
+        net.minecraft.client.Minecraft.getInstance().setScreen(picker);
+    }
     private Runnable selectParticles;
+    private Runnable sequenceEditor;
+    private boolean sequenceActive;
+
+    static void targetPriority(Screen parent, Component title, List<Component> choices, int current,
+                               IntConsumer apply, boolean active, Runnable editor) {
+        var picker = new VisualEffectPickerScreen(parent, title, choices, active ? -1 : current, apply);
+        picker.sequenceEditor = editor;
+        picker.sequenceActive = active;
+        net.minecraft.client.Minecraft.getInstance().setScreen(picker);
+    }
     private int particleTypes;
     private int previewHeight, previewIndex;
     private final java.util.Map<net.minecraft.client.gui.components.Button,Integer> cells=new java.util.LinkedHashMap<>();
@@ -47,26 +94,40 @@ final class VisualEffectPickerScreen extends Screen {
 
     VisualEffectPickerScreen(Screen parent,List<String> options,int selected,IntConsumer choose,Component title,
                              dev.sablelife.module.VirtualModule module) {
-        this(parent,visibleChoices(options,module),visibleIndex(selected,module),
-                index -> choose.accept(patternId(index,module!=null)),title);
-        if (module!=null) {
-            var effect=new EffectPreview(module);
-            preview=(g,font,index,name,x,y,w,h)->effect.render(g,font,patternId(index,true),name,x,y,w,h);
+        this(parent, options, selected, choose, title, module, visibleIds(options, module));
+    }
+
+    private VisualEffectPickerScreen(Screen parent, List<String> options, int selected, IntConsumer choose,
+                                     Component title, VirtualModule module, List<Integer> ids) {
+        this(parent, ids.stream().map(options::get).toList(), ids.indexOf(selected),
+                index -> choose.accept(ids.get(index)), title);
+        if (module != null) {
+            var effect = new EffectPreview(module);
+            preview = (g,font,index,name,x,y,w,h) -> effect.render(g,font,ids.get(index),name,x,y,w,h);
         }
     }
 
-    // Keep saved choice 15 readable, but offer the flat and domed barriers together.
-    private static int patternId(int index,boolean visual){
-        if(!visual)return index;
-        return switch(index){case 15 -> 16; case 16 -> 20; default -> index;};
-    }
-    private static int visibleIndex(int id,VirtualModule module){
-        if(module==null)return id;
-        return switch(id){case 15 -> -1; case 16 -> 15; case 20 -> 16; default -> id;};
-    }
-    private static List<String> visibleChoices(List<String> all,VirtualModule module){
-        if(module==null)return all;
-        return java.util.stream.IntStream.range(0,all.size()-1).mapToObj(i->all.get(patternId(i,true))).toList();
+    // Retire picker entries without renumbering saved patterns. Keep both barriers together.
+    private static List<Integer> visibleIds(List<String> options, VirtualModule module) {
+        if (module == null) return range(options.size());
+        var ids = new java.util.ArrayList<>(range(options.size()));
+        ids.removeIf(i -> i == dev.sablelife.module.ModuleFields.RETIRED_PATTERN || options.get(i).equals("visual_diamond"));
+        // Keep distortion effects and expanding rings together without changing saved IDs.
+        int radial = options.indexOf("shock_radial");
+        if (radial >= 0) {
+            for (String name : List.of("visual_echo", "visual_heat")) {
+                int id = options.indexOf(name);
+                if (ids.remove(Integer.valueOf(id))) ids.add(ids.indexOf(radial) + 1, id);
+            }
+        }
+        int fracture = options.indexOf("visual_shield");
+        if (fracture >= 0 && options.contains("visual_deployable_shield") && options.contains("visual_dome")) {
+            ids.remove(Integer.valueOf(options.indexOf("visual_barrier")));
+            var barriers = List.of(options.indexOf("visual_deployable_shield"), options.indexOf("visual_dome"));
+            ids.removeAll(barriers);
+            ids.addAll(ids.indexOf(fracture), barriers);
+        }
+        return List.copyOf(ids);
     }
 
     /** Display indices are independent of saved IDs, including filtered or retired options. */
@@ -110,7 +171,7 @@ final class VisualEffectPickerScreen extends Screen {
         int totalRows = (options.size() + COLUMNS - 1) / COLUMNS;
         cells.clear();
         previewHeight=preview==null ? 0 : Math.clamp(height/3,60,114);
-        int pager = selectParticles!=null && totalRows <= 6 && HEADER_HEIGHT + totalRows * ROW_HEIGHT + previewHeight + PADDING + 24 <= height ? 0 : PAGER_HEIGHT;
+        int pager = (selectParticles!=null || hideSinglePager) && totalRows <= 6 && HEADER_HEIGHT + totalRows * ROW_HEIGHT + previewHeight + PADDING + 24 <= height ? 0 : PAGER_HEIGHT;
         int availableRows = (height - previewHeight - 24 - HEADER_HEIGHT - pager - PADDING) / ROW_HEIGHT;
         int rows = Math.min(totalRows, Math.clamp(availableRows, 1, preview==null ? MAX_ROWS : 6));
         int perPage = rows * COLUMNS;
@@ -149,6 +210,14 @@ final class VisualEffectPickerScreen extends Screen {
             if (option == selected) LifeUiStyle.fill(button, 0xFF4D6355);
         }
 
+        if (sequenceEditor != null) {
+            int offset = pages > 1 ? 38 : 0;
+            var label = Component.translatable("dashboard.sablelife.targetSequence");
+            var button = addRenderableWidget(LifeUiStyle.button(sequenceActive ? Component.literal("✓ ").append(label) : label,
+                    x + PADDING + offset, pagerY(), contentWidth - offset * 2, PAGER_BUTTON_HEIGHT, sequenceEditor));
+            if (sequenceActive) LifeUiStyle.fill(button, 0xFF4D6355);
+            if (pages == 1) return;
+        }
         if (pager==0) return;
         addRenderableWidget(LifeUiStyle.button(Component.literal("‹"),
                 x + PADDING, pagerY(), 32, PAGER_BUTTON_HEIGHT, () -> changePage(-1))).active = page > 0;
@@ -196,7 +265,7 @@ final class VisualEffectPickerScreen extends Screen {
             preview.render(graphics,font,previewIndex,options.get(previewIndex),x+PADDING,y+panelHeight-previewHeight,
                     panelWidth-2*PADDING,previewHeight-PADDING);
         }
-        if (selectParticles==null || pages>1) graphics.drawCenteredString(font, (page + 1) + " / " + pages,
+        if (sequenceEditor == null && ((selectParticles==null && !hideSinglePager) || pages>1)) graphics.drawCenteredString(font, (page + 1) + " / " + pages,
                 x + panelWidth / 2, pagerY() + (PAGER_BUTTON_HEIGHT - font.lineHeight) / 2, 0xFFD9C4ED);
     }
 }

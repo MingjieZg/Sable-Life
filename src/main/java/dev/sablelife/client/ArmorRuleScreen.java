@@ -24,20 +24,22 @@ public final class ArmorRuleScreen extends AbstractContainerScreen<ArmorRuleMenu
  private Button button(Component label,int x,int y,int w,Runnable action){return addRenderableWidget(LifeUiStyle.button(label,leftPos+x,topPos+y,w,18,action));}
  private ArmorRules.Row current(){return groups.stream().filter(g->g.id().equals(selected)).findFirst().orElse(null);}
  private void send(String key,double value){PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId,menu.snapshot().getInt("Revision"),selected==null?new UUID(0,0):selected,"armor_rule_edit",key,value,""));}
- @Override protected void init(){imageWidth=Math.max(280,Math.min(410,width-12));imageHeight=Math.max(228,Math.min(340,height-12));super.init();groupRows.clear();modifiers.clear();column=imageWidth/2;rows=Math.max(2,(imageHeight-112)/22);
+ @Override protected void init(){imageWidth=Math.max(280,Math.min(410,width-12));imageHeight=Math.max(228,Math.min(340,height-12));super.init();groupRows.clear();modifiers.clear();column=imageWidth/2;
+  int first=imageHeight<270?34:50;
+  var layout=new RuleListLayout(22,first,first+20,first+52,first+72,first+104,first+134,first+164);
+  rows=layout.capacity(imageHeight-62);
   button(tr("back"),imageWidth-65,8,55,()->minecraft.gameMode.handleInventoryButtonClick(menu.containerId,0));
-  for(int i=0;i<rows;i++){final int row=i;groupRows.add(button(Component.empty(),10,40+i*22,column-22,()->{int at=page*rows+row;if(at<groups.size()){selected=groups.get(at).id();channel.setFocused(false);modifiers.forEach(editor->editor.input().setFocused(false));sync();}}));}
+  for(int i=0;i<rows;i++){final int row=i;groupRows.add(button(Component.empty(),10,layout.y(i),column-22,()->{int at=page*rows+row;if(at<groups.size()){selected=groups.get(at).id();channel.setFocused(false);modifiers.forEach(editor->editor.input().setFocused(false));sync();}}));}
   prev=button(Component.literal("<"),10,imageHeight-62,24,()->{page--;sync();});next=button(Component.literal(">"),column-36,imageHeight-62,24,()->{page++;sync();});
   add=button(tr("add"),10,imageHeight-38,column-70,()->send("add",0));up=button(Component.literal("↑"),column-56,imageHeight-38,20,()->send("up",0));down=button(Component.literal("↓"),column-33,imageHeight-38,20,()->send("down",0));
-  int first=imageHeight<270?34:50;
-  enabled=button(Component.empty(),column+8,first,imageWidth-column-18,()->{var g=current();if(g!=null)send("enabled",g.enabled()?0:1);});
-  source=button(Component.empty(),column+8,first+20,imageWidth-column-18,()->cycle(1));LifeUiStyle.reverse(source,()->cycle(-1));
-  channel=addRenderableWidget(new EditBox(font,leftPos+column+30,topPos+first+52,imageWidth-column-74,18,tr("channel")));channel.setMaxLength(5);channel.setFilter(s->s.matches("[0-9]{0,5}"));
-  apply=button(Component.literal("✓"),imageWidth-36,first+52,26,this::applyChannel);
-  when=button(Component.empty(),column+8,first+72,imageWidth-column-18,()->{var g=current();if(g!=null)send("when",1-g.when());});
-  addModifier(ArmorRules.HitType.OTHER,"modifier","modifier",null,first+104);
-  addModifier(ArmorRules.HitType.MELEE,"melee_modifier","meleeModifier","meleeOverride",first+134);
-  addModifier(ArmorRules.HitType.PROJECTILE,"projectile_modifier","projectileModifier","projectileOverride",first+164);
+  enabled=button(Component.empty(),column+8,layout.y(0),imageWidth-column-18,()->{var g=current();if(g!=null)send("enabled",g.enabled()?0:1);});
+  source=button(Component.empty(),column+8,layout.y(1),imageWidth-column-18,()->cycle(1));LifeUiStyle.reverse(source,()->cycle(-1));
+  channel=addRenderableWidget(new EditBox(font,leftPos+column+30,topPos+layout.y(2),imageWidth-column-74,18,tr("channel")));channel.setMaxLength(5);channel.setFilter(s->s.matches("[0-9]{0,5}"));
+  apply=button(Component.literal("✓"),imageWidth-36,layout.y(2),26,this::applyChannel);
+  when=button(Component.empty(),column+8,layout.y(3),imageWidth-column-18,()->{var g=current();if(g!=null)send("when",1-g.when());});
+  addModifier(ArmorRules.HitType.OTHER,"modifier","modifier",null,layout.y(4));
+  addModifier(ArmorRules.HitType.MELEE,"melee_modifier","meleeModifier","meleeOverride",layout.y(5));
+  addModifier(ArmorRules.HitType.PROJECTILE,"projectile_modifier","projectileModifier","projectileOverride",layout.y(6));
   remove=button(tr("delete"),imageWidth-125,8,55,()->send("delete",0));
   for(var b:List.of(enabled,source,when,apply))b.setTooltip(Tooltip.create(tr("help")));sync();
  }

@@ -43,14 +43,16 @@ public final class SoundTimelineScreen extends AbstractContainerScreen<SoundTime
     @Override protected void init(){
         doubleClick.clear();
         imageWidth=Math.min(550,width-12);imageHeight=Math.min(340,height-12);leftWidth=Math.max(90,imageWidth*28/100);rightX=leftWidth+17;rightWidth=imageWidth-rightX-10;
-        librarySlots=Math.max(2,(imageHeight-114)/18);rowSlots=Math.max(1,(controlsY()-62)/16);
+        rowSlots=Math.max(1,(controlsY()-62)/16);
+        var libraryLayout=new RuleListLayout(18,controlsY(),propertyY(),propertyY()+26);
+        librarySlots=rowSlots+libraryLayout.capacity(imageHeight-48);
         super.init();libraryButtons.clear();rowButtons.clear();values.clear();applies.clear();refreshLibrary();
         button(Component.literal("MC"),8,9,24,18,()->minecraft.setScreen(new VanillaSoundBrowser(this,id->{librarySelection=id;send("add",0,id);refreshLibrary();}))).setTooltip(Tooltip.create(tr("mc_import")));
         button(Component.literal("OGG"),36,9,28,18,()->net.minecraft.Util.getPlatform().openPath(SoundLibrary.folder())).setTooltip(Tooltip.create(tr("ogg_import")));
         button(tr("reload"),68,9,30,18,this::reload);
         button(tr("back"),imageWidth-61,9,51,18,()->{stopPreview();if(minecraft.gameMode!=null)minecraft.gameMode.handleInventoryButtonClick(menu.containerId,0);});
         search=addRenderableWidget(new EditBox(font,leftPos+8,topPos+36,leftWidth,17,tr("search")));search.setMaxLength(100);search.setHint(tr("search"));search.setValue(query);search.setResponder(s->{doubleClick.clear();query=s;libraryPage=0;sync();});
-        for(int i=0;i<librarySlots;i++){final int row=i;var b=button(Component.empty(),8,60+i*18,leftWidth,16,()->{var list=filtered();int index=libraryPage*librarySlots+row;if(index<list.size()){librarySelection=list.get(index).id();sync();}});LifeUiStyle.reverse(b,()->{var list=filtered();int index=libraryPage*librarySlots+row;if(index<list.size()){librarySelection=list.get(index).id();send("add",0,librarySelection);}});libraryButtons.add(b);}
+        for(int i=0;i<librarySlots;i++){final int row=i;var b=button(Component.empty(),8,i<rowSlots?60+i*16:libraryLayout.y(i-rowSlots),leftWidth,i<rowSlots?14:i==rowSlots?17:16,()->{var list=filtered();int index=libraryPage*librarySlots+row;if(index<list.size()){librarySelection=list.get(index).id();sync();}});LifeUiStyle.reverse(b,()->{var list=filtered();int index=libraryPage*librarySlots+row;if(index<list.size()){librarySelection=list.get(index).id();send("add",0,librarySelection);}});libraryButtons.add(b);}
         libraryPrev=button(Component.literal("<"),8,imageHeight-48,23,16,()->{libraryPage--;sync();});libraryNext=button(Component.literal(">"),8+leftWidth-23,imageHeight-48,23,16,()->{libraryPage++;sync();});
         add=button(tr("add"),8,imageHeight-27,leftWidth/2-2,17,()->send("add",0,librarySelection));button(tr("listen"),12+leftWidth/2,imageHeight-27,leftWidth/2-4,17,this::listenLibrary);
         button(tr("play"),rightX,36,55,17,()->preview(timeline.rows()));button(tr("listen"),rightX+59,36,44,17,this::listenSelected);button(tr("stop"),rightX+107,36,38,17,this::stopPreview);
@@ -68,7 +70,7 @@ public final class SoundTimelineScreen extends AbstractContainerScreen<SoundTime
     private double currentValue(int index){var r=current();if(r==null)return SoundTimelineInputs.minimum(index);return switch(index){case 0->r.start()/20.;case 1->r.pitch();case 2->r.volume();case 3->r.radius();case 4->r.duration()/20.;default->r.fade()/20.;};}
     private void stopPreview(){ModuleSoundClient.receive(new ModuleNetworking.ModuleSound(previewId,"",true,net.minecraft.world.phys.Vec3.ZERO,0,1,0,0,0,true));previewStarted=-1;}
     private void preview(List<SoundTimeline.Row> rows){stopPreview();if(minecraft.player==null)return;previewStarted=ticks;for(var row:rows)if(row.enabled()&&row.volume()>0)ModuleSoundClient.receive(new ModuleNetworking.ModuleSound(previewId,row.sound(),false,minecraft.player.position(),row.volume(),row.pitch(),row.radius(),row.start(),row.duration(),row.fade(),true));}
-    private void listenLibrary(){if(!librarySelection.isEmpty())preview(List.of(new SoundTimeline.Row(UUID.randomUUID(),librarySelection,0,1,1,32,0,true)));}
+    private void listenLibrary(){if(!librarySelection.isEmpty())preview(List.of(new SoundTimeline.Row(UUID.randomUUID(),librarySelection,0,1,1,SoundTimeline.DEFAULT_RADIUS,0,true)));}
     private void listenSelected(){var r=current();if(r!=null)preview(List.of(new SoundTimeline.Row(r.id(),r.sound(),0,r.volume(),r.pitch(),r.radius(),r.duration(),r.fade(),true)));}
     @Override public boolean mouseClicked(double x,double y,int button){
         String item=null;boolean fromLibrary=false;

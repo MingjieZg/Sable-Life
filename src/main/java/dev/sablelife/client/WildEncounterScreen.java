@@ -60,7 +60,13 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
     private Button presetsButton,autoSave,autoUpdate,autoDisable,savePreset,confirmPreset,cancelPreset;
     private EditBox presetName;
     private String presetDraft="";
+    private Button presetBack;
+    private String dialogToken="";
     private int presetIndex;
+    private static final int AUTO_ACTIONS_Y=60;
+    private static final int MANUAL_TITLE_Y=AUTO_ACTIONS_Y+30;
+    private static final int MANUAL_INPUT_Y=MANUAL_TITLE_Y+14;
+    private static final int PRESET_LIST_Y=MANUAL_INPUT_Y+22;
 
     private Button addBiome,removeBiome,densityButton;
     private String selectedAvailable="",selectedAllowed="";
@@ -114,27 +120,28 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
     }
 
     private void presets(){
-        button(tr("back"),imageWidth-66,4,58,()->{
+        presetBack=button(tr("back"),imageWidth-66,4,58,()->{
             sendRaw("preset_cancel","");
             show(Page.RULES);
         });
         int right=imageWidth-8;
         int action=Math.min(76,(imageWidth-32)/6);
-        autoSave=button(tr("preset_save"),right-3*action-8,26,action,()->sendRaw("preset_auto_save",""));
-        autoUpdate=button(tr("preset_update"),right-2*action-4,26,action,()->sendRaw("preset_auto_update",""));
-        autoDisable=button(tr("preset_disable"),right-action,26,action,()->sendRaw("preset_disable",""));
+        int start=(imageWidth-3*action-8)/2;
+        autoSave=button(tr("preset_save"),start,AUTO_ACTIONS_Y,action,()->sendRaw("preset_auto_save",""));
+        autoUpdate=button(tr("preset_update"),start+action+4,AUTO_ACTIONS_Y,action,()->sendRaw("preset_auto_update",""));
+        autoDisable=button(tr("preset_disable"),start+2*(action+4),AUTO_ACTIONS_Y,action,()->sendRaw("preset_disable",""));
         for(var b:List.of(autoSave,autoUpdate,autoDisable)) b.setTooltip(Tooltip.create(tr("preset_auto_help")));
-        presetName=addRenderableWidget(new EditBox(font,leftPos+9,topPos+76,right-action-14,16,tr("preset_hint")));
+        presetName=addRenderableWidget(new EditBox(font,leftPos+9,topPos+MANUAL_INPUT_Y,right-action-14,16,tr("preset_hint")));
         presetName.setMaxLength(48);
         presetName.setHint(tr("preset_hint"));
         presetName.setValue(presetDraft);
         presetName.setResponder(value->presetDraft=value);
-        savePreset=button(tr("preset_save"),right-action,76,action,()->sendRaw("preset_save",presetName.getValue()));
+        savePreset=button(tr("preset_save"),right-action,MANUAL_INPUT_Y,action,()->sendRaw("preset_save",presetName.getValue()));
         savePreset.setTooltip(Tooltip.create(tr("preset_manual_help")));
         presetRows.clear();
-        int rows=Math.clamp((imageHeight-136)/20,1,24);
+        int rows=Math.clamp((imageHeight-PRESET_LIST_Y-38)/20,1,24);
         for(int i=0;i<rows;i++){
-            int row=i,y=98+i*20;
+            int row=i,y=PRESET_LIST_Y+i*20;
             int x=right-20-3*(action+4);
             var merge=button(tr("preset_merge"),x,y,action,()->presetAction("merge",row));
             merge.setTooltip(Tooltip.create(tr("preset_merge_help")));
@@ -148,9 +155,56 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
         int y=imageHeight-22;
         previous=button(Component.literal("<"),imageWidth/2-66,y,26,()->requestPresets(presetIndex-1));
         next=button(Component.literal(">"),imageWidth/2+40,y,26,()->requestPresets(presetIndex+1));
-        confirmPreset=button(tr("preset_confirm"),right-128,y,62,()->sendRaw("preset_confirm",menu.snapshot().getString("PresetToken")));
-        cancelPreset=button(tr("preset_cancel"),right-62,y,62,()->sendRaw("preset_cancel",""));
-        requestPresets(presetIndex);
+        int center=leftPos+imageWidth/2;
+        confirmPreset=addWidget(LifeUiStyle.button(tr("preset_confirm"),center-90,0,88,16,()->answerPreset(true)));
+        cancelPreset=addWidget(LifeUiStyle.button(tr("preset_cancel"),center+2,0,88,16,()->answerPreset(false)));
+        if(!menu.snapshot().contains("PresetToken")) requestPresets(presetIndex);
+    }
+
+    private boolean presetDialogOpen(){
+        return page==Page.PRESETS && confirmPreset!=null && confirmPreset.visible;
+    }
+
+    private void answerPreset(boolean confirm){
+        if(!presetDialogOpen() || !confirmPreset.active || !dialogToken.equals(menu.snapshot().getString("PresetToken")))return;
+        confirmPreset.active=cancelPreset.active=false;
+        sendRaw(confirm?"preset_confirm":"preset_cancel",confirm?dialogToken:"");
+    }
+
+    private Component presetQuestion(CompoundTag tag){
+        return tr("preset_ask_"+tag.getString("PresetConfirm"),tag.getString("PresetTarget"));
+    }
+
+    private int dialogWidth(){return Math.min(320,imageWidth-20);}
+
+    @Override public void render(GuiGraphics g,int mx,int my,float partial){
+        if(!presetDialogOpen()){super.render(g,mx,my,partial);return;}
+        super.render(g,-100,-100,partial);
+        int w=dialogWidth();
+        var lines=font.split(presetQuestion(menu.snapshot()),w-24);
+        int h=44+lines.size()*(font.lineHeight+2);
+        int x=(width-w)/2,y=(height-h)/2;
+        g.pose().pushPose();
+        g.pose().translate(0,0,500);
+        g.fill(0,0,width,height,0x99000000);
+        g.fill(x,y,x+w,y+h,0xff9b614e);
+        g.fill(x+2,y+2,x+w-2,y+h-2,0xff242632);
+        int lineY=y+11;
+        for(var line:lines){
+            g.drawCenteredString(font,line,width/2,lineY,0xffe6d8ea);
+            lineY+=font.lineHeight+2;
+        }
+        cancelPreset.setY(y+h-25);
+        confirmPreset.setY(y+h-25);
+        cancelPreset.render(g,mx,my,partial);
+        confirmPreset.render(g,mx,my,partial);
+        g.pose().popPose();
+    }
+
+    @Override public boolean mouseClicked(double x,double y,int button){
+        if(!presetDialogOpen())return super.mouseClicked(x,y,button);
+        if(!cancelPreset.mouseClicked(x,y,button))confirmPreset.mouseClicked(x,y,button);
+        return true;
     }
 
     private void requestPresets(int index){
@@ -165,6 +219,14 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
     private void syncPresets(CompoundTag tag){
         presetIndex=tag.getInt("PresetPage");
         boolean pending=tag.contains("PresetToken");
+        presetBack.active=!pending;
+        presetName.active=!pending;
+        String token=tag.getString("PresetToken");
+        if(!token.equals(dialogToken)){
+            dialogToken=token;
+            setFocused(null);
+            confirmPreset.active=cancelPreset.active=pending;
+        }
         boolean ready=!pending && tag.getBoolean("Available");
         boolean automatic=tag.getBoolean("Automatic");
         autoSave.active=ready&&!automatic&&!tag.getBoolean("AutomaticError");
@@ -185,19 +247,39 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
         confirmPreset.visible=cancelPreset.visible=pending;
     }
 
+    private void drawAutoPresetLine(GuiGraphics g,Component text,int y,float maximumScale){
+        int width=font.width(text);
+        float scale=Math.min(maximumScale,(imageWidth-16f)/Math.max(1,width));
+        g.pose().pushPose();
+        g.pose().translate((imageWidth-width*scale)/2f,y,0);
+        g.pose().scale(scale,scale,1);
+        g.drawString(font,text,0,0,0xE6D8EA,false);
+        g.pose().popPose();
+    }
+
     private void drawPresets(GuiGraphics g,CompoundTag tag){
-        int width=autoSave.getX()-leftPos-12;
-        draw(g,tr("preset_auto"),8,30,width);
-        draw(g,tr(tag.getBoolean("AutomaticError")?"preset_failure":"preset_summary"),8,47,imageWidth-16,.85f);
-        draw(g,tr("preset_manual"),8,62,imageWidth-16);
+        drawAutoPresetLine(g,tr("preset_auto"),30,1);
+        drawAutoPresetLine(g,tr(tag.getBoolean("AutomaticError")?"preset_failure":"preset_summary"),47,.85f);
+        draw(g,tr("preset_manual"),8,MANUAL_TITLE_Y,imageWidth-16);
         var names=tag.getList("Presets",8);
         for(int i=0;i<Math.min(names.size(),presetRows.size());i++)
-            draw(g,Component.literal(names.getString(i)),8,102+i*20,presetRows.get(i).merge.getX()-leftPos-12);
-        if(tag.contains("PresetToken")){
-            draw(g,tr("preset_ask_"+tag.getString("PresetConfirm"),tag.getString("PresetTarget")),8,imageHeight-18,imageWidth-150);
-        }else{
+            draw(g,Component.literal(names.getString(i)),8,PRESET_LIST_Y+4+i*20,presetRows.get(i).merge.getX()-leftPos-12);
+        if(!tag.contains("PresetToken")){
             g.drawCenteredString(font,(presetIndex+1)+" / "+Math.max(1,tag.getInt("PresetPages")),imageWidth/2,imageHeight-18,0xE6D8EA);
         }
+    }
+
+    private static final int UI_DENSITY_X_OFFSET=196;
+    private int ruleHeight() {
+        return Math.max(12,(int)Math.ceil(16*LifeUiStyle.scale()));
+    }
+
+    private void changeUiDensity(int direction) {
+        int first=rulePage*ruleButtons.size();
+        LifeUiStyle.cycle(direction);
+        rebuildWidgets();
+        rulePage=first/ruleButtons.size();
+        syncRules(menu.snapshot());
     }
 
     private void rules(){
@@ -206,9 +288,14 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
             presetIndex=0;
             show(Page.PRESETS);
         });
+        var uiDensity=button(Component.translatable("dashboard.sablelife.density_"+LifeUiStyle.density()),
+                imageWidth-UI_DENSITY_X_OFFSET,4,44,()->changeUiDensity(1));
+        LifeUiStyle.reverse(uiDensity,()->changeUiDensity(-1));
+        uiDensity.setTooltip(Tooltip.create(tr("ui_density_help")));
         int column=(imageWidth-20)/2;
         boolean compact=column<250;
-        int stride=compact?38:22, rows=Math.max(1,(imageHeight-86)/stride);
+        int rowHeight=ruleHeight();
+        int stride=(compact?2*rowHeight+2:rowHeight)+6, rows=Math.max(1,(imageHeight-86)/stride);
         for(int i=0;i<rows*2;i++){
             int index=i,x=8+(i%2)*(column+4),y=26+(i/2)*stride;
             int countWidth=compact?54:58, deleteWidth=16;
@@ -219,13 +306,14 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
             int countX=compact?x+name+2:enableX+enableWidth+2;
             int clearX=compact?enableX+enableWidth+2:countX+countWidth+2;
             int clearWidth=compact?column-(clearX-x):62;
-            int controlY=compact?y+18:y;
+            int controlY=compact?y+rowHeight+2:y;
             var select=button(Component.empty(),x,y,name,()->openBlueprint(row(index)));
             var conditions=button(tr("conditions_short"),conditionsX,controlY,conditionsWidth,()->openConditions(row(index)));
             var toggle=toggle(Component.empty(),enableX,controlY,enableWidth,()->sendRule("toggle_rule",row(index).getString("File")));
             var clear=button(tr("clear_current"),clearX,controlY,clearWidth,()->clear(row(index),rulePage*ruleButtons.size()+index));
             var delete=button(Component.literal("X").withStyle(net.minecraft.ChatFormatting.RED),x+column-deleteWidth,y,deleteWidth,()->delete(row(index),rulePage*ruleButtons.size()+index));
             delete.setTooltip(Tooltip.create(tr("delete_rule_help")));
+            for(var widget:List.of(select,conditions,toggle,clear,delete))widget.setHeight(rowHeight);
             ruleButtons.add(new RuleButtons(select,conditions,toggle,clear,delete,countX,y,countWidth));
         }
         int y=imageHeight-22;
@@ -625,8 +713,15 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
 
     @Override public boolean keyPressed(int key,int scan,int modifiers){
         if(page==Page.PRESETS && key==256){
-            if(menu.snapshot().contains("PresetToken")) sendRaw("preset_cancel","");
+            if(presetDialogOpen()) answerPreset(false);
             else show(Page.RULES);
+            return true;
+        }
+        if(presetDialogOpen() && key!=258){
+            if(key==257||key==335||key==32){
+                if(getFocused()==confirmPreset) answerPreset(true);
+                else if(getFocused()==cancelPreset) answerPreset(false);
+            }
             return true;
         }
         if(page==Page.CONDITIONS&&(key==257||key==335)&&announcement.isFocused()){
@@ -647,6 +742,7 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
     }
 
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical){
+        if(presetDialogOpen())return true;
         if(page==Page.PRESETS && vertical!=0 && !menu.snapshot().contains("PresetToken")){
             if(vertical>0 && previous.active)previous.onPress();
             if(vertical<0 && next.active)next.onPress();
@@ -798,8 +894,8 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
             case FACTIONS -> tr("choose_faction");
             case DENSITY -> tr("density_title");
         };
-        if(page==Page.RULES && imageWidth>font.width(title)+340)g.drawCenteredString(font,title,imageWidth/2,8,0xE6D8EA);
-        else if(page==Page.RULES)draw(g,title,8,8,imageWidth-178);
+        if(page==Page.RULES && imageWidth>font.width(title)+2*(UI_DENSITY_X_OFFSET+4))g.drawCenteredString(font,title,imageWidth/2,8,0xE6D8EA);
+        else if(page==Page.RULES)draw(g,title,8,8,imageWidth-UI_DENSITY_X_OFFSET-12);
         else draw(g,title,8,8,imageWidth-76);
         if(page==Page.PRESETS)drawPresets(g,tag);
         for(var label:labels)draw(g,label.text(),label.x(),label.y(),label.width(),.85f);
@@ -819,7 +915,7 @@ public final class WildEncounterScreen extends AbstractContainerScreen<WildEncou
             var quantity=Component.literal(Integer.toString(row(i).getInt("ActiveCount"))).withStyle(net.minecraft.ChatFormatting.GREEN);
             var text=tr("current_count",quantity);
             float scale=Math.min(LifeUiStyle.scale(),widgets.countWidth/(float)Math.max(1,font.width(text)));
-            g.pose().pushPose();g.pose().translate(widgets.countX,widgets.countY+(16-font.lineHeight*scale)/2f,0);g.pose().scale(scale,scale,1);
+            g.pose().pushPose();g.pose().translate(widgets.countX,widgets.countY+(widgets.file.getHeight()-font.lineHeight*scale)/2f,0);g.pose().scale(scale,scale,1);
             g.drawString(font,text,0,0,0xE6D8EA,false);g.pose().popPose();
         }
         String status=tag.getString("Status");

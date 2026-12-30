@@ -190,6 +190,12 @@ final class InspectionGeometry {
                 }
             }
             case "linear_movement" -> {
+                if (module.value("moveAim") == 4) {
+                    var plan = ModuleLinearMovement.plan(heart,module);
+                    if (plan != null && plan.delta().lengthSqr() > 1e-8)
+                        out.add(atWorld(heart, mark, ARROW, plan.goal().subtract(plan.delta()), uniformly(plan.delta().length()), aim(plan.delta().normalize()), GravityTravel.enabled(module)));
+                    return;
+                }
                 var direction = LinearMovementGeometry.direction(heart, module);
                 if (GravityTravel.enabled(module)) direction = GravityTravel.horizontal(direction).normalize();
                 out.add(atWorld(heart, mark, ARROW, origin, uniformly(module.value("moveDistance")), aim(direction), GravityTravel.enabled(module)));

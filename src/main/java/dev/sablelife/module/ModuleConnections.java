@@ -35,6 +35,9 @@ public final class ModuleConnections {
    if(m.type().equals("change_owner"))for(var ownerKey:List.of("ownerSuccess","ownerFailure"))endpoint(result,m,(int)m.value(ownerKey),false,true,"owner");
    if(m.type().equals("health_phase"))for(var r:m.healthPhaseRules().rows())endpoint(result,m,(int)r.value("phaseChannel"),false,true,"phase");
    if(m.type().equals("navigation"))for(String d:TargetNavigation.DIRECTIONS)endpoint(result,m,(int)m.value("navigation"+d+"Channel"),false,true,"navigation"+d+"Channel");
+   if (m.targetSequence().mode() == TargetSequence.SIGNAL)
+       m.targetSequence().steps().stream().mapToInt(TargetSequence.Step::channel).distinct()
+               .forEach(channel -> result.add(new Endpoint(m.id(), channel-1, false, false, TargetSequence.KEY, true)));
    if(m.type().equals("sequence")){
     for(var step:m.sequence())if(!step.waiting())endpoint(result,m,step.channel(),false,true,"sequence");
     int reset=(int)m.value(ModuleFields.SEQUENCE_RESET_CHANNEL);

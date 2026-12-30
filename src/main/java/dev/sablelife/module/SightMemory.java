@@ -93,6 +93,7 @@ public final class SightMemory {
 
     private static boolean applicable(VirtualModule module) {
         return switch (module.type()) {
+            case "energy_orb" -> ModuleFields.selfTargeting(module);
             case "laser" -> module.value("laserAim") == 1;
             case "arrow", "gun", "slash" -> module.value("shotAim") == 1;
             case "mortar" -> module.value("aimMode") == 1;
@@ -111,6 +112,6 @@ public final class SightMemory {
     }
 
     public static boolean sensorSource(String type) {
-        return type.equals("relative_follow") || type.equals("target_state_sensor") || type.equals(VirtualModule.MOB_MODEL) || type.equals(VirtualModule.ALTITUDE) || type.equals("auto_facing") || type.equals("navigation") || type.equals("move_set");
+        return type.equals("linear_movement") || type.equals("relative_follow") || type.equals("target_state_sensor") || type.equals(VirtualModule.MOB_MODEL) || type.equals(VirtualModule.ALTITUDE) || type.equals("auto_facing") || type.equals("navigation") || type.equals("move_set");
     }
 }

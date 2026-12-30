@@ -67,9 +67,10 @@ final class SpritePickerScreen extends Screen {
             filter(false);
         });
         rows.clear();
-        for(int i=0;i<Math.max(1,(h-82)/18);i++) {
+        int slots=Math.max(1,(h-100)/18+1);
+        for(int i=0;i<slots;i++) {
             int row=i;
-            rows.add(button(Component.empty(),10,54+18*i,column,()->select(matches.get(page*rows.size()+row))));
+            rows.add(button(Component.empty(),10,i==slots-1?h-46:54+18*i,column,()->select(matches.get(page*rows.size()+row))));
         }
         previous=button(Component.literal("‹"),10,h-24,30,()->flip(-1));
         next=button(Component.literal("›"),column-20,h-24,30,()->flip(1));

@@ -115,14 +115,13 @@ public final class ModuleSlash {
    boolean known=b.listeners.contains(player.getUUID());
    if(!known){
     var pos=dev.sablelife.compat.sable.SableBodyProbe.toWorld(level,player.position());
-    double reach=Math.max(radius,b.mix.flyby().isEmpty()?0:b.mix.distance()+2+from.distanceTo(point));
-    if(pos.distanceToSqr(point)>reach*reach)continue;
+    if(pos.distanceToSqr(point)>radius*radius)continue;
     if(FlightPacket.supported(player)){
      FlightPacket.start(player,b.audioId,from,b.frame.direction.scale(b.cast.value("slashSpeed")/20),b.age,b.mix);
      b.predicted.add(player.getUUID());
      continue;
     }
-    if(!timeline.audible()||pos.distanceToSqr(point)>radius*radius)continue;
+    if(!timeline.audible())continue;
    }
    motion(player,level,b,point,false);
    if(!b.listeners.add(player.getUUID()))continue;

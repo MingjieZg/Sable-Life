@@ -6,7 +6,7 @@ import java.util.*;
 /** Named moves with stable module references. Timings are server ticks, not wireless channels. */
 public final class MoveSet {
     public static final int LIMIT = 64, ACTION_LIMIT = 32, MAX_TICKS = 12000;
-    public static final Set<String> TARGETS = Set.of("summoned_weapon","signal_logic","chat_sensor","change_owner","combat_event","sphere_blast", "slash", "arrow", "flame", "gun", "mortar", "homing", "laser",
+    public static final Set<String> TARGETS = Set.of("summoned_weapon","signal_logic","chat_sensor","change_owner","combat_event","sphere_blast", "slash", "arrow", "flame", "gun", "mortar", "energy_orb", "homing", "laser",
             "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "melee", "armor", "particles", "health_bar", "item_display", "damage_accumulation", "trigger_sound", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sequence", "health_adjustment", "sensor", "navigation", "sound", "bgm", "block_interaction", "message_display", "propulsion", "motion_damping", "contact_sensor", VirtualModule.ENTITY_PASS_THROUGH, VirtualModule.SENSOR_MINE, VirtualModule.LIGHT_SOURCE, VirtualModule.ALTITUDE, VirtualModule.STEP_ASSIST, VirtualModule.MOB_MODEL, "ender_dodge", "relative_follow", "target_state_sensor", "velocity_sensor","sound_sensor");
     public static boolean supportsModule(String type) {
         return TARGETS.contains(type) || ModuleTypes.find(type) != null;

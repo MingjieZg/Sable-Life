@@ -6,7 +6,7 @@ public final class MoveOutcome {
 
     public static boolean uncertainAttack(String type) {
         return switch (type) {
-            case "arrow", "flame", "gun", "homing", "melee", "mortar", "pulse" -> false;
+            case "arrow", "flame", "gun", "energy_orb", "homing", "melee", "mortar", "pulse" -> false;
             case "summoned_weapon", "surface_field" -> true;
             default -> ModuleHitCounter.ATTACKS.contains(type);
         };

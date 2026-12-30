@@ -55,6 +55,12 @@ final class BlueprintFactionScreen extends Screen {
         if (source != null && !view.isEmpty() && canCreate() && !hasAssignableFaction) tab = Tab.CREATE;
     }
 
+    void prepareCreation(String draft) {
+        if (!canCreate()) return;
+        tab = Tab.CREATE;
+        if (!draft.isBlank()) name = draft.strip();
+    }
+
     private static Component tr(String key, Object... args) {
         return Component.translatable("relations.sablelife." + key, args);
     }
@@ -186,6 +192,8 @@ final class BlueprintFactionScreen extends Screen {
             minecraft.setScreen(this);
             if (confirmed) send("bp_clear", revision, 0, "");
         }, tr("bp_forget_title"), tr("bp_forget_help")) {
+            @Override public boolean isPauseScreen() { return false; }
+
             @Override
             protected void addButtons(int y) {
                 int buttonWidth = Math.min(150, (width - 30) / 2);

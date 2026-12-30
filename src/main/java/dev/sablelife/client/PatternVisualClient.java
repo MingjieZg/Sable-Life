@@ -15,7 +15,9 @@ import java.util.*;
 
 @EventBusSubscriber(modid=SableLife.MOD_ID,value=Dist.CLIENT)
 public final class PatternVisualClient {
-    public record Birth(PatternVisual packet,long born){}
+    public record Birth(PatternVisual packet,long born,SphericalShieldGeometry sphere){
+        public Birth(PatternVisual packet,long born){this(packet,born,null);}
+    }
     private static final Map<UUID,PoseTrail<Frame>> trails=new HashMap<>();
     private record Frame(Vec3 point, Vec3 normal, Vec3 up) {}
     private static final class Shield {
@@ -23,6 +25,21 @@ public final class PatternVisualClient {
         Frame lastFrame;
         private DeployableShieldGeometry geometry;
         private float geometrySize;
+        private ShieldGrid grid;
+        private SphericalShield sphere;
+        private SphericalShieldGeometry shell;
+
+        void layout(ShieldGrid next,SphericalShield shape) {
+            if (!Objects.equals(sphere,shape)) {
+                sphere=shape;
+                shell=null;
+                geometry=null;
+            }
+            if (!java.util.Objects.equals(grid, next)) {
+                grid = next;
+                geometry = null;
+            }
+        }
 
         Shield(ShieldVisualPacket packet, double now) {
             animation = new DeployableShieldAnimation(packet, now);
@@ -30,8 +47,15 @@ public final class PatternVisualClient {
 
         List<PatternGeometry.Stroke> strokes(double now) {
             float size = animation.visual().size();
+            if (sphere!=null) {
+                if(shell==null || size!=geometrySize){
+                    shell=new SphericalShieldGeometry(size,sphere);
+                    geometrySize=size;
+                }
+                return shell.strokes(animation.openness(now));
+            }
             if (geometry == null || size != geometrySize) {
-                geometry = new DeployableShieldGeometry(size);
+                geometry = grid == null ? new DeployableShieldGeometry(size) : new DeployableShieldGeometry(grid);
                 geometrySize = size;
             }
             return geometry.strokes(animation.openness(now));
@@ -64,17 +88,34 @@ public final class PatternVisualClient {
         receive(trail.effect());
         if(effects.containsKey(trail.effect().id())) ModelTrailRenderer.add(trail);
     }
-    public static void receive(PatternVisual packet){
+    public static void receive(PatternVisual packet){ receive(packet,null); }
+    public static void receive(PatternVisual packet,SphericalShield sphere){
+        if(sphere!=null && packet.pattern()!=SphericalShield.PATTERN-2)return;
         var level=currentWorld();
         if(level==null||!packet.valid()||packet.pattern()==ShieldVisualPacket.GEOMETRY_PATTERN
                 ||!level.dimension().location().equals(packet.dimension()))return;
-        effects.put(packet.id(),new Birth(packet,level.getGameTime()));
+        effects.put(packet.id(),new Birth(packet,level.getGameTime(),
+                packet.pattern()==SphericalShield.PATTERN-2?new SphericalShieldGeometry(packet.size(),sphere):null));
         while(effects.size()>PatternVisual.MAX_EFFECTS)effects.remove(effects.keySet().iterator().next());
     }
 
     public static void receiveShield(ShieldVisualPacket packet) {
+        receiveShield(packet, null);
+    }
+
+    public static void receiveShield(ShieldVisualPacket packet, ShieldGrid grid) {
+        if(packet.valid())updateShield(packet,grid,null);
+    }
+
+    public static void receiveSphere(SphericalShield.State state) {
+        var visual=state.sphere().visual();
+        if(!visual.valid() || visual.pattern()!=SphericalShield.PATTERN-2)return;
+        updateShield(new ShieldVisualPacket(visual,state.phase()),null,state.sphere().shape());
+    }
+
+    private static void updateShield(ShieldVisualPacket packet,ShieldGrid grid,SphericalShield sphere) {
         var level = currentWorld();
-        if (level == null || !packet.valid() || !level.dimension().location().equals(packet.visual().dimension())) return;
+        if (level == null || !level.dimension().location().equals(packet.visual().dimension())) return;
         double now = level.getGameTime() + Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
         var id = packet.visual().id();
         var shield = shields.get(id);
@@ -83,9 +124,12 @@ public final class PatternVisualClient {
             shield = null;
         }
         if (shield != null) {
+            if (packet.phase() != ShieldVisualPacket.Phase.CLOSE) shield.layout(grid,sphere);
             shield.animation.update(packet, now);
         } else if (packet.phase() != ShieldVisualPacket.Phase.CLOSE && shields.size() < PatternVisual.MAX_EFFECTS) {
-            shields.put(id, new Shield(packet, now));
+            shield = new Shield(packet, now);
+            shield.layout(grid,sphere);
+            shields.put(id, shield);
         }
     }
 
@@ -131,9 +175,13 @@ public final class PatternVisualClient {
                 }
                 continue;
             }
-            var lines=PatternGeometry.strokes(packet.pattern(),age,packet.duration(),packet.speed(),packet.size());
-            if(strokes+lines.size()>8192)break;
-            PatternVisualRenderer.strokes(event,frame.point(),frame.normal(),frame.up(),packet.rgb(),lines);strokes+=lines.size();
+            var lines=effect.sphere()==null
+                    ? PatternGeometry.strokes(packet.pattern(),age,packet.duration(),packet.speed(),packet.size())
+                    : effect.sphere().strokes(age,packet.duration(),packet.speed());
+            // Leave room for 32 closed 270-edge meshes without dropping the last two.
+            if(strokes+lines.size()>(effect.sphere()==null?8192:270*PatternVisual.MAX_EFFECTS))break;
+            PatternVisualRenderer.strokes(event,frame.point(),frame.normal(),frame.up(),packet.rgb(),lines,
+                    PatternGeometry.glowPhase(packet.animatedShield(),now,packet.speed()));strokes+=lines.size();
         }
         for (var shield : shields.values()) {
             var animation = shield.animation;
@@ -147,9 +195,10 @@ public final class PatternVisualClient {
             }
             if (frame == null || frame.point().distanceToSqr(camera) > packet.range() * packet.range()) continue;
             var lines = shield.strokes(now);
-            if (strokes + lines.size() > 8192) continue;
+            if (strokes + lines.size() > (shield.sphere==null?8192:270*PatternVisual.MAX_EFFECTS)) continue;
             if (lines.isEmpty()) continue;
-            PatternVisualRenderer.strokes(event, frame.point(), frame.normal(), frame.up(), packet.rgb(), lines);
+            PatternVisualRenderer.strokes(event, frame.point(), frame.normal(), frame.up(), packet.rgb(), lines,
+                    PatternGeometry.glowPhase(packet.animatedShield(),now,packet.speed()));
             strokes += lines.size();
         }
         PatternVisualRenderer.sprites(event,world,partial);

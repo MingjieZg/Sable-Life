@@ -77,7 +77,7 @@ public final class BodyInteraction {
   // Retain inspection of the Life Core itself without executing its interactive block callbacks.
   if(!event.getLevel().isClientSide&&!event.getEntity().isShiftKeyDown()&&event.getLevel().getBlockEntity(event.getPos()) instanceof HeartBlockEntity core&&!core.isControlCore()){
    var player = event.getEntity();
-   player.displayClientMessage(core.status(),false);player.displayClientMessage(core.interactionHint(),true);
+   core.showInspection(player);
    if (event.getItemStack().isEmpty() && core.canAccessEditor(player)) core.openLastEditor(player);
   }
  }

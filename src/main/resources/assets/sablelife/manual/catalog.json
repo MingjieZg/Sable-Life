@@ -1,5 +1,5 @@
 {
-  "revision": 375,
+  "revision": 379,
   "entries": [
     {
       "id": "getting_started",
@@ -593,6 +593,22 @@
         ]
       },
       "module": "homing"
+    },
+    {
+      "id": "energy_orb",
+      "title": "dashboard.sablelife.type_energy_orb",
+      "sections": {
+        "usage": [
+          "manual.sablelife.energy_orb.brief_usage"
+        ],
+        "example": [
+          "manual.sablelife.energy_orb.brief_example"
+        ],
+        "troubleshooting": [
+          "manual.sablelife.energy_orb.brief_troubleshooting"
+        ]
+      },
+      "module": "energy_orb"
     },
     {
       "id": "laser",

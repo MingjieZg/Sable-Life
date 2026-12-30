@@ -106,7 +106,7 @@ public final class ModuleGroundStrike {
             java.util.function.Predicate<LivingEntity> eligible = target -> eligible(target, module)
                     && withinStrikeRange(module, origin, feet.apply(target));
             java.util.function.Predicate<LivingEntity> visible = target -> ModuleTargets.attackVisible(level, heart, module, origin, target, aim);
-            var order = ModuleTargets.comparator(heart, target -> feet.apply(target).distanceToSqr(origin));
+            var order = ModuleTargets.comparator(heart, module, target -> feet.apply(target).distanceToSqr(origin));
             if (aim == null && SightMemory.ticks(module) == 0) {
                 // Keep the original projection order for strike patterns without a lock.
                 for (var target : ModuleTargets.aimedTargets(level, heart, bounds, eligible, order, visible, limit, null)) {

@@ -20,11 +20,21 @@ public final class CommandTarget {
     public static final int AUTO_FACING = 2;
     public static final int LINEAR_MOVEMENT = 4;
     public static final int WEAPON_TARGETING = 8;
+    // Keep 16 unused: opcode 20 was reserved in the original two-byte settings packet.
+    public static final int TARGET_SENSOR = 32;
     // Orders and wands without an explicit mask keep their original steering defaults.
     public static final int ALL_MODULES = TARGET_ALIGNMENT | AUTO_FACING | LINEAR_MOVEMENT;
-    public static final int SUPPORTED_MODULES = ALL_MODULES | WEAPON_TARGETING;
+    public static final int SUPPORTED_MODULES = ALL_MODULES | WEAPON_TARGETING | TARGET_SENSOR;
 
-    private Order order;
+    // The last input is retained for callers displaying the most recent command.
+    private Order target;
+    private Order waypoint;
+    private boolean waypointLast;
+
+    public UUID sensorTarget(ServerLevel level) {
+        return targetId(level, TARGET_SENSOR);
+    }
+
     private HeartBlockEntity overrideCore;
     private UUID overridePlayer;
 
@@ -67,8 +77,7 @@ public final class CommandTarget {
     }
 
     public void entity(LivingEntity target, long expires, int enabledModulesMask) {
-        clear();
-        order = new Order(target, null, null, expires, enabledModulesMask);
+        setTarget(new Order(target, null, null, expires, enabledModulesMask));
     }
 
     public void destination(BlockPos point, long expires) {
@@ -76,8 +85,15 @@ public final class CommandTarget {
     }
 
     public void destination(BlockPos point, long expires, int enabledModulesMask) {
-        clear();
-        order = new Order(null, point.immutable(), null, expires, enabledModulesMask & ALL_MODULES);
+        waypoint = new Order(null, point.immutable(), null, expires, enabledModulesMask & ALL_MODULES);
+        waypointLast = true;
+    }
+
+    private void setTarget(Order next) {
+        target = next;
+        overrideCore = null;
+        overridePlayer = null;
+        waypointLast = false;
     }
 
     public void life(UUID target, long expires) {
@@ -85,8 +101,7 @@ public final class CommandTarget {
     }
 
     public void life(UUID target, long expires, int enabledModulesMask) {
-        clear();
-        order = new Order(null, null, target, expires, enabledModulesMask);
+        setTarget(new Order(null, null, target, expires, enabledModulesMask));
     }
 
     /** Binds an entity-only order to the current override operator. */
@@ -96,8 +111,13 @@ public final class CommandTarget {
     }
 
     public Order current(ServerLevel level) {
-        if (order != null && !valid(level, order)) clear();
-        return order;
+        expireWaypoint(level);
+        if (target != null && !valid(level, target)) setTarget(null);
+        return waypointLast && waypoint != null || target == null ? waypoint : target;
+    }
+
+    private void expireWaypoint(ServerLevel level) {
+        if (waypoint != null && waypoint.expires() <= level.getGameTime()) waypoint = null;
     }
 
     private boolean valid(ServerLevel level, Order order) {
@@ -114,25 +134,30 @@ public final class CommandTarget {
     }
 
     public Order current(ServerLevel level, int moduleMask) {
-        var current = current(level);
-        return current != null && (current.enabledModulesMask() & moduleMask) != 0 ? current : null;
+        expireWaypoint(level);
+        if (waypoint != null && (waypoint.enabledModulesMask() & moduleMask) != 0) return waypoint;
+        if (target == null || (target.enabledModulesMask() & moduleMask) == 0) return null;
+        if (!valid(level, target)) setTarget(null);
+        return target;
     }
 
-    // Travel polls for new coordinates only. Do not resolve an unrelated Life
-    // or entity target every tick while the structure is moving.
     Order movementDestination(ServerLevel level) {
-        return order == null || order.destination() == null ? null : current(level, LINEAR_MOVEMENT);
+        expireWaypoint(level);
+        return waypoint != null && (waypoint.enabledModulesMask() & LINEAR_MOVEMENT) != 0 ? waypoint : null;
+    }
+
+    private UUID targetId(ServerLevel level, int mask) {
+        var active = current(level, mask);
+        if (active == null) return null;
+        return active.entity() == null ? active.lifeId() : active.entity().getUUID();
     }
 
     public UUID weaponTarget(ServerLevel level) {
-        var current = order;
-        if (current == null || (current.enabledModulesMask() & WEAPON_TARGETING) == 0 || !valid(level, current)) return null;
-        return current.entity() == null ? current.lifeId() : current.entity().getUUID();
+        return targetId(level, WEAPON_TARGETING);
     }
 
     public void clear() {
-        order = null;
-        overrideCore = null;
-        overridePlayer = null;
+        setTarget(null);
+        waypoint = null;
     }
 }

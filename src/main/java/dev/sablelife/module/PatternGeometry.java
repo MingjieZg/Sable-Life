@@ -7,7 +7,17 @@ import java.util.*;
 
 /** Deterministic local strokes; no particles, entities, terrain visits or per-frame network traffic. */
 public final class PatternGeometry {
-    public record Stroke(Vec3 a,Vec3 b,float width,float alpha){}
+    static final float HONEYCOMB_ALPHA = .9f;
+    public record Stroke(Vec3 a,Vec3 b,float width,float alpha,double cellPhase){
+        public Stroke(Vec3 a,Vec3 b,float width,float alpha){this(a,b,width,alpha,0);}
+        public float alphaAt(double phase) {
+            if (!Double.isFinite(phase)) return alpha;
+            return (float)(alpha/HONEYCOMB_ALPHA*(.55+.4*Math.sin(phase-cellPhase)));
+        }
+    }
+    public static double glowPhase(boolean enabled,double ticks,double speed) {
+        return enabled ? ticks*.22*speed : Double.NaN;
+    }
     // Draw the shield upright, then map it to the marked face's reference frame.
     private static final Vec3 SHIELD_IMPACT = shieldPoint(-.19, .13);
     private static final List<Vec3> SHIELD_RIM = List.of(
@@ -59,13 +69,6 @@ public final class PatternGeometry {
                 }
                 arc(out,r*.11,r*.33,0,Math.TAU,24,w*2,fade);
             }
-            case 12 -> {
-                for(int i=0;i<66;i++){
-                    double a=2.399963*i, f=(i*.618+spin*(.55+i%5*.12))%1;
-                    double inner=.29+f*.59;
-                    line(out,circle(a,r*inner,0),circle(a,r*(inner+.12+i%6*.04),0),w*(.6+i%4*.28),fade*Math.sin(Math.PI*f));
-                }
-            }
             case 13 -> {
                 for(int k=0;k<5;k++)for(int i=0;i<10;i++){
                     double a=i*Math.TAU/10, z=k*.6*r, radius=r*(.31-.038*k)*(.93+.07*Math.sin(6*spin-k));
@@ -79,16 +82,15 @@ public final class PatternGeometry {
                 for(int q=-3;q<=3;q++)for(int s=-3;s<=3;s++){
                     double x=.30*q,y=Math.sqrt(3)*.20*(s+q*.5);
                     if(Math.hypot(x,y)>.93)continue;
-                    double glow=.72+.25*Math.sin(4*spin-7*Math.hypot(x,y));
                     for(int i=0;i<6;i++){
                         var a=circle(i*Math.PI/3,.186,0).add(x,y,0);
                         var b=circle((i+1)*Math.PI/3,.186,0).add(x,y,0);
                         Vec3 mid=dome(a.lerp(b,.5),r);
-                        line(out,dome(a,r),mid,w,fade*glow);
-                        line(out,mid,dome(b,r),w,fade*glow);
+                        line(out,dome(a,r),mid,w,HONEYCOMB_ALPHA);
+                        line(out,mid,dome(b,r),w,HONEYCOMB_ALPHA);
                     }
                 }
-                arc(out,r,0,0,Math.TAU,64,w*1.4,fade);
+                arc(out,r,0,0,Math.TAU,64,w*1.4,HONEYCOMB_ALPHA);
             }
             case 14 -> {
                 for(int q=-2;q<=2;q++)for(int s=-2;s<=2;s++){
@@ -151,10 +153,14 @@ public final class PatternGeometry {
         }
     }
 
+    static double fade(double age,int duration) {
+        return Math.min(1,age/Math.min(4,duration*.15)+.08)*Math.min(1,(1-age/duration)*7);
+    }
+
     public static List<Stroke> strokes(int pattern,double age,int duration,double speed,double size){
         if(pattern<0||(pattern>=6&&pattern<10)||pattern>18||!Double.isFinite(age)||!Double.isFinite(size)||!Double.isFinite(speed)
                 ||duration<1||age<0||age>=duration||size<.1||size>32||speed<.1||speed>8)return List.of();
-        double t=age/duration,spin=age*.055*speed,fade=Math.min(1,age/Math.min(4,duration*.15)+.08)*Math.min(1,(1-t)*7);
+        double t=age/duration,spin=age*.055*speed,fade=fade(age,duration);
         double width=Math.max(.012,size*.014);var out=new ArrayList<Stroke>();
         if(pattern>=10) {
             experimental(out, pattern, spin, size, width, fade);

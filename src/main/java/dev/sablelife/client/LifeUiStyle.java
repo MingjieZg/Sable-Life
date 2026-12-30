@@ -36,6 +36,9 @@ public final class LifeUiStyle {
         return button;
     }
     public static void reverse(Button button, Runnable action) { if (button instanceof StyledButton styled) styled.reverse = action; }
+    static void selectedTab(Button button,boolean selected) {
+        if(button instanceof StyledButton styled) styled.selectedTab=selected;
+    }
     public static void bookmark(Button button, int color) { if (button instanceof StyledButton styled) styled.bookmark = color; }
     public static void fill(Button button,int color){if(button instanceof StyledButton styled)styled.fill=color;}
 
@@ -101,6 +104,7 @@ public final class LifeUiStyle {
     private static final class StyledButton extends Button {
         private Runnable reverse;
         private int bookmark;
+        private boolean selectedTab;
         private int fill;
         private ButtonIcon icon;
         StyledButton(Component label, int x, int y, int width, int height, Runnable action) { super(x, y, width, height, label, b -> action.run(), DEFAULT_NARRATION); }
@@ -112,7 +116,7 @@ public final class LifeUiStyle {
         }
         @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partial) {
             int x = getX(), y = getY();
-            g.fill(x, y, x + getWidth(), y + getHeight(), active && isHoveredOrFocused() ? 0xFFD2BADF : 0xFF16141C);
+            g.fill(x, y, x + getWidth(), y + getHeight(), active && (selectedTab || isHoveredOrFocused()) ? 0xFFD2BADF : 0xFF16141C);
             g.fill(x + 1, y + 1, x + getWidth() - 1, y + getHeight() - 1, active ? (fill==0?0xFF625968:fill) : 0xFF34313B);
             int inset = bookmark == 0 ? 0 : 7;
             if (bookmark != 0) {

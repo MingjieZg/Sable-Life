@@ -85,7 +85,10 @@ public final class ModuleTargets {
     public static int rank(HeartBlockEntity owner, LivingEntity target) {
         if (owner == null) return 0;
         if (priorityMob(owner, target)) return -1;
-        return switch (owner.relations().priority()) {
+        return typeRank(owner.relations().priority(), target);
+    }
+    private static int typeRank(int priority, LivingEntity target) {
+        return switch (priority) {
             case 1 -> target instanceof Player ? 0 : 1;
             case 2 -> target instanceof LifeTarget ? 0 : 1;
             case 3 -> !(target instanceof Player) && !(target instanceof LifeTarget) ? 0 : 1;
@@ -93,8 +96,77 @@ public final class ModuleTargets {
         };
     }
     public static Comparator<LivingEntity> comparator(HeartBlockEntity owner, java.util.function.ToDoubleFunction<LivingEntity> distance) {
-        var base = Comparator.<LivingEntity>comparingInt(entity -> rank(owner, entity)).thenComparingDouble(distance);
-        if (owner == null || !owner.relations().targetDamagePriority() || owner.getLevel() == null) return base;
+        return comparator(owner, null, distance);
+    }
+
+    static boolean inherits(VirtualModule module) {
+        return module == null || module.value(ModuleFields.SENSOR_PRIORITY) == 0;
+    }
+
+    // Damage precedes this ordering and distance breaks ties. Keep both outside so callers
+    // with cached damage scores or transformed positions can reuse the same comparison.
+    record TargetOrder(HeartBlockEntity core, int sort, int seed, UUID previous, int type) implements Comparator<LivingEntity> {
+        @Override public int compare(LivingEntity a, LivingEntity b) {
+            int tier = Integer.compare(tier(a), tier(b));
+            if (tier != 0) return tier;
+            if (sort == CoreRelations.RANDOM_SORT) {
+                if (previous != null) {
+                    int repeated = Boolean.compare(previous.equals(a.getUUID()), previous.equals(b.getUUID()));
+                    if (repeated != 0) return repeated;
+                }
+                int left = net.minecraft.util.Mth.murmurHash3Mixer(seed ^ a.getUUID().hashCode());
+                int right = net.minecraft.util.Mth.murmurHash3Mixer(seed ^ b.getUUID().hashCode());
+                return Integer.compare(left, right);
+            }
+            return sort == 1 ? 0 : Double.compare(score(a), score(b));
+        }
+
+        private int tier(LivingEntity entity) {
+            if (core != null && priorityMob(core, entity)) return -1;
+            return typeRank(type, entity);
+        }
+
+        private double score(LivingEntity entity) {
+            double value;
+            if (sort <= 3) value = entity.getHealth();
+            else {
+                double max = maxHealth(entity);
+                if (max <= 0 || !Double.isFinite(max)) return Double.POSITIVE_INFINITY;
+                value = sort <= 5 ? entity.getHealth() / max : max;
+            }
+            if (!Double.isFinite(value)) return Double.POSITIVE_INFINITY;
+            return sort == 2 || sort == 4 || sort == 6 ? -value : value;
+        }
+    }
+
+    static TargetOrder order(HeartBlockEntity owner, VirtualModule module) {
+        return order(owner, module, module == null ? 0 : (int) module.value(ModuleFields.SENSOR_PRIORITY));
+    }
+
+    static TargetOrder order(HeartBlockEntity owner, VirtualModule module, int sort) {
+        var core = sort == 0 ? owner : null;
+        if (sort == 0) sort = owner == null ? 1 : owner.relations().targetSort();
+        int seed = 0;
+        if (sort == CoreRelations.RANDOM_SORT) {
+            int period = core != null ? core.relations().randomTicks()
+                    : Math.max(1, (int) module.value(CoreRelations.RANDOM_TICKS));
+            long time = owner == null || owner.getLevel() == null ? 0L : owner.getLevel().getGameTime();
+            seed = (core != null ? core.getBlockPos().hashCode() : module.id().hashCode()) ^ Long.hashCode(core != null ? core.relations().randomWindow(time) : time / period);
+        }
+        int type = core == null ? 0 : core.relations().priority();
+        if (module != null && module.type().equals("sensor")) {
+            int preference = (int)module.value(ModuleFields.SENSOR_TYPE);
+            if (preference == 0 && owner != null) type = owner.relations().priority();
+            else if (preference >= 1 && preference <= 4) type = preference - 1;
+        }
+        return new TargetOrder(core, sort, seed, null, type);
+    }
+
+    public static Comparator<LivingEntity> comparator(HeartBlockEntity owner, VirtualModule module,
+                                                     java.util.function.ToDoubleFunction<LivingEntity> distance) {
+        var order = order(owner, module);
+        var base = order.thenComparingDouble(distance);
+        if (order.core() == null || !owner.relations().targetDamagePriority() || owner.getLevel() == null) return base;
         long now = owner.getLevel().getGameTime();
         if (!owner.damagePriorityActive(now)) return base;
         return Comparator.<LivingEntity>comparingDouble(entity -> owner.targetDamageScore(entity.getUUID(), now))
@@ -283,6 +355,10 @@ public final class ModuleTargets {
         double scale=victim instanceof LifeTarget life?1-life.heart.knockbackResistance()/100:1;
         if(scale>0)victim.push(impulse.x*scale,impulse.y*scale,impulse.z*scale);
     }
+    static double maxHealth(LivingEntity entity) {
+        return entity instanceof LifeTarget life ? life.core().health().maximum() : entity.getMaxHealth();
+    }
+
     /** A detached adapter lets geometry/cadence code treat a core consistently with ordinary targets. */
     public static final class LifeTarget extends ArmorStand {
         private final HeartBlockEntity heart;

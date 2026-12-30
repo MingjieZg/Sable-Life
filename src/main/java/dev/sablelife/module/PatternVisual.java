@@ -34,8 +34,17 @@ public record PatternVisual(ResourceLocation dimension,UUID id,ModuleAnchor anch
                 &&up!=null&&Double.isFinite(up.lengthSqr())&&up.lengthSqr()>.9&&up.lengthSqr()<1.1&&Math.abs(up.dot(normal))<.01
                 &&Float.isFinite(startDistance)&&startDistance>=0&&startDistance<=128
                 &&Float.isFinite(size)&&size>=.1&&size<=32&&Float.isFinite(speed)&&speed>=.1&&speed<=8
-                &&duration>=1&&duration<=1200&&pattern>=0&&pattern<PATTERNS&&pattern!=8&&pattern!=9&&symbol>=0&&symbol<SYMBOLS.size()
+                &&duration>=1&&duration<=1200&&pattern>=0&&pattern<PATTERNS&&pattern!=8&&pattern!=9&&pattern!=ModuleFields.RETIRED_PATTERN-2&&symbol>=0&&symbol<SYMBOLS.size()
                 &&rgb>=0&&rgb<=0xFFFFFF&&Float.isFinite(range)&&range>=1&&range<=256;
+    }
+    // Shields have no text symbol. Use the existing variant slot so packet sizes stay unchanged.
+    private static int variant(VirtualModule module) {
+        if (SurfaceFieldSettings.isDeployableShield(module) || module.value("shockPattern")==SphericalShield.PATTERN)
+            return module.value("shieldGlow")==1 ? 0 : 1;
+        return (int)module.value("visualSymbol");
+    }
+    public boolean animatedShield() {
+        return (pattern==ShieldVisualPacket.GEOMETRY_PATTERN || pattern==SphericalShield.PATTERN-2) && symbol==0;
     }
     public static boolean paired(VirtualModule m) {
         return m.type().equals("visual_shockwave") && m.value("shockContact")==0
@@ -54,7 +63,7 @@ public record PatternVisual(ResourceLocation dimension,UUID id,ModuleAnchor anch
         var localRight=localNormal.cross(Math.abs(localNormal.y)>.9?new Vec3(0,0,1):new Vec3(0,1,0)).normalize();
         var up=body.logicalPose().transformPosition(local.add(localNormal.cross(localRight))).subtract(point).normalize();
         boolean follow=contact==null&&module.value("visualPlacement")==0;
-        float size=(float)module.value("visualSize");
+        float size=(float)module.value(module.value("shockPattern")==SphericalShield.PATTERN ? "sphereRadius" : "visualSize");
         // For rays only, a following frame travels in rigid-body coordinates.
         // The mesh spans three radii, so its tip stays on the second face.
         if (module.value("shockPattern")==18 || module.value("shockPattern")==19) {
@@ -78,7 +87,7 @@ public record PatternVisual(ResourceLocation dimension,UUID id,ModuleAnchor anch
         return new PatternVisual(core.getLevel().dimension().location(),id,anchor,
                 contact==null?point:contact.add(normal.scale(.025)),normal,up,(float)start,
                 size,(float)module.value("visualSpeed"),(int)module.value("visualTime"),rgb,
-                (int)module.value("shockPattern")-2,(int)module.value("visualSymbol"),follow,(float)module.value("shockRange"));
+                (int)module.value("shockPattern")-2,variant(module),follow,(float)module.value("shockRange"));
     }
     @Override public Type<PatternVisual> type(){return TYPE;}
 }

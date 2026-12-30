@@ -75,7 +75,7 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         g.fill(leftPos,topPos,leftPos+imageWidth,topPos+imageHeight,0xff252532);
         g.fill(leftPos+rightX-10,topPos+8,leftPos+rightX-8,topPos+imageHeight-8,0xff9573b1);
         text(g,tr("title"),leftPos+9,topPos+12,leftWidth-8,0xE5D5F1);
-        text(g,tr("list_header"),leftPos+9,topPos+56,leftWidth-8,0xC8BAD5);
+        text(g,tr("list_header"),leftPos+9,topPos+59,leftWidth-8,0xC8BAD5);
         for(var b:moveButtons)if(b.visible)b.render(g,x,y,partial);
         movePrev.render(g,x,y,partial);
         moveNext.render(g,x,y,partial);
@@ -258,9 +258,9 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
     private List<VirtualModule> candidates() {
         String query = pickerText.toLowerCase(Locale.ROOT);
         return modules.stream().filter(module -> MoveSet.supportsModule(module.type())
+                && HeartDashboardMenu.canChooseModule(snapshot, module.type())
                 && (!snapshot.getBoolean("ControlCore") || dev.sablelife.heart.RedstoneCorePolicy.allowed(module))
-                && (!module.type().equals("message_display") || HeartDashboardMenu.messageEditable(snapshot)
-                    && snapshot.getList("AvailableTypes", 8).stream().anyMatch(type -> type.getAsString().equals("message_display")))
+                && (!module.type().equals("message_display") || snapshot.getList("AvailableTypes", 8).stream().anyMatch(type -> type.getAsString().equals("message_display")))
                 && moduleName(module).getString().toLowerCase(Locale.ROOT).contains(query)).toList();
     }
     private VirtualModule target(UUID id){return modules.stream().filter(m->m.id().equals(id)).findFirst().orElse(null);}
@@ -300,7 +300,7 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
     @Override protected void init(){
         imageWidth=Math.min(540,width-12);imageHeight=Math.min(330,height-12);
         leftWidth=Math.max(110,imageWidth*26/100);rightX=leftWidth+18;rightWidth=imageWidth-rightX-10;
-        moveSlots=Math.max(3,(imageHeight-116)/15);actionSlots=Math.max(2,Math.min(12,(imageHeight-150)/ACTION_ROW_SPACING));timelineY=88+actionSlots*ACTION_ROW_SPACING;
+        moveSlots=Math.max(3,(imageHeight-119)/15);actionSlots=Math.max(2,Math.min(12,(imageHeight-150)/ACTION_ROW_SPACING));timelineY=88+actionSlots*ACTION_ROW_SPACING;
         ruleFields = ModuleFields.moveRules().stream().filter(field -> TIMING_RULES.contains(field.key()))
                 .sorted(Comparator.comparingInt(field -> TIMING_RULES.indexOf(field.key()))).toList();
         int visibleRuleRows = (imageHeight - 24 - RULES_START_Y) / RULES_ROW_HEIGHT;
@@ -315,7 +315,7 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         search=input(9,33,leftWidth-29,40,tr("search"));search.setValue(searchText);search.setHint(tr("search"));search.setResponder(s->{searchText=s;movePage=0;});
         for(int i=0;i<moveSlots;i++){
             final int slot=i;
-            var b=button(Component.empty(),9,68+i*15,leftWidth-8,13,()->clickRow(slot,false));
+            var b=button(Component.empty(),9,75+i*15,leftWidth-8,13,()->clickRow(slot,false));
             LifeUiStyle.reverse(b,()->clickRow(slot,true));
             moveButtons.add(b);
         }
@@ -325,8 +325,8 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         addMove=button(tr("add"),9,imageHeight-23,third,17,this::addToFolder);
         copyMove=button(tr("copy"),11+third,imageHeight-23,third,17,()->send("duplicate",0,""));
         deleteMove=button(tr("delete"),13+2*third,imageHeight-23,third,17,()->{if(deleteUntil>ticks){send("delete",0,"");deleteUntil=0;}else deleteUntil=ticks+60;});
-        up=button(Component.literal("↑"),leftWidth-38,52,18,13,()->reorderMove("up"));
-        down=button(Component.literal("↓"),leftWidth-17,52,18,13,()->reorderMove("down"));
+        up=button(Component.literal("↑"),leftWidth-38,54,18,18,()->reorderMove("up"));
+        down=button(Component.literal("↓"),leftWidth-17,54,18,18,()->reorderMove("down"));
         int confirmX = toggleX - 29;
         name=input(rightX,33,confirmX-rightX-5,40,tr("name"));
         applyButtons.add(button(Component.literal("✓"),confirmX,32,25,18,this::applyName));
@@ -485,7 +485,7 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
         moveEnabled.active=editable&&current!=null;
         boolean on=current!=null&&current.config().enabled();
         moveEnabled.setMessage(current==null ? Component.literal("—") : tr(on?"enabled":"disabled"));
-        LifeUiStyle.fill(moveEnabled,on ? 0xFF24583D : 0xFF88383E);
+        LifeUiStyle.fill(moveEnabled,on ? 0 : 0xFF88383E);
         name.active=editable&&current!=null;if(!name.isFocused())name.setValue(current==null?"":current.config().name());name.setHint(current==null?tr("name"):moveName(current));for(var b:applyButtons)b.active=editable&&current!=null;
         foldersButton.active=editable;
         updateMoveList();
@@ -564,7 +564,7 @@ public final class MoveSetScreen extends AbstractContainerScreen<HeartDashboardM
     private void text(GuiGraphics g,Component t,int x,int y,int max,int color){float scale=Math.min(.8f,Math.max(.3f,max/(float)Math.max(1,font.width(t))));g.pose().pushPose();g.pose().translate(x,y,0);g.pose().scale(scale,scale,1);g.drawString(font,t,0,0,color,false);g.pose().popPose();}
     @Override protected void renderBg(GuiGraphics g,float partial,int mx,int my){
         g.fill(leftPos,topPos,leftPos+imageWidth,topPos+imageHeight,0xFF252530);g.fill(leftPos+leftWidth+8,topPos+31,leftPos+leftWidth+10,topPos+imageHeight-8,0xFF9A79B6);
-        text(g,tr("title"),leftPos+9,topPos+12,imageWidth-170,0xE5D5F1);text(g,tr("list_header"),leftPos+9,topPos+56,leftWidth-51,0xC8BAD5);var current=current();
+        text(g,tr("title"),leftPos+9,topPos+12,imageWidth-170,0xE5D5F1);text(g,tr("list_header"),leftPos+9,topPos+59,leftWidth-51,0xC8BAD5);var current=current();
         if(current==null){text(g,tr("empty_help"),leftPos+rightX,topPos+100,rightWidth,0xC8BAD5);return;}
         if(picking){text(g,tr("bind_help"),leftPos+rightX,topPos+imageHeight-15,rightWidth,0xC8BAD5);return;}
         if(tab != Tab.ACTIONS){for(int i=0;i<ruleSlots;i++){int n=rulePage*ruleSlots+i;if(n<ruleFields.size()){

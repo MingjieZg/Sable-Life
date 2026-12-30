@@ -10,6 +10,7 @@ import net.minecraft.resources.ResourceLocation;
 public record ShieldVisualPacket(PatternVisual visual, Phase phase) implements CustomPacketPayload {
     public enum Phase { HOLD, CLOSE, PREVIEW, SYNC }
 
+    static final int OLD_BARRIER = 16;
     public static final int MODULE_PATTERN = 9;
     public static final int GEOMETRY_PATTERN = 7;
     public static final int LEASE_TICKS = 35;
@@ -24,6 +25,13 @@ public record ShieldVisualPacket(PatternVisual visual, Phase phase) implements C
 
     public boolean valid() {
         return phase != null && visual != null && visual.pattern() == GEOMETRY_PATTERN && visual.valid();
+    }
+
+    public static double timedOpenness(double age,int duration,double speed) {
+        if (!(age>=0 && age<duration)) return 0;
+        if (duration<=2) return 1;
+        double travel=Math.min(duration*.4,transitionTicks(speed));
+        return Math.min(1,Math.min(age,duration-age)/travel);
     }
 
     public static double transitionTicks(double speed) {

@@ -165,7 +165,7 @@ public final class TargetNavigation {
         if (now >= state.nextSearch) {
             boolean reacquire = state.target == null || visible && module.value("targetLock") != 0;
             boolean fallback = state.damageFocus && heart.damagePriorityCooldown(now) != 0;
-            if (reacquire || fallback || heart.damagePriorityActive(now)) {
+            if (reacquire || fallback || ModuleTargets.inherits(module) && heart.damagePriorityActive(now)) {
                 state.nextSearch = now + 5;
                 var candidates = reacquire || fallback
                         ? searchCandidates(level, heart, module, center, range)
@@ -177,7 +177,7 @@ public final class TargetNavigation {
                     targetPoint = selected.point();
                     visible = true;
                     state.target = target.getUUID();
-                    state.damageFocus = heart.targetDamageScore(state.target, now) > 0;
+                    state.damageFocus = ModuleTargets.inherits(module) && heart.targetDamageScore(state.target, now) > 0;
                 } else if (reacquire) {
                     target = null;
                     state.target = null;
@@ -221,7 +221,8 @@ public final class TargetNavigation {
                              double innerSquared, double rangeSquared, Iterable<LivingEntity> candidates) {
         Candidate best = null;
         double bestDamage = 0;
-        int bestRank = Integer.MAX_VALUE;
+        var order = ModuleTargets.order(heart, module);
+        LivingEntity previous = null;
         double bestDistance = Double.POSITIVE_INFINITY;
         long now = level.getGameTime();
         for (var entity : candidates) {
@@ -229,15 +230,15 @@ public final class TargetNavigation {
             var point = SableBodyProbe.toWorld(level, entity.getBoundingBox().getCenter());
             double distance = point.distanceToSqr(center);
             if (!withinRange(distance, innerSquared, rangeSquared)) continue;
-            double damage = heart.targetDamageScore(entity.getUUID(), now);
-            int rank = ModuleTargets.rank(heart, entity);
-            if (best != null && (damage < bestDamage || damage == bestDamage && (rank > bestRank
-                    || rank == bestRank && (distance > bestDistance
+            double damage = order.core() == null ? 0 : heart.targetDamageScore(entity.getUUID(), now);
+            int rank = previous == null ? 0 : order.compare(entity, previous);
+            if (best != null && (damage < bestDamage || damage == bestDamage && (rank > 0
+                    || rank == 0 && (distance > bestDistance
                     || distance == bestDistance && entity.getUUID().compareTo(best.entity().getUUID()) >= 0)))) continue;
             if (!sees(level, heart, module, center, orientation, entity)) continue;
             best = new Candidate(entity, point);
             bestDamage = damage;
-            bestRank = rank;
+            previous = entity;
             bestDistance = distance;
         }
         return best;

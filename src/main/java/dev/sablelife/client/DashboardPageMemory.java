@@ -18,6 +18,27 @@ public final class DashboardPageMemory {
         while(pages.size()>128)pages.remove(pages.keySet().iterator().next());
     }
     public static Position get(UUID module){return pages.get(module);}
-    public static void clear(){pages.clear();}
+    static final class View {
+        Boolean grouped;
+        Set<String> collapsed=Set.of();
+        UUID selection;
+        Position sidebar;
+        final Map<UUID,Properties> modules=new HashMap<>();
+    }
+
+    static final class Properties {
+        String active="";
+        final Map<String,Position> positions=new HashMap<>();
+    }
+
+    private static final LinkedHashMap<UUID,View> views=new LinkedHashMap<>(16,.75f,true);
+
+    static View view(UUID core) {
+        var result=views.computeIfAbsent(core,k->new View());
+        while(views.size()>32) views.pollFirstEntry();
+        return result;
+    }
+
+    public static void clear(){pages.clear();views.clear();}
     private DashboardPageMemory(){}
 }

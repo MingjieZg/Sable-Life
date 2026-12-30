@@ -15,7 +15,9 @@ public final class ModuleLinearMovement {
         double range;
         CommandTarget.Order lastDestination;
         long request=Long.MIN_VALUE;
-        long ready,chargeEnd,travelEnd; boolean paused,gravity,holdStepHeight,altitudeLastTick,builtInStepping,steerable,worldDestination,commanded; final GravityTravel.Session stepping=new GravityTravel.Session(); int phase,configuredAim; Vec3 offset=Vec3.ZERO,direction,goal,forceOrigin,lastCore; double distance,progress,driveSpeed; List<LinearMovementGeometry.Body> bodies=List.of(),forceStart=List.of(); String status="idle"; OwnerIdentity followOwner=OwnerIdentity.EMPTY; }
+        double travelEnd;
+        int inputLevel;
+        long ready,chargeEnd; boolean paused,gravity,holdStepHeight,altitudeLastTick,builtInStepping,steerable,worldDestination,commanded; final GravityTravel.Session stepping=new GravityTravel.Session(); int phase,configuredAim; Vec3 offset=Vec3.ZERO,direction,goal,forceOrigin,lastCore; double distance,progress,driveSpeed; List<LinearMovementGeometry.Body> bodies=List.of(),forceStart=List.of(); String status="idle"; OwnerIdentity followOwner=OwnerIdentity.EMPTY; }
     public boolean gravityActive(){return gravityMovedThisTick||states.values().stream().anyMatch(s->s.phase>0&&s.gravity);}
     public boolean locksRotation(){return blocksTurning();}
     private boolean controlsHeight;
@@ -88,11 +90,12 @@ public final class ModuleLinearMovement {
         double aim = module.value("moveAim");
         return switch (key) {
             case "target", "moveTargetRange", "facingCreative" -> aim == 1;
-            case "moveStopDistance" -> aim == 1 || aim == 3;
-            case "moveTargetVertical" -> (aim == 1 || aim == 3) && !gravity;
+            case "facingSensor" -> aim == 4;
+            case "moveStopDistance" -> aim == 1 || aim == 3 || aim == 4;
+            case "moveTargetVertical" -> (aim == 1 || aim == 3 || aim == 4) && !gravity;
             case "moveDistance", "moveHorizontal", "direction" -> aim == 0;
             case "moveVertical" -> aim == 0 && !gravity;
-            case "travelSpeed", "moveGravity" -> travel;
+            case "travelSpeed", "scaleTravelSpeed", "moveGravity" -> travel;
             case "moveStep" -> travel && (aim != 2 || gravity);
             case "moveStepHeight", "moveStepCooldown" -> travel && (aim != 2 || gravity) && module.value("moveStep") == 1;
             case "moveObstruction" -> !travel && module.value("moveForce") == 0;
@@ -128,9 +131,9 @@ public final class ModuleLinearMovement {
     public static Plan plan(HeartBlockEntity heart, VirtualModule module) {
         var order = heart.getLevel() instanceof ServerLevel server
                 ? heart.modules().commandTarget().current(server, CommandTarget.LINEAR_MOVEMENT) : null;
-        return plan(heart, module, order);
+        return plan(heart, module, order, false);
     }
-    private static Plan plan(HeartBlockEntity heart, VirtualModule module, CommandTarget.Order order) {
+    private static Plan plan(HeartBlockEntity heart, VirtualModule module, CommandTarget.Order order, boolean starting) {
         if (order != null && order.destination() != null) {
             var start = corePoint(heart);
             var aim = order.resolve((ServerLevel) heart.getLevel(), false);
@@ -151,10 +154,16 @@ public final class ModuleLinearMovement {
             var heard = heart.modules().sounds().destination(heart,module,false);
             return heard == null ? null : targetPlan(module,start,heard,false);
         }
+        if (module.value("moveAim") == 4) {
+            var events = heart.modules().events();
+            var aim = starting ? events.sensorAim(heart, module.facingSensorId())
+                    : events.previewSensorAim(heart, module.facingSensorId());
+            return aim == null ? null : targetPlan(module, start, aim.point(), false);
+        }
         double range=module.value("moveTargetRange");
         var target=ModuleTargets.queryForModule(level,heart,module,new net.minecraft.world.phys.AABB(start,start).inflate(range),e->
             e instanceof Player p&&p.isCreative()?module.value("facingCreative")==1&&p.isAlive()&&!p.isSpectator()&&(module.value("target")==0||module.value("target")==2||module.value("target")==4):ModuleTargets.matches(e,module))
-            .stream().filter(e->dev.sablelife.compat.sable.SableBodyProbe.toWorld(level,e.getBoundingBox().getCenter()).distanceToSqr(start)<=range*range).min(ModuleTargets.comparator(heart,e->dev.sablelife.compat.sable.SableBodyProbe.toWorld(level,e.getBoundingBox().getCenter()).distanceToSqr(start))).map(e->dev.sablelife.compat.sable.SableBodyProbe.toWorld(level,e.getBoundingBox().getCenter())).orElse(null);
+            .stream().filter(e->dev.sablelife.compat.sable.SableBodyProbe.toWorld(level,e.getBoundingBox().getCenter()).distanceToSqr(start)<=range*range).min(ModuleTargets.comparator(heart, module,e->dev.sablelife.compat.sable.SableBodyProbe.toWorld(level,e.getBoundingBox().getCenter()).distanceToSqr(start))).map(e->dev.sablelife.compat.sable.SableBodyProbe.toWorld(level,e.getBoundingBox().getCenter())).orElse(null);
         return target == null ? null : targetPlan(module, start, target, false);
     }
     private static Plan worldPlan(VirtualModule module, Vec3 start, Vec3 destination, boolean commanded) {
@@ -210,8 +219,9 @@ public final class ModuleLinearMovement {
             if(heart.isControlCore())RedstoneCorePolicy.constrainMovement(module);
             keep.add(module.id());
             var s=states.computeIfAbsent(module.id(),ignored->new State());
-            boolean powered=HeartModules.triggered(module,heart);
             boolean route=module.value("linearMode")==1;
+            s.inputLevel=HeartModules.triggerLevel(module,heart,route && module.value("scaleTravelSpeed")==1);
+            boolean powered=s.inputLevel>0;
             if(!powered || !route) s.request=Long.MIN_VALUE;
             else if(!s.powered && now>=s.ready) s.request=now;
             s.powered=powered;
@@ -230,7 +240,7 @@ public final class ModuleLinearMovement {
                 continue;
             }
             if(s.phase>0&&!s.commanded&&module.value("target")==4&&module.value("moveAim")==1
-                    &&(!s.followOwner.equals(heart.relations().owner())||plan(heart,module,null)==null)){
+                    &&(!s.followOwner.equals(heart.relations().owner())||plan(heart,module,null,false)==null)){
                 finish(heart,module,s,"no_target");
                 s.ready=Math.max(s.ready,now+1);
                 continue;
@@ -296,7 +306,7 @@ public final class ModuleLinearMovement {
     private static boolean begin(ServerLevel level, HeartBlockEntity heart, VirtualModule module, State s, long now){
         var hover=heart.modules().hoverAnchor();
         var order=heart.modules().commandTarget().current(level, CommandTarget.LINEAR_MOVEMENT);
-        var plan=plan(heart,module,order);if(plan==null){s.status="no_target";s.ready=now+5;if(ModuleHurt.once(module))heart.modules().hurtTriggers.finish(module.id());return false;}
+        var plan=plan(heart,module,order,true);if(plan==null){s.status="no_target";s.ready=now+5;if(ModuleHurt.once(module))heart.modules().hurtTriggers.finish(module.id());return false;}
         if(hover.blocksTranslation(plan.delta()))return false;
         if(!heart.modules().hurtTriggers.start(module))return false;
         s.gravity=GravityTravel.enabled(module);s.steerable=module.value("linearMode")==1;s.worldDestination=plan.worldDestination();s.commanded=plan.commanded();s.configuredAim=(int)module.value("moveAim");s.progress=0;s.driveSpeed=0;s.lastCore=null;s.holdStepHeight=false;s.altitudeLastTick=false;s.stepping.clear();s.goal=plan.goal();s.followOwner=heart.relations().owner();s.ready=now+(long)module.value("interval");
@@ -471,12 +481,16 @@ public final class ModuleLinearMovement {
                 s.holdStepHeight=false;
             }
             s.builtInStepping=allowBuiltInStep;
+            // Charge and cooldown use real ticks. Consume the travel timeout in full-speed ticks.
+            double speedFactor=s.inputLevel/15.0;
+            double travelSpeed=module.value("travelSpeed")*speedFactor;
+            s.travelEnd+=1-speedFactor;
             if(s.gravity){
                 double remaining=s.goal==null?s.distance-s.progress:available(s,GravityTravel.horizontal(s.goal.subtract(departure)).length());
                 if(remaining<=.05){effect(level,module,"Arrival",departure,true);finish(heart,module,s,"arrived");return;}
                 if(now>=s.travelEnd){finish(heart,module,s,"blocked");return;}
                 var driveDirection=s.goal==null?GravityTravel.horizontal(fixedDirection(heart,module)).normalize():GravityTravel.horizontal(s.goal.subtract(departure)).normalize();
-                double speed=Math.min(module.value("travelSpeed"),remaining*20);s.direction=driveDirection;s.driveSpeed=speed;
+                double speed=Math.min(travelSpeed,remaining*20);s.direction=driveDirection;s.driveSpeed=speed;
                 if(hover.blocksTranslation(driveDirection)){finish(heart,module,s,"blocked");return;}
                 if(!GravityTravel.drive(level,heart,module,s.bodies,driveDirection,speed,s.stepping,allowBuiltInStep)){finish(heart,module,s,"blocked");return;}
                 movedThisTick=true;gravityMovedThisTick=true;s.status=CollisionWorkBudget.exhausted(level)?"budget":"travelling";return;
@@ -512,10 +526,10 @@ public final class ModuleLinearMovement {
             }
             // Step is independent from gravity. Its lift is added to the route, never counted as travel distance.
             var stepDirection=GravityTravel.horizontal(s.direction).normalize();
-            if(heart.terrainBreaker().advance(heart,s.bodies,s.direction.scale(module.value("travelSpeed")/20))){s.status="travelling";return;}
+            if(heart.terrainBreaker().advance(heart,s.bodies,s.direction.scale(travelSpeed/20))){s.status="travelling";return;}
             if(heart.terrainBreaker().brokeThisTick(now))s.stepping.clear();
             var stepping=!allowBuiltInStep || s.worldDestination ? new GravityTravel.StepResult(true, 0)
-                    : GravityTravel.step(level,heart.isControlCore(),module,s.bodies,stepDirection,module.value("travelSpeed"),s.stepping);
+                    : GravityTravel.step(level,heart.isControlCore(),module,s.bodies,stepDirection,travelSpeed,s.stepping);
             if(!stepping.valid()){finish(heart,module,s,"blocked");return;}
             controlsHeight |= stepping.lift()>0;
             boolean freeY=altitudeActive && !controlsHeight;
@@ -530,16 +544,16 @@ public final class ModuleLinearMovement {
                 if(s.goal!=null){
                     var planned=plannedPoint(heart,module,s);if(planned==null){finish(heart,module,s,"cancelled");return;}
                     if(horizontalDestination(module,s.worldDestination))s.goal=new Vec3(s.goal.x,planned.y,s.goal.z);
-                    var remaining=s.goal.subtract(planned);double distance=available(s,remaining.length());s.direction=remaining.normalize();double advance=Math.min(distance,module.value("travelSpeed")/20);
+                    var remaining=s.goal.subtract(planned);double distance=available(s,remaining.length());s.direction=remaining.normalize();double advance=Math.min(distance,travelSpeed/20);
                     next=s.progress+advance;delta=s.offset.add(s.direction.scale(advance));arrived=distance<=advance+.0001;
-                }else{next=Math.min(s.distance,s.progress+module.value("travelSpeed")/20);delta=s.offset.add(s.direction.scale(next-s.progress));arrived=next>=s.distance-.0001;}
+                }else{next=Math.min(s.distance,s.progress+travelSpeed/20);delta=s.offset.add(s.direction.scale(next-s.progress));arrived=next>=s.distance-.0001;}
                 var destination=LinearMovementGeometry.forcedDestination(s.forceStart,s.bodies,delta,freeY);
                 if(!LinearMovementGeometry.loadedDestination(level,destination)||!LinearMovementGeometry.move(level,destination,Vec3.ZERO,freeY)){finish(heart,module,s,"blocked");return;}
                 movedThisTick=true;s.progress=next;s.offset=delta;
                 if(arrived){effect(level,module,"Arrival",point(heart,module,s.worldDestination),true);finish(heart,module,s,"arrived");}return;
             }
-            if(s.goal!=null){if(horizontalDestination(module,s.worldDestination))s.goal=new Vec3(s.goal.x,departure.y,s.goal.z);var remaining=s.goal.subtract(departure);double distance=available(s,remaining.length());if(distance<.0001){finish(heart,module,s,"arrived");return;}s.direction=remaining.normalize();next=Math.min(distance,module.value("travelSpeed")/20);step=s.direction.scale(next);delta=s.offset.add(step);}
-            else {next=Math.min(s.distance,s.progress+module.value("travelSpeed")/20);delta=s.offset.add(s.direction.scale(next-s.progress));step=delta.subtract(s.offset);}
+            if(s.goal!=null){if(horizontalDestination(module,s.worldDestination))s.goal=new Vec3(s.goal.x,departure.y,s.goal.z);var remaining=s.goal.subtract(departure);double distance=available(s,remaining.length());if(distance<.0001){finish(heart,module,s,"arrived");return;}s.direction=remaining.normalize();next=Math.min(distance,travelSpeed/20);step=s.direction.scale(next);delta=s.offset.add(step);}
+            else {next=Math.min(s.distance,s.progress+travelSpeed/20);delta=s.offset.add(s.direction.scale(next-s.progress));step=delta.subtract(s.offset);}
             if(!LinearMovementGeometry.clear(level,s.bodies,Vec3.ZERO,step,true)){
                 if(CollisionWorkBudget.exhausted(level)){s.status="budget";return;}
                 if(stepping.lift()>0){s.status="travelling";return;}

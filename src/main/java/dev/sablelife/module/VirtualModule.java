@@ -30,12 +30,12 @@ public final class VirtualModule {
     private static final String INTERACTION_USES_STOCK = "InteractionUsesStock";
     private static final String LEGACY_SEQUENCE_RESET_SOURCE = "resetSource";
     private static final String SEQUENCE_RESET_FOLLOWS_CHANNEL = "ResetFollowsChannel";
-    public static final List<String> TYPES = List.of("move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sensor", "navigation", "arena", "armor", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", SENSOR_MINE, LIGHT_SOURCE, ALTITUDE, STEP_ASSIST, MOB_MODEL, "chat_sensor", "change_owner", "ender_dodge", "relative_follow", "target_state_sensor", "velocity_sensor", "sound_sensor");
+    public static final List<String> TYPES = List.of("move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "health_adjustment", "damage_accumulation", "sequence", "wireless_redstone", "command", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "sensor", "navigation", "arena", "armor", "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", SENSOR_MINE, LIGHT_SOURCE, ALTITUDE, STEP_ASSIST, MOB_MODEL, "chat_sensor", "change_owner", "ender_dodge", "relative_follow", "target_state_sensor", "velocity_sensor", "sound_sensor", "energy_orb");
     /** Stable built-in capability order. The picker groups and sorts types for display. */
     public static final List<String> AVAILABLE_TYPES = List.of(
             "move_set", "signal_logic", "combat_event", "health_phase", "hit_counter", "damage_accumulation", "sequence", "wireless_redstone", "command", "sensor", "navigation",
             "melee", "flame", "arrow", "gun", "mortar", "homing", "laser", "sphere_blast", "slash", "ground_strike", "quake", "pull", "freeze", "grab", "pulse", "surface_field", "summoned_weapon",
-            "arena", "armor", "health_adjustment", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", "sensor_mine", "light_source", "altitude_control", "step_assist", "mob_model", "chat_sensor", "change_owner", "ender_dodge", "relative_follow", "target_state_sensor", "velocity_sensor", "sound_sensor");
+            "arena", "armor", "health_adjustment", "linear_movement", "auto_facing", "signal_turn", "gyroscope", "hover_anchor", "visual_shockwave", "distortion_trail", "particles", "health_bar", "item_display", "trigger_sound", "sound", "bgm", "loot", "blueprint_spawn", "entity_hitbox", "block_interaction", "part_break", "message_display", "propulsion", "motion_damping", "contact_sensor", "entity_pass_through", "sensor_mine", "light_source", "altitude_control", "step_assist", "mob_model", "chat_sensor", "change_owner", "ender_dodge", "relative_follow", "target_state_sensor", "velocity_sensor", "sound_sensor", "energy_orb");
     public record Emitter(net.minecraft.world.phys.Vec3 position,net.minecraft.world.phys.Vec3 direction,org.joml.Quaterniond rotation,UUID audioOwner){}
     private Emitter emitter;
     public Emitter emitter(){return emitter;}
@@ -150,6 +150,13 @@ public final class VirtualModule {
     public UUID rewardOwner() { return rewardOwner; }
     public void rewardOwner(UUID owner) { rewardOwner = owner; }
     private final CompoundTag settings = new CompoundTag();
+    private TargetSequence targetSequence = TargetSequence.NONE;
+    public TargetSequence targetSequence() { return targetSequence; }
+
+    private void targetSequence(TargetSequence next) {
+        targetSequence = next;
+        settings.putString(TargetSequence.KEY, next.encode());
+    }
     private CompoundTag redBlue = new CompoundTag();
     public net.minecraft.world.item.ItemStack redBlue(boolean blue, net.minecraft.core.HolderLookup.Provider registries) { return net.minecraft.world.item.ItemStack.parseOptional(registries,redBlue.getCompound(blue ? "Blue" : "Red")); }
     public void redBlue(boolean blue, net.minecraft.world.item.ItemStack sample, net.minecraft.core.HolderLookup.Provider registries) {
@@ -310,14 +317,37 @@ public final class VirtualModule {
         this(UUID.randomUUID(), TargetHealthSensor.canonical(type));
         // The loading constructor keeps historical defaults for saved modules missing these fields.
         switch (type) {
-            case "quake", "ground_strike", "homing", "laser", "mortar", "pull",
+            case "energy_orb", "quake", "ground_strike", "homing", "laser", "mortar", "pull",
                     "sensor", "navigation", "auto_facing", "linear_movement", MOB_MODEL, ALTITUDE ->
                     settings.putDouble("target", ModuleTargets.CHOICES.indexOf("all"));
             case "grab" -> settings.putDouble("grabTarget", 2);
             case "freeze" -> settings.putDouble("freezeTarget", 2);
             case "sound_sensor" -> settings.putDouble(SoundCategories.KEY, SoundCategories.MOTION|SoundCategories.DRINK|SoundCategories.ATTACK);
+            case "flame" -> settings.putDouble("surfaceSpread", 1);
             case LIGHT_SOURCE -> settings.putDouble("lightBrightness", 15);
             default -> {}
+        }
+        String searchField = switch (type) {
+            case "sensor", "navigation" -> "radius";
+            case "homing", "energy_orb" -> "targetRange";
+            case "quake" -> "quakeDetectRange";
+            case "freeze", "pull", "pulse", "sphere_blast", SENSOR_MINE -> "castTargetRange";
+            default -> null;
+        };
+        if (searchField != null) settings.putDouble(searchField, 64);
+        if (!DatapackModules.isDatapackType(type)) for (var field : ModuleFields.forType(type)) {
+            if (!field.choices().equals(List.of("library"))) continue;
+            if (settings.contains(field.key() + "Radius"))
+                settings.putDouble(field.key() + "Radius", dev.sablelife.sound.SoundTimeline.DEFAULT_RADIUS);
+            else wideDefaultAudio = true;
+        }
+        if (type.equals("visual_shockwave")) edit("visualColorRgb", 1, "102,204,255");
+        if (type.equals("energy_orb")) {
+            settings.putDouble("blastStyle",1);
+            edit("orbColorRgb", 1, "255,191,56");
+            edit("orbShellColorRgb", 1, "255,230,155");
+            settings.putDouble("orbGlow", 0.4);
+            settings.putDouble("orbRays", 1);
         }
         if (type.equals("part_break")) settings.putString(ModulePartBreak.SOUND, "minecraft:entity.zombie.break_wooden_door");
         if (type.equals(SENSOR_MINE)) {
@@ -344,7 +374,7 @@ public final class VirtualModule {
             if (f.key().equals("spriteId") || ChatRules.textField(f.key()) || ModelAppearance.text(f.key()) || ModuleFields.arenaAnnouncement(f.key()) || f.choices().equals(List.of("library"))) settings.putString(f.key(), "");
             else settings.putDouble(f.key(), f.initial());
         });
-        if(type.equals("mortar")||type.equals("ground_strike")){var child=new VirtualModule("particles");child.editParticle("add","minecraft:explosion");movementParticles.put("Impact",child);}
+        if(type.equals("energy_orb")||type.equals("mortar")||type.equals("ground_strike")){var child=new VirtualModule("particles");child.editParticle("add","minecraft:explosion");movementParticles.put("Impact",child);}
         if (type.equals(SENSOR_MINE)) {
             movementParticles.put("MineDeploy", new VirtualModule("particles"));
             movementParticles.put("MineTrail", new VirtualModule("particles"));
@@ -387,6 +417,12 @@ public final class VirtualModule {
         if (type.equals("laser")) settings.putString("fireSound", "minecraft:entity.warden.sonic_boom");
         if (type.equals("laser")) settings.putString("chargeSound", "minecraft:entity.warden.sonic_charge");
         if (type.equals("gun")) settings.putString("fireSound", "minecraft:entity.firework_rocket.blast");
+        if (type.equals("energy_orb")) {
+            settings.putString("chargeSound", "minecraft:entity.beacon.activate");
+            settings.putString("fireSound", "minecraft:entity.blaze.shoot");
+            settings.putString("impactSound", "minecraft:entity.shulker_bullet.hit");
+            settings.putString("blastSound", "minecraft:entity.generic.explode");
+        }
         if (type.equals("homing")) { settings.putString("chargeSound", "minecraft:entity.firework_rocket.launch"); settings.putString("fireSound", "minecraft:entity.firework_rocket.shoot"); settings.putString("impactSound", "minecraft:entity.shulker_bullet.hit"); settings.putString("blastSound", "minecraft:entity.generic.explode"); }
         if (type.equals("mortar")) settings.putString("fireSound", "minecraft:entity.generic.explode");
         if (type.equals("bgm")) settings.putString("bgm", "");
@@ -569,12 +605,14 @@ public final class VirtualModule {
         if (projectileAudio == null) projectileAudio = dev.sablelife.sound.ProjectileAudio.from(this);
         return projectileAudio;
     }
+    // Built-in sounds without their own radius used 32 blocks before this change.
+    private boolean wideDefaultAudio;
     private CompoundTag soundTimelines = new CompoundTag();
     public boolean hasSoundTimeline(String key) { return soundTimelines.contains(key); }
     public boolean soundKey(String key) { return ModuleFields.forType(type).stream().anyMatch(f -> f.key().equals(key) && f.choices().equals(List.of("library"))); }
     public dev.sablelife.sound.SoundTimeline soundTimeline(String key) {
         if (soundTimelines.contains(key)) return dev.sablelife.sound.SoundTimeline.load(soundTimelines.getCompound(key));
-        double volume = 1, pitch = 1, radius = 32;
+        double volume = 1, pitch = 1, radius = wideDefaultAudio ? dev.sablelife.sound.SoundTimeline.DEFAULT_RADIUS : 32;
         if (type.equals("sound") || type.equals("trigger_sound")) { volume=value("volume");pitch=value("pitch");radius=Math.max(16,16*volume); }
         else if (key.equals("bgm")) { volume=value("bgmVolume");radius=value("bgmRadius"); }
         else if (ModuleFields.find(type,key+"Volume")!=null) { volume=value(key+"Volume");radius=value(key+"Radius"); }
@@ -680,6 +718,13 @@ public final class VirtualModule {
             int output=(int)value("dispChannel");
             if(output>index){settings.putDouble("dispChannel",output==index+1?0:output-1);changed=true;}
         }
+        if (type.equals("sensor")) {
+            var next = targetSequence.removeChannel(index);
+            if (next != targetSequence) {
+                targetSequence(next);
+                changed = true;
+            }
+        }
         if(type.equals("sensor")||type.equals("contact_sensor") || type.equals("velocity_sensor") || type.equals("sound_sensor")||type.equals(SENSOR_MINE)){int output=(int)value("sensorChannel");if(output>index){settings.putDouble("sensorChannel",output==index+1?0:output-1);changed=true;}}
         if (type.equals("damage_accumulation")) {
             int output=(int)value("accumChannel");
@@ -704,6 +749,9 @@ public final class VirtualModule {
         changed|=arenaBuffs.channelDeleted(index);changed|=armorRules.channelDeleted(index);
         return changed;
     }
+    public int randomMax() {
+        return Math.max((int)value(dev.sablelife.heart.CoreRelations.RANDOM_TICKS), settings.getInt(dev.sablelife.heart.CoreRelations.RANDOM_MAX));
+    }
     public double value(String key) {
         if (StateConditions.supports(type) && StateConditions.rowKey(key))
             return signalRules().firstValue(key);
@@ -727,8 +775,25 @@ public final class VirtualModule {
         return type.equals("melee") && value("knockback") == 0;
     }
 
+    public boolean legacyOrbPrice() { return settings.getBoolean("LegacyOrbPrice"); }
+    public boolean legacyDome() { return settings.getBoolean("LegacyDome"); }
+
     public boolean edit(String key, double value, String text) {
+        if ("shockPattern".equals(key) && Math.round(value)==ModuleFields.RETIRED_PATTERN) return false;
         projectileAudio=null;
+        if (key.equals(dev.sablelife.heart.CoreRelations.RANDOM_RANGE)) {
+            if (!type.equals("sensor") || !text.isEmpty() || !dev.sablelife.heart.CoreRelations.validRange(value)) return false;
+            settings.putDouble(dev.sablelife.heart.CoreRelations.RANDOM_TICKS, (int)value >>> 14);
+            settings.putInt(dev.sablelife.heart.CoreRelations.RANDOM_MAX, (int)value & 16383);
+            return true;
+        }
+        if (key.equals(TargetSequence.KEY)) {
+            if (!type.equals("sensor") || value != 0) return false;
+            var program = TargetSequence.parse(text);
+            if (program == null) return false;
+            targetSequence(program);
+            return true;
+        }
         if (type.equals("ender_dodge") && key.equals("dodgePick")) {
             if (!text.isEmpty() || !Double.isFinite(value) || value != Math.rint(value)
                     || value < 0 || value > DodgeDirections.ALL) return false;
@@ -835,6 +900,16 @@ public final class VirtualModule {
             }
             default -> {
                 var field = ModuleFields.find(type, key); if (field == null) return false;
+                if (key.equals(dev.sablelife.heart.CoreRelations.RANDOM_TICKS) && (!text.isEmpty() || !Double.isFinite(value)
+                        || value != Math.rint(value) || value < field.min() || value > field.max())) return false;
+                if (key.equals(dev.sablelife.heart.CoreRelations.RANDOM_TICKS)) settings.remove(dev.sablelife.heart.CoreRelations.RANDOM_MAX);
+                if (key.equals(ModuleFields.SENSOR_TYPE) && (!text.isEmpty() || !Double.isFinite(value)
+                        || value != Math.rint(value) || value < field.min() || value > field.max())) return false;
+                if (key.equals(ModuleFields.SENSOR_PRIORITY)) {
+                    if (!text.isEmpty() || !Double.isFinite(value) || value != Math.rint(value)
+                            || value < field.min() || value > field.max()) return false;
+                    if (targetSequence.mode() != TargetSequence.OFF) targetSequence(targetSequence.disabled());
+                }
                 if (type.equals(ALTITUDE) && key.equals("altMode")
                         && (value != Math.rint(value) || value < field.min() || value > field.max())) return false;
                 if (key.equals("spriteId")) {
@@ -848,6 +923,12 @@ public final class VirtualModule {
                     settings.putString(key, text);
                     return true;
                 }
+                if (type.equals("energy_orb") && (key.startsWith("orbRing") || key.startsWith("orbArc") || key.startsWith("orbVortex") || key.startsWith("orbBurst"))
+                        && (!text.isEmpty() || !Double.isFinite(value) || value < field.min() || value > field.max()
+                        || key.endsWith("Count") && value != Math.rint(value))) return false;
+                if (type.equals("visual_shockwave") && (key.startsWith("shield") || key.startsWith("sphere"))
+                        && (!text.isEmpty() || value < field.min() || value > field.max()
+                        || field.choice() && value != Math.rint(value))) return false;
                 if (type.equals("change_owner")) {
                     if (key.equals("ownerFaction") && value==2 && value("ownerAction")==1) return false;
                     if (key.equals("ownerAction") && value==1 && text.isEmpty() && value("ownerFaction")==2)
@@ -886,8 +967,12 @@ public final class VirtualModule {
                     if(color!=null)next=Math.round(next);
                     if (field.scale() == 20 || field.choice() || key.startsWith("interactionSize") || ModuleFields.sensorDistanceField(key) || key.equals(ModuleFields.MINE_DENSITY)
                             || type.equals(SENSOR_MINE) && key.equals("impactCount")
-                            || (type.equals("signal_turn")||type.equals("navigation"))&&key.endsWith("Channel") || List.of("slashCount","slashRed","slashGreen","slashBlue","arrows", "burn", "rolls", "radius", "innerRadius", "direction", "effectLevel", "density", "strikeRays", "strikeRandomCount", "beamHits", "sensorChannel", "sensorPower", "accumChannel", "accumPower", "phaseChannel", "phasePower", "redstoneChannel", "redstonePower", "quakeWaves", "homingCount", "summonCount", "meleeHitLimit","hitThreshold","hitSource","hitChannel","hitPower").contains(key)) next = Math.round(next);
+                            || (type.equals("signal_turn")||type.equals("navigation"))&&key.endsWith("Channel") || List.of("pierceCount","slashCount","slashRed","slashGreen","slashBlue","arrows", "burn", "rolls", "radius", "innerRadius", "direction", "effectLevel", "density", "strikeRays", "strikeRandomCount", "beamHits", "sensorChannel", "sensorPower", "accumChannel", "accumPower", "phaseChannel", "phasePower", "redstoneChannel", "redstonePower", "quakeWaves", "homingCount", "summonCount", "meleeHitLimit","hitThreshold","hitSource","hitChannel","hitPower").contains(key)) next = Math.round(next);
                     if (key.equals("innerRadius")) next = Math.min(next, value("radius") - 1);
+                    if ((key.equals("sphereArc") || key.equals("sphereCell")) && next != value(key))
+                        settings.remove("LegacyDome");
+                    if ((key.equals("orbSize") || key.equals("pierceEnabled")) && next!=value(key))
+                        settings.remove("LegacyOrbPrice");
                     settings.putDouble(key, next);
                     if (key.equals("interactionSize")) {
                         // The legacy cube size is loaded before any saved per-axis dimensions.
@@ -954,6 +1039,7 @@ public final class VirtualModule {
         if(!movementParticles.isEmpty()){var stages=new CompoundTag();movementParticles.forEach((stage,selection)->stages.put(stage,selection.save()));tag.put("MovementParticles",stages);}
         if (type.equals("homing")) tag.putInt("HomingFormationVersion", 4);
         if (rewardOwner != null) tag.putUUID("RewardOwner", rewardOwner);
+        if (wideDefaultAudio) tag.putBoolean("WideDefaultAudio", true);
         tag.put("SoundTimelines",soundTimelines.copy());
         tag.put("RedBlue",redBlue.copy());
         if(type.equals("flame"))tag.putInt("FlameParticleSelectionVersion",1);
@@ -1090,6 +1176,31 @@ public final class VirtualModule {
                 if (choice == 0 || choice == 1) module.settings.putDouble(field.key(), choice);
             } else module.edit(field.key(), saved.getDouble(field.key()), ModuleFields.textInput(field.key()) ? saved.getString(field.key()) : "");
         }
+        if (module.type.equals("sensor")) {
+            int max = saved.getInt(dev.sablelife.heart.CoreRelations.RANDOM_MAX);
+            if (max > module.randomMax() && max <= dev.sablelife.heart.CoreRelations.MAX_RANDOM_TICKS)
+                module.settings.putInt(dev.sablelife.heart.CoreRelations.RANDOM_MAX, max);
+            if (!saved.contains(ModuleFields.SENSOR_TYPE) && (module.value(ModuleFields.SENSOR_PRIORITY) != 0 || saved.contains(TargetSequence.KEY)))
+                module.settings.putDouble(ModuleFields.SENSOR_TYPE, 5);
+        }
+        // Restore after the fixed priority field, which disables a sequence when edited.
+        if (module.type.equals("sensor") && saved.contains(TargetSequence.KEY)) {
+            module.settings.put(TargetSequence.KEY, saved.get(TargetSequence.KEY).copy());
+            var program = TargetSequence.parse(saved.getString(TargetSequence.KEY));
+            if (program != null) module.targetSequence = program;
+        }
+        if (SurfaceFieldSettings.isDeployableShield(module) && !saved.contains("shieldLayout", Tag.TAG_ANY_NUMERIC))
+            module.settings.putDouble("shieldLayout", 1); // Legacy shields retain their radius and circular lattice.
+        if (module.type.equals("visual_shockwave")) {
+            if (!saved.contains("sphereRadius", Tag.TAG_ANY_NUMERIC))
+                module.settings.putDouble("sphereRadius", module.value("visualSize"));
+            // All saved shields now use independent cells. Keep the legacy barrier's circular footprint.
+            module.settings.remove("LegacyDome");
+            if (module.value("shockPattern")==ShieldVisualPacket.OLD_BARRIER) {
+                module.settings.putDouble("shockPattern",ShieldVisualPacket.MODULE_PATTERN);
+                module.settings.putDouble("shieldLayout",1);
+            }
+        }
         // 582 used one shared output and displacement replaced speed while active.
         if (module.type.equals("velocity_sensor") && !saved.contains("velEnabled")
                 && module.value("velDisplacement") == 1) {
@@ -1106,6 +1217,8 @@ public final class VirtualModule {
                     module.settings.putDouble(key,key.equals("heatHeight")?height:Math.max(.1,height*.84));
         }
         // Earlier blueprints stored one side length for both axes.
+        if (module.type.equals("visual_shockwave") && saved.getInt("shockPattern")==ModuleFields.RETIRED_PATTERN)
+            module.edit("shockWaveEnabled",0,"");
         if (module.type.equals("visual_shockwave") && !saved.contains("spriteHeight", Tag.TAG_ANY_NUMERIC))
             module.settings.putDouble("spriteHeight", module.value("spriteSize"));
         if (module.type.equals("sound_sensor")) {
@@ -1148,6 +1261,15 @@ public final class VirtualModule {
             if(tag.contains("MeleeProtection",Tag.TAG_COMPOUND))module.meleeProtection().load(tag.getCompound("MeleeProtection"));
             else module.legacyMeleeProtection=module.value("meleeBreakBlocks")==1;
         }
+        if (module.type.equals("energy_orb")) {
+            if (saved.contains("impactVisual") && saved.getDouble("impactVisual")==0)
+                module.edit("impactCount",1,"");
+            if (module.value("pierceEnabled")==0 && (saved.getBoolean("LegacyOrbPrice") || !saved.contains("pierceEnabled")))
+                module.settings.putBoolean("LegacyOrbPrice",true);
+            // Older orbs used a bright center and, before the rays option, crossed rings.
+            if (!saved.contains("orbGlow")) module.settings.putDouble("orbGlow",.7);
+            if (!saved.contains("orbRays") && !saved.contains("orbShell")) module.settings.putDouble("orbShell",0);
+        }
         // Older Arena modules shared one countdown between lethal and nonlethal warnings.
         if (module.type.equals("arena") && !saved.contains("arenaPlayerDeathCountdown"))
             module.edit("arenaPlayerDeathCountdown", module.value("countdown"), "");
@@ -1189,6 +1311,7 @@ public final class VirtualModule {
             }
         }
         module.redBlue=tag.getCompound("RedBlue").copy();
+        module.wideDefaultAudio = tag.getBoolean("WideDefaultAudio");
         module.soundTimelines=tag.getCompound("SoundTimelines").copy();
         if (module.type.equals("sequence")) {
             var steps = tag.getList("Sequence", 10);
@@ -1211,8 +1334,10 @@ public final class VirtualModule {
         module.importData = tag.getCompound("ImportData").copy();
         if(module.type.equals("flame")||module.type.equals("surface_field"))module.particles.clear();
         if(module.type.equals("freeze")||module.type.equals("grab")||module.type.equals("ender_dodge")){module.particles.clear();module.particleProperties.clear();}
-        module.particles.addAll(ModuleParticles.load(tag.getList("Particles", 8)));
-        for (var e : ModuleParticles.loadEntries(tag.getList("ParticleProperties", 10), module.particles)) module.particleProperties.put(e.id(), e);
+        if (!module.type.equals("energy_orb")) {
+            module.particles.addAll(ModuleParticles.load(tag.getList("Particles", 8)));
+            for (var e : ModuleParticles.loadEntries(tag.getList("ParticleProperties", 10), module.particles)) module.particleProperties.put(e.id(), e);
+        }
         if (module.type.equals("ender_dodge")) module.loadDodgeEffects(saved);
         if(module.type.equals("flame")&&!tag.contains("FlameParticleSelectionVersion")){
             module.particles.clear();module.particleProperties.clear();

@@ -33,12 +33,12 @@ final class ModulePropertyHelp {
             }
         }
         return Component.translatable("dashboard.sablelife."+(m.type().equals("surface_field")&&key.equals("density")?"fieldParticleDensity":m.type().equals("summoned_weapon")&&key.equals("projectile")?"summonItem":m.type().equals("summoned_weapon")&&key.equals("displaySize")?"summonScale":m.type().equals("freeze")&&key.equals("fieldAngle")?"freezeAngle":m.type().equals("grab")&&key.equals("particles")?"grabParticles":m.type().equals("freeze")&&key.equals("particles")?"freezeParticles":m.type().equals("surface_field")&&key.equals("target")?"fieldTarget":m.type().equals("surface_field")&&key.equals("burn")?"fieldBurnDuration":m.type().equals("slash")&&key.equals("burn")?"slashBurnDuration":m.type().equals("slash")&&key.equals("flightSound")?"slashReleaseSound":m.type().equals("slash")&&key.equals("range")?"slash_range":m.type().equals("quake") && key.equals("quakeRange") ? m.value("quakeMode") == 0 ? "quake_length" : "quake_radius" : m.type().equals("ground_strike") && m.value("strikeMode") == 3 && List.of("strikeRange", "waveDelay").contains(key) ? "random_" + key : key.equals("speed") && (m.type().equals("gun") || m.type().equals("mortar")) ? m.type() + "_speed"
-                    : key.equals("speed") && m.type().equals("homing") ? "homing_speed" : key.equals("particles") && List.of("arrow", "gun", "mortar", "homing").contains(m.type()) ? "flight_particles"
+                    : key.equals("speed") && (m.type().equals("homing") || m.type().equals("energy_orb")) ? "homing_speed" : key.equals("particles") && List.of("arrow", "gun", "mortar", "homing").contains(m.type()) ? "flight_particles"
                     : key.equals("arrows") && m.type().equals("gun") ? "bullets" : key.equals("interval") && m.type().equals("laser") ? "burstInterval" : presentationKey(m,key)));}
     static Component text(VirtualModule module,ModuleFields.Field field){
         String prefix="dashboard.sablelife.property_help.",key=field.key();
         String specific=prefix+module.type()+"."+key;
-        String helpKey = key.equals("visualSpeed") && SurfaceFieldSettings.isDeployableShield(module)
+        String helpKey = key.equals("visualSpeed") && (SurfaceFieldSettings.isDeployableShield(module) || dev.sablelife.module.SphericalShield.held(module))
                 ? "visualShieldSpeed" : presentationKey(module, key);
         if (key.equals("redstoneBufferTime") && ModuleRedstone.releaseRampEnabled(module)) helpKey = "redstoneBufferRampRelease";
         if (module.type().equals(VirtualModule.ALTITUDE) && module.value("altMode") == 0
@@ -60,13 +60,14 @@ final class ModulePropertyHelp {
                 .append("\n").append(detail);
     }
     private static String presentationKey(VirtualModule module, String key) {
+        if (module.type().equals("energy_orb") && key.equals("impactParticles")) return "impactVisual";
         if (module.type().equals(VirtualModule.SENSOR_MINE) && switch (key) {
             case "impactVisual", "impactParticles", "impactSpreadMode", "impactSpreadRadius", "impactCount" -> true;
             default -> false;
         }) return "sensor_mine." + key;
         if (key.equals("targetMultiple") && module.type().equals("homing")) return "homingTargetAssignment";
         if (key.equals("arenaRadius") && ModuleArena.square(module)) return "arenaHalfSide";
-        if (key.equals("visualTime") && SurfaceFieldSettings.isDeployableShield(module)) return "visualShieldPreviewTime";
+        if (key.equals("visualTime") && (SurfaceFieldSettings.isDeployableShield(module) || dev.sablelife.module.SphericalShield.held(module))) return "visualShieldPreviewTime";
         return module.type().equals("melee") && key.equals("knockback") ? "meleeExtraKnockback" : key;
     }
     private static String number(double value){return java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();}

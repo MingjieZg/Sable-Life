@@ -119,7 +119,7 @@ public final class ManualScreen extends Screen {
             if(List.of("weapon","function","signal").contains(key))LifeUiStyle.bookmark(b,ModuleCategory.valueOf(key.toUpperCase(Locale.ROOT)).color);
             b.setTooltip(Tooltip.create(tr(key)));b.active=!category.equals(key);
         }
-        for(int i=0;i<TABS.size();i++){final int index=i;int start=bodyWidth*i/TABS.size(),end=bodyWidth*(i+1)/TABS.size();var b=addRenderableWidget(LifeUiStyle.button(tr(TABS.get(i)),bodyX+start,y+58,end-start-(i+1<TABS.size()?3:0),18,()->{tab=index;scroll=0;rebuildWidgets();}));b.active=tab!=i;b.setTooltip(Tooltip.create(tr(TABS.get(i))));}
+        for(int i=0;i<TABS.size();i++){final int index=i;int start=bodyWidth*i/TABS.size(),end=bodyWidth*(i+1)/TABS.size();var b=addRenderableWidget(LifeUiStyle.button(tr(TABS.get(i)),bodyX+start,y+58,end-start-(i+1<TABS.size()?3:0),Math.min(18,listRowHeight-2),()->{tab=index;scroll=0;rebuildWidgets();}));b.active=tab!=i;b.setTooltip(Tooltip.create(tr(TABS.get(i))));}
         refreshList();
         button(Component.literal("‹"),x+8,y+panelHeight-24,24,()->{listPage=Math.max(0,listPage-1);rebuildWidgets();});
         button(Component.literal("›"),x+sidebar-24,y+panelHeight-24,24,()->{listPage=Math.min(Math.max(0,(matches().size()-1)/listSlots),listPage+1);rebuildWidgets();});

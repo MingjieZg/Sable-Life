@@ -12,6 +12,20 @@ public final class NumericWheelSteps {
     private static final Set<String> WHOLE=Set.of("grabCount","slashCount","slashRed","slashGreen","slashBlue","damage","blastDamage","arrows","burn","rolls","density","beamHits","meleeHitLimit","strikeRays","strikeRandomCount","quakeWaves","homingCount","sensorChannel","accumChannel","phaseChannel","resetChannel","redstoneChannel","dispatchWeight","hitThreshold","hitSource","hitChannel","phaseUpper","phaseLower");
     private static final Set<String> BLOCKS=Set.of("moveTargetRange","castTargetRange","slashLength","slashSpeed","sphereDistance","range","radius","innerRadius","targetRange","facingRange","arenaRadius","warningRange","bgmRadius","quakeRange","quakeDetectRange","strikeRange","strikeHeight","strikeStep","beamLength","pullRadius","pullLength","dispatchNear","dispatchFar");
     public static double module(String type,String key,double scale,double minimum){
+        if (key.equals("pierceCount")) return 1;
+        if (key.equals("pierceRetention")) return 5;
+        if (type.equals("energy_orb")) return switch (key) {
+            case "orbLife" -> 1;
+            case "orbAccel" -> .01;
+            case "orbBurstWidth","orbBurstLength","orbRingWidth","orbRingRadius","orbArcWidth","orbVortexWidth","orbGlow","orbTracking","orbMargin","speed" -> .05;
+            case "orbMultiplier","orbKnockback","orbInitial","orbSize" -> .1;
+            case "orbSpin" -> 5;
+            default -> scale==20 ? .05 : 1;
+        };
+        if (key.equals("shieldWidth") || key.equals("shieldHeight")) return 1;
+        if (key.equals("sphereArc")) return 1;
+        if (key.equals("sphereRadius")) return .1;
+        if (key.equals("shieldCell") || key.equals("sphereCell")) return .05;
         if (type.equals("visual_shockwave") && key.startsWith("heat")) return .1;
         if (key.startsWith("sprite")) return key.equals("spriteRoll") ? 1 : .05;
         if (type.equals("velocity_sensor")) return switch (key) {
@@ -52,6 +66,7 @@ public final class NumericWheelSteps {
             if(key.equals("moveTargetRange"))return 8;
             if(Set.of("travelSpeed","interval","chargeTime","moveStopDistance","moveDistance").contains(key))return 1;
         }
+        if (key.equals(dev.sablelife.heart.CoreRelations.RANDOM_TICKS)) return .05;
         if(type.equals("sensor")&&(key.equals("frontWidth")||ModuleFields.sensorDistanceField(key)))return 1;
         if(type.equals("entity_hitbox")&&Set.of("hitboxWidth","hitboxHeight","hitboxDepth","hitboxOffsetX","hitboxOffsetY","hitboxOffsetZ").contains(key))return 1;
         if(type.equals("health_bar")&&key.equals("healthBarNameSize"))return .05;

@@ -52,7 +52,7 @@ public final class CommandWandItem extends Item {
     private static final Map<ServerPlayer, Integer> LAST_ORDER_TICK = new WeakHashMap<>();
     private static final String BINDING = "SableLifeCommandCore";
     private static final String DURATION = "SableLifeCommandDuration";
-    private static final String MODULES = "SableLifeCommandModules";
+    static final String MODULES = "SableLifeCommandModules";
     // Opcodes 4–11 keep the original settings encoding. 12–19 include weapon targeting.
     private static final int SETTINGS_OPERATION_BASE = 4;
 
@@ -133,17 +133,14 @@ public final class CommandWandItem extends Item {
 
     public static int enabledModulesMask(ItemStack stack) {
         var data = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-        if (!data.contains(MODULES, Tag.TAG_INT)) return CommandTarget.SUPPORTED_MODULES;
+        if (!data.contains(MODULES, Tag.TAG_INT)) return data.contains(BINDING) || data.contains(DURATION)
+                ? CommandTarget.ALL_MODULES | CommandTarget.WEAPON_TARGETING : CommandTarget.SUPPORTED_MODULES;
         int modules = data.getInt(MODULES);
         return validModulesMask(modules) ? modules : CommandTarget.ALL_MODULES;
     }
 
     private static boolean validModulesMask(int modules) {
         return (modules & ~CommandTarget.SUPPORTED_MODULES) == 0;
-    }
-
-    private static CompoundTag binding(ItemStack stack) {
-        return stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag().getCompound(BINDING);
     }
 
     public enum Operation { ENTITY, DESTINATION, BIND, DURATION }
@@ -181,9 +178,10 @@ public final class CommandWandItem extends Item {
         if (lastOrder != null && tick - lastOrder < ORDER_COOLDOWN_TICKS || !AuthoringRateLimit.allow(player, 4)) return false;
         if (settings || input.operation() == Operation.DURATION.ordinal()) {
             if (input.seconds() < MIN_SECONDS || input.seconds() > MAX_SECONDS) return false;
+            int savedMask = settings ? settingsMask : enabledModulesMask(stack);
             CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
                 tag.putInt(DURATION, input.seconds());
-                if (settings) tag.putInt(MODULES, settingsMask);
+                tag.putInt(MODULES, savedMask);
             });
             return true;
         }
@@ -191,82 +189,75 @@ public final class CommandWandItem extends Item {
         if (operation == Operation.BIND) return bind(player, stack);
 
         var level = player.serverLevel();
-        var binding = binding(stack);
-        if (!binding.hasUUID("Core")) return feedback(player, "unbound");
-        boolean overrideBinding = binding.getBoolean("Override");
-        var core = binding.getString("Dimension").equals(level.dimension().location().toString())
-                ? (overrideBinding ? LoadedCoreIndex.find(level, binding.getUUID("Core"))
-                        : LoadedCoreIndex.findRemote(level, binding.getUUID("Core"))) : null;
-        if (core == null) return feedback(player, "unavailable");
-        var lease = CoreOverride.active(core);
-        boolean operatingOverride = lease != null && lease.player().equals(player.getUUID());
-        if (overrideBinding || lease != null) {
-            if (!operatingOverride) return feedback(player, "denied");
-            if (operation != Operation.ENTITY) return feedback(player, "override_entity_only");
-        } else if (!CoreRemoteItem.canAccess(player, core)) {
-            return feedback(player, "denied");
-        }
-        if (!core.operational()) return feedback(player, "inactive");
-
-        int seconds = duration(stack);
+        var roster = WandFleet.read(stack);
+        if (roster.isEmpty()) return feedback(player, "unbound");
+        var selected = roster.stream().filter(row -> !row.getBoolean("Off")).toList();
+        if (selected.isEmpty()) return feedback(player, "empty");
         int modules = enabledModulesMask(stack);
-        if (operatingOverride) {
-            modules = CommandTarget.WEAPON_TARGETING
-                    | (modules & (CommandTarget.TARGET_ALIGNMENT | CommandTarget.AUTO_FACING));
-        }
-        if (modules == 0) return feedback(player, "no_modules");
-        if (operation == Operation.DESTINATION && (modules & CommandTarget.ALL_MODULES) == 0) {
-            return feedback(player, "no_destination_modules");
-        }
-        LAST_ORDER_TICK.put(player, tick);
-        long orderTicks = seconds * 20L;
-        if (operatingOverride) {
-            orderTicks = Math.min(orderTicks, lease.expiresAt() - level.getServer().overworld().getGameTime());
-            seconds = (int) ((orderTicks + 19) / 20);
-        }
-        long expires = level.getGameTime() + orderTicks;
+        int seconds = duration(stack);
         var selection = pick(player);
-        if (operation == Operation.ENTITY) {
-            Component name;
-            if (selection.entity() != null) {
-                if (operatingOverride && !CoreRelations.targetAllowed(level, core.creatureId(), selection.entity()))
-                    return feedback(player, "override_target_denied");
-                core.modules().commandTarget().entity(selection.entity(), expires, modules);
-                name = selection.entity().getDisplayName();
+        var destination = selection.block().getBlockPos();
+        var target = operation == Operation.ENTITY && selection.entity() == null ? pickLife(level,selection.block()) : null;
+        boolean missed = operation == Operation.DESTINATION && (selection.entity() != null || selection.block().getType() != HitResult.Type.BLOCK
+                || Sable.HELPER.getContaining(level,destination) != null || !level.hasChunkAt(destination)
+                || !level.isInWorldBounds(destination.above()) || !level.getWorldBorder().isWithinBounds(destination));
+        int sent = 0;
+        String failure = "unavailable";
+        var recipients = new java.util.HashSet<java.util.UUID>();
+        for (var row : selected) {
+            var access = WandFleet.resolve(player,row);
+            var core = access.core();
+            if (core == null) { failure = access.status()==WandFleet.DENIED ? "denied" : "unavailable"; continue; }
+            if (access.status()==WandFleet.INACTIVE) { failure="inactive"; continue; }
+            boolean override = access.status()==WandFleet.OVERRIDE;
+            int mask = modules;
+            long duration = seconds * 20L;
+            if (override) {
+                if (operation != Operation.ENTITY) { failure="override_entity_only"; continue; }
+                mask = CommandTarget.WEAPON_TARGETING | (mask & (CommandTarget.TARGET_ALIGNMENT | CommandTarget.AUTO_FACING));
+                duration = Math.min(duration, CoreOverride.active(core).expiresAt()-level.getServer().overworld().getGameTime());
+            }
+            if (mask == 0) { failure="no_modules"; continue; }
+            if (operation==Operation.DESTINATION && (mask & CommandTarget.ALL_MODULES)==0) { failure="no_destination_modules"; continue; }
+            LAST_ORDER_TICK.put(player,tick);
+            if (missed) return feedback(player,"no_destination",PICK_RANGE);
+            if (!recipients.add(core.creatureId())) continue;
+            long expires = level.getGameTime()+duration;
+            var orders = core.modules().commandTarget();
+            if (operation==Operation.DESTINATION) {
+                orders.destination(destination.above(),expires,mask);
+            } else if (selection.entity()!=null) {
+                if (override && !CoreRelations.targetAllowed(level,core.creatureId(),selection.entity())) {
+                    failure="override_target_denied"; continue;
+                }
+                orders.entity(selection.entity(),expires,mask);
             } else {
-                var target = pickLife(level, selection.block(), core);
-                if (target == null) return feedback(player, "no_entity", PICK_RANGE);
-                if (operatingOverride && CoreRelations.allies(core, target))
-                    return feedback(player, "override_target_denied");
-                core.modules().commandTarget().life(target.creatureId(), expires, modules);
-                name = target.displayName();
+                if (target == null || target == core) { failure="no_entity"; continue; }
+                if (override && CoreRelations.allies(core,target)) { failure="override_target_denied"; continue; }
+                orders.life(target.creatureId(),expires,mask);
             }
-            if (operatingOverride) core.modules().commandTarget().limitToOverride(core, player.getUUID());
-            message(player, ChatFormatting.GREEN, "entity",
-                    name.copy().withStyle(ChatFormatting.AQUA), durationText(seconds));
-        } else {
-            var pos = selection.block().getBlockPos();
-            if (selection.entity() != null || selection.block().getType() != HitResult.Type.BLOCK
-                    || Sable.HELPER.getContaining(level, pos) != null || !level.hasChunkAt(pos)
-                    || !level.isInWorldBounds(pos.above()) || !level.getWorldBorder().isWithinBounds(pos)) {
-                return feedback(player, "no_destination", PICK_RANGE);
+            if (override) orders.limitToOverride(core,player.getUUID());
+            sent++;
+            if (selected.size()==1) {
+                var name = operation==Operation.DESTINATION ? Component.literal(destination.above().toShortString())
+                        : selection.entity()!=null ? selection.entity().getDisplayName() : target.displayName();
+                message(player,ChatFormatting.GREEN,operation==Operation.DESTINATION ? "destination" : "entity",
+                        name.copy().withStyle(ChatFormatting.AQUA),durationText((int)((duration+19)/20)));
             }
-            var destination = pos.above();
-            core.modules().commandTarget().destination(destination, expires, modules);
-            message(player, ChatFormatting.GREEN, "destination",
-                    Component.literal(destination.toShortString()).withStyle(ChatFormatting.AQUA), durationText(seconds));
         }
+        if (sent==0) return feedback(player,failure,PICK_RANGE);
+        if (selected.size()>1) message(player,ChatFormatting.GREEN,"sent",sent,selected.size());
         return true;
     }
 
-    private static HeartBlockEntity pickLife(ServerLevel level, BlockHitResult hit, HeartBlockEntity source) {
+    private static HeartBlockEntity pickLife(ServerLevel level, BlockHitResult hit) {
         if (hit.getType() != HitResult.Type.BLOCK) return null;
         var pos = hit.getBlockPos();
         var body = Sable.HELPER.getContaining(level, pos);
         if (body == null || body.isRemoved()) return null;
         var ownership = BodyOwnership.get(level);
         var lifeId = ownership.owner(pos);
-        if (lifeId == null || lifeId.equals(source.creatureId()) || ownership.part(pos) != null) return null;
+        if (lifeId == null || ownership.part(pos) != null) return null;
         var target = ownership.loadedHeart(level, lifeId);
         if (target == null || target.health().state() != HeartState.ALIVE || !target.operational()
                 || !SableBodyProbe.connected(level, target.getBlockPos(), body.getUniqueId())) return null;
@@ -286,7 +277,13 @@ public final class CommandWandItem extends Item {
         binding.putUUID("Core", operatingOverride ? core.creatureId() : core.bindRemote());
         if (operatingOverride) binding.putBoolean("Override", true);
         binding.putString("Dimension", player.level().dimension().location().toString());
-        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.put(BINDING, binding));
+        var rows = WandFleet.read(stack);
+        var existing = rows.stream().filter(row -> WandFleet.same(row,binding)).findFirst().orElse(null);
+        if (existing == null && rows.size() >= WandFleet.LIMIT) return feedback(player,"full",WandFleet.LIMIT);
+        binding.putString("Name",net.minecraft.util.StringUtil.truncateStringIfNecessary(core.displayName().getString(),128,false));
+        if (existing == null) rows.add(binding);
+        else existing.putBoolean("Off",false);
+        WandFleet.store(stack,rows);
         message(player, ChatFormatting.AQUA, operatingOverride ? "override_bound" : "bound", core.displayName());
         return true;
     }
@@ -307,9 +304,13 @@ public final class CommandWandItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-        boolean bound = binding(stack).hasUUID("Core");
-        tooltip.add(Component.translatable("tooltip.sablelife.command_wand_" + (bound ? "bound" : "unbound"), duration(stack))
+        var rows = WandFleet.read(stack);
+        boolean bound = !rows.isEmpty();
+        long selected = rows.stream().filter(row -> !row.getBoolean("Off")).count();
+        tooltip.add(Component.translatable("tooltip.sablelife.command_wand_" + (bound ? "bound" : "unbound"),
+                        duration(stack), rows.size(), WandFleet.LIMIT, selected)
                 .withStyle(bound ? ChatFormatting.AQUA : ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("tooltip.sablelife.command_wand_fleet", WandFleet.GROUPS).withStyle(ChatFormatting.AQUA));
         tooltip.add(Component.translatable("tooltip.sablelife.command_wand_use").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("tooltip.sablelife.command_wand_settings").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("tooltip.sablelife.command_wand_weapon_scope").withStyle(ChatFormatting.YELLOW));

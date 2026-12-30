@@ -48,6 +48,50 @@ public final class CoreRelations {
     private UUID faction;
     private BlueprintFaction blueprintFaction;
     private int priority;
+    public static final int RANDOM_SORT = 8;
+    public static final String RANDOM_TICKS = "targetRandomTicks";
+    public static final int DEFAULT_RANDOM_TICKS = 100, MAX_RANDOM_TICKS = 12000;
+    public static final String RANDOM_MAX = "targetRandomMax", RANDOM_RANGE = "targetRandomRange";
+    private int randomTicks = DEFAULT_RANDOM_TICKS, randomMax = DEFAULT_RANDOM_TICKS;
+    private long randomStart = Long.MIN_VALUE, randomDeadline;
+    public int randomMax() { return randomMax; }
+
+    // Two whole tick counts in one exact integer so edits cannot leave half a range.
+    public static int packRange(int min, int max) { return (min << 14) | max; }
+    public static boolean validRange(double value) {
+        int packed = (int)value, min = packed >>> 14, max = packed & 16383;
+        return value == packed && min >= 1 && min <= max && max <= MAX_RANDOM_TICKS;
+    }
+    public boolean randomRange(double value) {
+        if (!validRange(value)) return false;
+        randomTicks((int)value >>> 14);
+        randomMax = (int)value & 16383;
+        return true;
+    }
+    public static int sampleInterval(int min, int max) {
+        return min >= max ? min : java.util.concurrent.ThreadLocalRandom.current().nextInt(min, max + 1);
+    }
+    // All inheriting modules see one window even if evaluated in a different order.
+    public long randomWindow(long now) {
+        if (randomMax == randomTicks) return Math.floorDiv(now, randomTicks);
+        if (now < randomStart || now >= randomDeadline) {
+            randomStart = now;
+            randomDeadline = now + sampleInterval(randomTicks, randomMax);
+        }
+        return randomStart;
+    }
+    public long randomDeadline(long now) {
+        long window = randomWindow(now);
+        return randomMax == randomTicks ? (window + 1) * randomTicks : randomDeadline;
+    }
+    public int randomTicks() { return randomTicks; }
+    public void randomTicks(int ticks) {
+        randomTicks = ticks >= 1 && ticks <= MAX_RANDOM_TICKS ? ticks : DEFAULT_RANDOM_TICKS;
+        randomMax = randomTicks;
+        randomStart = Long.MIN_VALUE;
+        randomDeadline = Long.MIN_VALUE;
+    }
+    private int targetSort = 1;
     private boolean targetDamagePriority;
     private int targetDamageDuration = DEFAULT_TARGET_DAMAGE_SECONDS;
     private int targetDamageCooldown = DEFAULT_TARGET_DAMAGE_SECONDS;
@@ -90,6 +134,8 @@ public final class CoreRelations {
         return owner.resolved() ? owner.uuid().equals(player.getUUID())
                 : owner.name().equalsIgnoreCase(player.getGameProfile().getName());
     }
+    public int targetSort() { return targetSort; }
+    public void targetSort(int value) { targetSort = value >= 1 && value <= RANDOM_SORT ? value : 1; }
     public int priority(){return priority;}
     public void priority(int value){priority=Math.clamp(value,0,3);}
     public boolean targetDamagePriority() { return targetDamagePriority; }
@@ -216,6 +262,9 @@ public final class CoreRelations {
     public CompoundTag save() {
         var tag = new CompoundTag();
         tag.putInt("TargetPriority", priority);
+        if (randomMax > randomTicks) tag.putInt(RANDOM_MAX, randomMax);
+        if (randomTicks != DEFAULT_RANDOM_TICKS) tag.putInt(RANDOM_TICKS, randomTicks);
+        if (targetSort != 1) tag.putInt("TargetSort", targetSort);
         if (targetDamagePriority) tag.putBoolean("TargetDamagePriority", true);
         if (targetDamageDuration != DEFAULT_TARGET_DAMAGE_SECONDS) tag.putInt("TargetDamageDuration", targetDamageDuration);
         if (targetDamageCooldown != DEFAULT_TARGET_DAMAGE_SECONDS) tag.putInt("TargetDamageCooldown", targetDamageCooldown);
@@ -244,6 +293,10 @@ public final class CoreRelations {
             com.mojang.logging.LogUtils.getLogger().warn("Invalid OwnerUUID retained. Reassign owner to repair.");
         }
         priority(tag.getInt("TargetPriority"));
+        randomTicks(tag.getInt(RANDOM_TICKS));
+        int upper = tag.getInt(RANDOM_MAX);
+        if (upper > randomTicks && upper <= MAX_RANDOM_TICKS) randomMax = upper;
+        targetSort(tag.getInt("TargetSort"));
         targetDamagePriority = tag.contains("TargetDamagePriority", Tag.TAG_BYTE)
                 && tag.getByte("TargetDamagePriority") == 1;
         targetDamageDuration(tag.contains("TargetDamageDuration", Tag.TAG_INT)

@@ -61,7 +61,7 @@ public final class WeaponSight {
             case "quake" -> ModuleQuake.searchOrigin(heart, module);
             case "grab" -> ModuleGrab.holdPoint(heart, module);
             case "freeze", "pull", "pulse", "sphere_blast" -> TargetCastOrigin.searchOrigin(heart, module);
-            case "homing" -> ModuleCombat.origin(heart, module, true);
+            case "energy_orb", "homing" -> ModuleCombat.origin(heart, module, true);
             default -> ModuleCombat.nozzle(heart, module);
         };
         if (origin == null || !eligible(module, target)) return false;
@@ -142,7 +142,7 @@ public final class WeaponSight {
         if (lock != null) {
             var target = ModuleTargets.resolve(level, lock.memory().id(), heart.creatureId());
             if (target != null && refresh(level, heart, module, lock.memory(), target)) {
-                var challengers = ModuleTargets.damageChallengers(level, heart, target.getUUID(), null);
+                var challengers = ModuleTargets.inherits(module) ? ModuleTargets.damageChallengers(level, heart, target.getUUID(), null) : java.util.List.<LivingEntity>of();
                 if (!challengers.isEmpty()) {
                     for (var candidate : challengers.stream().filter(eligible)
                             .filter(entity -> bounds.intersects(entity.getBoundingBox())).sorted(order).toList()) {
@@ -171,7 +171,7 @@ public final class WeaponSight {
             if (selected != null && !locks.containsKey(module.id())) {
                 var memory = new SightMemory();
                 memory.see(target.getUUID(), rangePoint(level, module, target));
-                locks.put(module.id(), new Lock(authored, memory, heart.targetDamageScore(target.getUUID(), now) > 0));
+                locks.put(module.id(), new Lock(authored, memory, ModuleTargets.inherits(module) && heart.targetDamageScore(target.getUUID(), now) > 0));
             }
             return selected;
         }, null, multiple);

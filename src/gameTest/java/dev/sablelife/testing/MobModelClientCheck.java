@@ -30,7 +30,8 @@ public final class MobModelClientCheck {
     private static boolean started,built,preview;
     private static volatile HeartBlockEntity core;
     private static volatile boolean edited;
-    private static int ticks, page, language, soundCount;
+    private static int ticks, page, tab, language, soundCount;
+    private static final Set<String> checkedFields = new HashSet<>();
     @SubscribeEvent public static void sound(net.neoforged.neoforge.client.event.sound.PlaySoundEvent event) {
         if (Boolean.getBoolean("sablelife.mobModelPreview") && event.getSound()!=null
                 && event.getSound().getLocation().toString().equals("minecraft:entity.iron_golem.hurt")) soundCount++;
@@ -314,15 +315,25 @@ public final class MobModelClientCheck {
                 tooltip,net.minecraft.world.item.TooltipFlag.NORMAL);
         if(tooltip.size()<4 || tooltip.stream().anyMatch(line->line.getString().startsWith("tooltip.sablelife.")))
             throw new AssertionError("Override tooltip missing");
-        screenshot(mc,languages[language]+"-"+page);
+        screenshot(mc,languages[language]+"-"+tab+"-"+page);
         int slots=(int)read(HeartDashboardScreen.class,ui,"parameterSlots");
-        int size=((List<?>)read(HeartDashboardScreen.class,ui,"parameters")).size();
-        if (size<24) throw new AssertionError("Missing model fields "+size);
+        var fields=(List<?>)read(HeartDashboardScreen.class,ui,"parameters");
+        int size=fields.size();
+        if (size==0) throw new AssertionError("Empty model tab "+tab);
+        for (var row:fields) checkedFields.add(((ModuleFields.Field)row).key());
         var change=HeartDashboardScreen.class.getDeclaredMethod("changeParameterPage",int.class);
         change.setAccessible(true);
         if (++page*slots<size) {change.invoke(ui,1);return;}
         page=0;
         change.invoke(ui,-100);
+        var tabs=(List<?>)read(HeartDashboardScreen.class,ui,"visibleTabs");
+        var select=HeartDashboardScreen.class.getDeclaredMethod("selectPropertyTab",int.class);
+        select.setAccessible(true);
+        if (++tab<tabs.size()) {select.invoke(ui,tab);return;}
+        if (checkedFields.size()<24) throw new AssertionError("Missing model fields "+checkedFields);
+        checkedFields.clear();
+        tab=0;
+        select.invoke(ui,tab);
         if (++language==languages.length) {
             var tag = menu.snapshot();
             var id = tag.getList("Modules",10).getCompound(0).getUUID("Id");

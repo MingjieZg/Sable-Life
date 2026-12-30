@@ -14,8 +14,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public final class DeathPresentation {
     public static final String OFFSET_Y = "deathOffsetY";
     public static final String FIREWORK="deathFirework", HEIGHT="deathRocketHeight", SHAPE="deathRocketShape",
-            TRAIL="deathRocketTrail", FLICKER="deathRocketFlicker";
-    public static final java.util.List<String> ROCKET_KEYS=java.util.List.of(FIREWORK,HEIGHT,SHAPE,TRAIL,FLICKER);
+            LAUNCH="deathRocketLaunch", TRAIL="deathRocketTrail", FLICKER="deathRocketFlicker";
+    public static final java.util.List<String> ROCKET_KEYS=java.util.List.of(FIREWORK,HEIGHT,SHAPE,LAUNCH,TRAIL,FLICKER);
     public static final int MAX_HEIGHT=128;
     public static final int MAX_ABS_OFFSET_Y = 64;
 
@@ -46,7 +46,7 @@ public final class DeathPresentation {
     public double value(String key) { return settings.contains(key) ? settings.getDouble(key) : switch (key) {
         case "deathCount" -> removal ? 6 : 80; case "deathSpread" -> removal ? .35 : .8; case "deathPattern" -> removal ? 5 : 0;
         case "deathVolume" -> removal ? 1 : .8; case "deathPitch" -> removal ? 1 : 1.1;
-        case HEIGHT -> 12; case SHAPE -> 1;
+        case HEIGHT -> 12; case SHAPE, LAUNCH -> 1;
         case "deathScale" -> 1; case "deathRadius" -> 32; default -> 0;
     }; }
     public boolean edit(String key, double value, String text) {
@@ -116,10 +116,17 @@ public final class DeathPresentation {
         } else {
             var geometry=geometry(heart);
             emit(level,geometry.center(),geometry.radius());playSound(level,geometry.center(),heart.creatureId());
-            if (value(FIREWORK)==1) new DeathFirework(geometry.center(),(int)value(HEIGHT),(int)value(SHAPE),
-                    value(TRAIL)==1,value(FLICKER)==1).send(level);
+            if (value(FIREWORK)==1) firework(geometry.center()).send(level);
         }
     }
+    // A zero-distance launch already means an immediate burst on all client versions.
+    public DeathFirework firework(net.minecraft.world.phys.Vec3 center) {
+        int height = (int)value(HEIGHT);
+        boolean launch = value(LAUNCH) == 1;
+        return new DeathFirework(launch ? center : center.add(0,height,0), launch ? height : 0,
+                (int)value(SHAPE), value(TRAIL)==1, value(FLICKER)==1);
+    }
+
     public record Geometry(net.minecraft.world.phys.Vec3 center,double radius) {}
     /** Center of the instant burst and radius of connected parts, in world space. */
     public Geometry geometry(HeartBlockEntity heart) {

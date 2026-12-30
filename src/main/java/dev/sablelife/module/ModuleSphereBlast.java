@@ -37,7 +37,7 @@ public final class ModuleSphereBlast {
         if (TargetCastOrigin.targeted(module)) return TargetCastOrigin.point(heart, module);
         return start(heart, module).add(ModuleCombat.direction(heart, module).scale(module.value("sphereDistance")));
     }
-    private static Vec3 shell(Vec3 center,double radius,int i,int count){double y=1-2*(i+.5)/count;double a=i*Math.PI*(3-Math.sqrt(5));double r=Math.sqrt(1-y*y);return center.add(Math.cos(a)*r*radius,y*radius,Math.sin(a)*r*radius);}
+    public static Vec3 shell(Vec3 center,double radius,int i,int count){double y=1-2*(i+.5)/count;double a=i*Math.PI*(3-Math.sqrt(5));double r=Math.sqrt(1-y*y);return center.add(Math.cos(a)*r*radius,y*radius,Math.sin(a)*r*radius);}
     /** All charging particles travel from the shell to its fixed world-space center. */
     public static List<ParticleTravelPacket> chargeParticles(VirtualModule m,Vec3 point,long remaining){
         var entries=m.movementParticles("Charge").particleEntries();if(remaining<=0||entries.isEmpty())return List.of();

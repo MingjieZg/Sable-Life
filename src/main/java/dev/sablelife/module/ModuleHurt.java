@@ -54,6 +54,7 @@ public final class ModuleHurt {
             case "slash" -> m.value("range")/m.value("slashSpeed")*20+3;
             case "sphere_blast" -> m.value("chargeTime")+2;
             case "laser" -> m.value("chargeTime")+m.value("beamHits")*m.value("hitInterval")+2;
+            case "energy_orb" -> m.value("chargeTime")+m.value("orbLife")+2;
             case "homing" -> m.value("homingDeploy")+m.value("chargeTime")+m.value("homingLife")+2;
             case "flame" -> m.value("range")/m.value("flameSpeed")+3
                     + (FlameSpread.enabled(m) ? Math.min(12800, SurfaceFlight.duration(SurfaceSpread.of(m),m.value("flameSpeed"))) : 0);
@@ -68,7 +69,7 @@ public final class ModuleHurt {
             case "linear_movement" -> {
                 if (m.value("linearMode") == 0) yield m.value("chargeTime") + 4;
                 double distance = m.value("moveAim") == 1 ? m.value("moveTargetRange") : m.value("moveDistance");
-                if (ModuleLinearMovement.worldDestination(m) || m.usesSound() && !m.anchors().isEmpty() || heart.getLevel() instanceof net.minecraft.server.level.ServerLevel level
+                if (ModuleLinearMovement.worldDestination(m) || (m.usesSound() || m.value("moveAim") == 4) && !m.anchors().isEmpty() || heart.getLevel() instanceof net.minecraft.server.level.ServerLevel level
                         && heart.modules().commandTarget().current(level, CommandTarget.LINEAR_MOVEMENT) != null) {
                     var plan = ModuleLinearMovement.plan(heart, m);
                     distance = plan == null ? 0 : plan.delta().length();

@@ -114,7 +114,7 @@ public final class MineSpread {
         double range = module.value("castTargetRange");
         var bounds = new AABB(origin, origin).inflate(range);
         Function<LivingEntity, Vec3> feet = target -> ModuleTargets.attackFeet(level, heart, module, target, aim);
-        var order = ModuleTargets.comparator(heart, target -> feet.apply(target).distanceToSqr(origin));
+        var order = ModuleTargets.comparator(heart, module, target -> feet.apply(target).distanceToSqr(origin));
         var target = ModuleTargets.attackResults(level, heart, module, bounds,
                 candidate -> ModuleTargets.matches(candidate, module)
                         && feet.apply(candidate).distanceToSqr(origin) <= range * range,

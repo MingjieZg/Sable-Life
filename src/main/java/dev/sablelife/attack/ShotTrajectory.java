@@ -46,7 +46,7 @@ public final class ShotTrajectory {
                 ModuleTargets.attackFeet(world, heart, module, target, aim).distanceToSqr(start);
         java.util.function.Predicate<net.minecraft.world.entity.LivingEntity> eligible =
                 e -> ModuleTargets.matches(e, module) && distance.applyAsDouble(e) <= range * range;
-        var order = ModuleTargets.comparator(heart, distance);
+        var order = ModuleTargets.comparator(heart, module, distance);
         java.util.function.Function<net.minecraft.world.entity.LivingEntity, Vec3> velocity = target -> {
             if (!ModuleTargets.attackVisible(world, heart, module, start, target, aim)) return null;
             var delta = ModuleTargets.attackFeet(world, heart, module, target, aim).subtract(start);
@@ -73,11 +73,14 @@ public final class ShotTrajectory {
         return forward.normalize().scale(Math.cos(angle) * speed).add(0, Math.sin(angle) * speed, 0);
     }
     public static Flight trace(ServerLevel world, Vec3 start, Vec3 velocity) {
+        return trace(world, start, velocity, LauncherFilter.NONE);
+    }
+    public static Flight trace(ServerLevel world, Vec3 start, Vec3 velocity, LauncherFilter launcher) {
         var points = new ArrayList<Vec3>(); points.add(start);
         for (int i = 0; i < 600; i++) {
             var end = start.add(velocity);
             if (end.y < world.getMinBuildHeight() - 16 || !ModuleShot.loadedProjectilePath(world, start, end, 0)) break;
-            var hit = world.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
+            var hit = world.clip(launcher.filter(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null)));
             if (hit.getType() != HitResult.Type.MISS) {
                 var landing = SableBodyProbe.toWorld(world, hit.getLocation()); points.add(landing); return new Flight(points, landing);
             }

@@ -2,8 +2,85 @@
 
 ## Unreleased
 
-The 0.1.600 development snapshot includes the following unreleased changes.
+- Aligned list entries with editing controls in the command editor, sound timeline and wireless channel settings. Adjusted button alignment in Move Set, the sprite picker and the manual.
 
+- Aligned list rows with the controls on the right in seven editors, including Input Conditions and Combat Events. The first two rows of the Visual Effects picker now group shockwaves, radial blur, heat haze and echo rings together. Existing selections are unchanged.
+
+0.1.614 in development
+
+- Flat and spherical Energy Barriers now use separate cell outlines with Animated Glow on by default in the world and preview. Existing Energy Barriers load as flat circular barriers.
+- New Flamethrower modules have Surface spread on and Spread damage off by default. Existing modules keep their settings. Revised the Simplified Chinese, English and Russian manuals.
+
+0.1.613 in development
+
+- The pending blueprint faction button sits beside Back. The name field, Create and Delete stay in place. Create opens the blueprint faction settings for review while a binding is pending.
+- New Target Alignment and combat modules with a separate search range default to 64 blocks. New sound layers also default to a 64-block playback radius. Attack reach, blast radii and existing settings are unchanged.
+- New Target Sensors default to a 64-block radius, up from 12. Existing settings are preserved.
+- Enabled moves use the standard button background in Move Set. Only disabled moves have a red background. The Chinese model picker now displays Alex by name.
+- Skipping or unbinding a blueprint faction no longer pauses single-player worlds while the confirmation is open.
+
+- Each Command Wand stores its own G1–G8 names. Press Tab and open Group names. Clear a name and click the check mark to reset it.
+- Energy Orbs can pierce living targets and retain a configurable percentage of direct damage after each pass. Reflection keeps the remaining passes. Each target takes one direct hit, and only the final impact can trigger an explosion. Piercing defaults to off.
+- Survival Life Cores price Energy Orbs by potential direct damage and diameter, counting the blast once. Existing orbs keep their previous cost until resized or piercing is enabled.
+- Arrow and Gun now offer entity piercing in the Damage tab. Set the number of passes and the damage retained after each pass. Each projectile hits each target directly once and can explode only on final impact. Survival Life Cores charge for potential direct damage plus one blast. Existing weapons keep piercing off.
+- During a session, the module dashboard remembers the selected module, category, list page, property pages and expanded folders for each core. Reopening locates the first property you were viewing, even after a layout change.
+- The dashboard shows the current move and elapsed time, Energy Orb charge, flight and deflection, and whether Energy Orb, Arrow or Gun is waiting for a target or counting down to the next shot.
+- The module dashboard uses green for active states, pale purple for standby, yellow for configuration issues or restrictions, and red for damage or errors. Invalid marks show the reason first.
+- Energy Orb now opens on Launch by default, followed by Charge, Deflect, Blast, Appearance and Sound.
+- Select Appearance to open the live Energy Orb editor directly. Appearance settings now appear only in the editor. Back returns you to your previous tab and page.
+- New Energy Orbs use a warm gold core and a pale gold outer effect, with Light Rays enabled and Glow intensity set to 0.4. Existing orbs keep their settings.
+- Linear Movement adds Scale speed with signal below Travel speed, off by default. Anchor Power and wireless channels scale speed in real time by signal strength divided by 15. Zero cancels travel. Force movement is now first on the Collision tab.
+- Server settings are grouped by purpose. Each core lists its module toggles in the same order as the in-game module picker, followed by its disabled add-ons. Existing keys and custom values are preserved.
+- Removed flyby sounds from Slash. Arrow, Gun, Mortar and Homing now require 4 blocks of travel before a flyby sound can play. Distance is checked at the point of passage. Launch and flight sounds are unchanged.
+- Reflected Energy Orbs can hit their launcher, allies and the player who reflected them, both directly and through blast damage. If the orb overlaps that player when reflected, they are protected until it clears them.
+- New Visual Effects modules use light blue (#66CCFF) as the default pattern color. Existing modules and presets keep their colors.
+- All six Visual Effects symbols stay steady in the world and preview without bobbing or pulsing. They still fade in and out in the world.
+- Reopening the same core after releasing it now restores the selected module, category and property page.
+- Hover over any of the four Energy Orb blast styles to preview it. New orbs use Energy Burst. Saved orbs retain Particles Only and Implosion.
+- Energy Orb’s Particle Burst sends selected impact particles outward from the hit point. Adjust the count, radius and duration, then play the preview in Appearance.
+- Energy Orb adds Energy Burst, Shockwave, Implosion and Supernova. Layer impact particles over any style, tune the color, radius and duration, and play the result in Appearance. Existing orbs keep their particle effects.
+- Fixed gaps in the center of large Energy Orbs with radial rays enabled.
+- Energy Orbs have a configurable flight limit of 0.05–60 seconds, defaulting to 30 seconds. Charging takes no flight time. Deflection resets both time and distance. Module category buttons scale with UI density.
+- Energy Orbs can now fire straight along the marked face without a target. Existing blueprints retain target aiming. The Launch tab now labels the size setting “Final orb diameter”.
+- Players can optionally shoot down homing missiles in one hit without detonating them. Energy Orbs can fire at regular intervals while earlier orbs charge or fly. Both options default to off.
+- Combat Event rules line up with the enable toggle and the settings below it, with space reserved for the page controls.
+
+The 0.1.609 local test build adds the following changes.
+
+- Bind up to 16 machines to a Command Wand. Hold it and press Tab to select individual cores, choose a group (G1–G8) or use All Command. Target Sensor and weapon targeting can independently follow your left-click target. Existing wands retain their bindings and settings.
+- Linear Movement can acquire its own target or use a linked Target Sensor. Command Wand destinations and targets have independent timers, so you can redirect fire while moving.
+
+The 0.1.608 development snapshot includes the following unreleased changes.
+
+- Bullets, arrows, mortar shells, homing missiles and flames ignore the firing construct’s connected structures. Projectiles also ignore its hitboxes. In Direct Pursuit, missiles leave the hovering formation along their deployment direction and curve toward the target according to tracking strength. Set charge time to zero for a continuous launch.
+- Blueprint Spawn now disables editing controls when you lack permission. The module picker, preset list and Move Set action picker only offer Virtual Command Block and Message Display when you have permission to use them.
+- Reorganized properties across all 67 built-in modules. Another 28 modules now use tabs like Energy Orb. Each tab remembers its page, and green check marks indicate enabled options.
+- Energy Orb settings now have six tabs with independent pages. Green check marks show when Charge, Deflect or Blast is enabled. Edit the orb’s appearance directly in the preview to see changes immediately.
+- Summoned Weapon can fire Energy Orbs. Weapon expiry or owner death cancels charging. Launched orbs can return to the Summoned Weapon marker even after the weapon expires. If the owner dies, outbound and returning orbs continue straight.
+- The Energy Orb’s Crystal style now features a pixelated cube inside two translucent frames that rotate in opposite directions. The core and both frames share one pixel scale at all viewing distances, with symmetric patterns and soft, muted gradients. The preview shows the same design.
+- Energy Orb arcs lift off the surface and curve back. The flat vortex faces the camera, with three translucent spiral arms spaced 120° apart. Charge position lets you follow the marker or stay where charging began. Growing orbs now keep their center in place.
+- New Energy Orbs start with a single color that fades at the edges. Glow starts at zero, with the shell and light rays off. Increase glow for a bright center and enable Light Rays to show beams. Existing orbs keep their appearance.
+- Radiant Sphere defaults to 3D and adjusts detail with viewing distance. Choose 2D for a camera-facing core. The preview uses the same rendering mode as the projectile. Plasma, Black Hole, Crystal, crossed rings and electric arcs retain their 3D geometry. Drag with the left mouse button to rotate the preview.
+- Set the number, width and radius of crossed rings. Electric arcs and vortex arms each have their own count and width. Choose Radiant Burst to surround the orb with rotating beams. Set their count, width and length, then use the shell controls for color and rotation speed. The 3D beams fade toward their tips. With a compatible Iris version, orbs using Radiant Burst cast no shadows. Wireframe is no longer in the shell picker. Existing orbs that use it retain their appearance.
+- Energy Orbs pass through the firing construct and its hitboxes until deflected.
+- Energy Orb’s Impact visual opens the particle picker directly. It starts with one explosion particle per hit.
+- Energy Orbs no longer leave trails in flight or in the preview. Vortex arms taper to a point. Homing orbs now update their aim as the targeted construct moves.
+- Energy Orb joins the attack modules. Preview its appearance and configure charging, tracking and explosions. Players can combine hits or damage to interrupt a charge, deflect an orb or disperse it. Interrupts, deflections and hits on the launcher have separate output channels.
+- Hover over the disabled + Add button at the module limit to see the limit and where to change it.
+- Core Settings separates target type priority from target sorting. Modules that acquire targets inherit the core by default or can sort independently by distance, current HP, HP percentage or Max HP. Overrides bypass damage, list and type preferences while preserving filters. Linked modules use the Target Sensor’s selection.
+- Cores, Target Sensors and priority sequences support Random sorting. Set an interval of 0.05–600 seconds for the core, an independent Target Sensor or each Random step. The default is 5 seconds. Inherited priorities use the core interval. Sensors prefer a different equally ranked target when available and keep a lone target.
+- The targeting sequence editor aligns the mode button with the priority column, matches input and button heights, and centers a smaller Add button between the page controls.
+- Set minimum and maximum retargeting delays for the core, Target Sensor and each Random row. Equal values give a fixed interval. Target Sensor can prefer a type independently, for example picking a random player before considering mobs.
+- Target Sensor’s Signal Override uses the first powered row from the top. When all channels are off, the sensor returns to its usual priority. Select Random to set that row’s interval next to its channel. Time mode still loops and resets on stop. Linked modules share the selected target.
+- Existing signal sequences keep their channel assignments, row order and intervals. A powered channel now selects its row directly. If several rows share a channel, only the top one can take effect. Assign distinct channels to control those rows separately. Back or Esc saves changes.
+- Target Sensor can prioritize the nearest target or the highest or lowest current HP or HP percentage. Linked modules share the selected target. New and existing sensors inherit core priorities by default. You can also prioritize the highest or lowest Max HP, regardless of damage taken.
+- Wild Encounter asks for confirmation in a centered dialog before merging, replacing or updating a preset. Press Esc or choose Cancel to leave settings unchanged.
+- The UI density button to the left of Presets in Wild Encounter shares the four density settings with the module panel.
+- Wild Encounter now centers the Client Whole Saves heading, description and buttons, with extra space before manual presets.
+- Death fireworks now have a Launch animation toggle, enabled by default. Rockets rise with sparks and a launch sound. Turn it off to burst immediately at the chosen height. Height 0 always bursts in place.
+- Right-clicking a core or creature shows only the core name, state, HP and creature name in chat. Inspecting an active core no longer displays an action bar hint. Activation now shows only “Life Core activated.”
+- Visual Effects now lists Honeycomb Shield (Flat) and Honeycomb Shield (Spherical). Preview the spherical shield with a radius of 0.1–32 blocks, an arc of 5°–360° and a cell size of 0.1–4 blocks. Partial shields end in whole cells without a separate border. At 360° the sphere closes. Spherical shields and previews open from the front and fold in reverse. New spherical shields stay open at 90% opacity while triggered by default. Contact, repeat playback and legacy domes keep their timed playback. Existing domes keep their original mesh until you change the arc or cell size.
+- Honeycomb Shield in Visual Effects now offers a grid layout. Set width and height independently from 1 to 64 blocks and hexagon side length from 0.1 to 4 blocks. The preview shows radial, horizontal, vertical or bottom-up expansion. Dense grids use larger cells to limit rendering cost. Existing shields keep their round layout and size.
 - Open Presets next to Close in the Wild Encounter Tool. Save rules from all dimensions to Client Whole Saves to add new rules when a save loads in this instance. Local settings for the same dimension and blueprint take priority. Disabling automatic imports leaves existing rules intact. Browse saved presets by page, save, update, delete, merge or confirm a replacement. Merge skips conflicts. Replace preserves counts and cooldowns for matching rules. Each save tracks its own encounters.
 - Visual Effects now labels Electric Arc and Energy Beam with “Two Point” in the picker and settings.
 - Use Select particles in either death pattern window and return to preview the mix. Each stage uses its own particle count and spread, plus the color, size and lifetime of each particle type. The window samples up to 512 particles. Use Preview in the world to see the full effect.
@@ -47,7 +124,7 @@ The 0.1.600 development snapshot includes the following unreleased changes.
 
 - Afterimage can follow the whole creature or just the marked part. Each moving part leaves a fading silhouette in the selected color.
 
-- The Visual Effects preview adds Lens Flare, Energy Vortex, Motion Lines, Shock Diamond, Energy Barrier, Afterimage, Electric Arc and Energy Beam. Arcs and beams can connect two faces on one rigid body. Afterimage leaves fading outlines along the marked face’s path. All eight effects are cosmetic.
+- Visual Effects offers Lens Flare, Energy Vortex, Energy Barrier, Afterimage, Electric Arc and Energy Beam. Motion Lines have been removed from all blueprints. Existing blueprints can still play Shock Diamond. Arcs and beams can connect two faces on one rigid body. Afterimage leaves fading outlines along the marked face’s path. These effects are cosmetic.
 
 - Use the green or red button next to a move’s name to toggle that move. It now lines up with the Back button above it. The list marks disabled moves with [OFF]. The status line tells you whether the move or the whole Move Set is disabled. Use the module settings to toggle the entire set.
 - Adjust sprite width and height in the Sprite Texture picker. Turning off Camera Shake now hides Shake Frequency as well.

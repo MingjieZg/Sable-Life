@@ -68,9 +68,8 @@ public final class ModulePickerScreen extends Screen {
         else {
             for(String type:types)if(category.equals("all")||ModuleCategory.of(type).key.equals(category))choices.add(new Choice(type,"",null));
             // Catalog placement is independent of the stable availability/protocol list.
-            choices.sort(Comparator.comparingInt((Choice c)->switch(ModuleCategory.of(c.type)){
-                case SIGNAL -> 0; case WEAPON -> 1; case FUNCTION -> 2;
-            }).thenComparingInt(c->catalogOrder(c.type)));
+            choices.sort(Comparator.comparing((Choice c) -> ModuleCatalog.group(c.type))
+                    .thenComparingInt(c -> ModuleCatalog.catalogOrder(c.type)));
         }
         String needle=query.strip().toLowerCase(Locale.ROOT);
         choices.removeIf(c->{
@@ -104,25 +103,6 @@ public final class ModulePickerScreen extends Screen {
             var down=addRenderableWidget(LifeUiStyle.button(Component.literal("↓"),sortX+25,y+h-25,22,18,()->sortPreset(choices.get(selectedIndex+1).name)));down.active=index>=0&&index<choices.size()-1;down.setTooltip(Tooltip.create(tr("move_down")));
         }
 
-    }
-    private static int catalogOrder(String type){
-        // Keep related modules together without changing their capability bits.
-        String neighbor = switch (type) {
-            case "relative_follow" -> "auto_facing";
-            case "target_state_sensor" -> "sensor";
-            case "chat_sensor" -> "combat_event";
-            case "change_owner" -> "message_display";
-            case VirtualModule.MOB_MODEL -> "item_display";
-            case VirtualModule.STEP_ASSIST, "ender_dodge" -> "linear_movement";
-            case VirtualModule.ALTITUDE -> "hover_anchor";
-            case "contact_sensor","velocity_sensor","sound_sensor" -> "sensor";
-            case VirtualModule.SENSOR_MINE -> "mortar";
-            case VirtualModule.ENTITY_PASS_THROUGH -> "armor";
-            case VirtualModule.LIGHT_SOURCE -> "particles";
-            default -> type;
-        };
-        int index = VirtualModule.AVAILABLE_TYPES.indexOf(neighbor);
-        return index < 0 ? Integer.MAX_VALUE : index * 2 + (type.equals(neighbor) ? 0 : 1);
     }
     private void sortPreset(String neighbor){if(selected==null||selected.preset==null)return;try{ModulePresetLibrary.moveRelative(selected.name,neighbor);deleteUntil=0;lastClick=0;followSorted=true;rebuildWidgets();}catch(java.io.IOException e){error=tr("failed");}}
     private void loadSelected(){if(selected==null||!parent.canAddModule())return;if(selected.preset==null)parent.addType(selected.type);else parent.addPreset(selected.preset.module());onClose();}

@@ -38,9 +38,11 @@ public final class HeartModules {
     private final ModuleEvents events = new ModuleEvents();
     private final ModuleArena arena = new ModuleArena();
     private final ModuleGroundStrike groundStrike = new ModuleGroundStrike();
+    final EnergyOrbs orbs = new EnergyOrbs();
     private final ModuleHoming homing = new ModuleHoming();
     private final ModuleSensorMine sensorMine = new ModuleSensorMine();
     public ModuleSensorMine sensorMine() { return sensorMine; }
+    private List<VirtualModule> orbModules;
     private List<VirtualModule> sensorMineModules;
     List<VirtualModule> sensorMineModules() {
         if (sensorMineModules == null)
@@ -183,7 +185,10 @@ public final class HeartModules {
             combat.tick(heart); summonedWeapons.tick(heart); surfaceFields.tick(heart);
             arena.tick(heart); groundStrike.tick(heart); sphereBlast.tick(heart); slash.tick(heart);
             laser.tick(heart); pull.tick(heart); freeze.tick(heart); grab.tick(heart); quake.tick(heart);
-            homing.tick(heart); itemDisplays.tick(heart); healthBars.tick(heart); shockwave.tick(heart); distortionTrail.tick(heart);
+            homing.tick(heart);
+            if (orbModules==null) orbModules=modules.stream().filter(m->m.type().equals("energy_orb")).toList();
+            orbs.tick(heart,orbModules);
+            itemDisplays.tick(heart); healthBars.tick(heart); shockwave.tick(heart); distortionTrail.tick(heart);
         }
         if (messageModules == null) messageModules = modules.stream().filter(m -> m.type().equals("message_display")).toList();
         messageDisplay.tick(heart, messageModules);
@@ -240,7 +245,7 @@ public final class HeartModules {
     }
 
     /** A config reload or chunk unload stops live effects, but is not a new activation. */
-    public void suspendRuntime() { follow.reset(); stateSensor.reset(); velocitySensor.clear(); sounds.clear(); dodge.stopPulse(); chatControl.clear(); mobModels.invalidate(); if (lights != null) lights.clear(); entityPassThrough.clear(); weaponSight.clear(); contactSensor.clear(); propulsion.clear(); motionDamping.clear(); altitude.clear(); stepAssist.clear(); if (addonModules != null) addonModules.clear(); armorBilling.clear(); blockInteraction.clear(); damageBoxes.clear(); summonedWeapons.clear(); signalLogic.clear();combatEvents.clear(); surfaceFields.clear(); distortionTrail.clear(); shockwave.clear(); hitCounter.clear();healthAdjustment.clear(); hoverAnchor.clear(); if(audioLevel!=null)audioModules.forEach(id->ModuleAudio.stop(audioLevel,id));audioModules.clear();audioLevel=null; commandTarget.clear(); linearMovement.clear(); gyroscope.clear(); signalTurn.clear(); autoFacing.clear(); commands.clear(); messageDisplay.clear(); hurtTriggers.clear(); combat.clear(); events.clear(); arena.clear(); groundStrike.clear(); sphereBlast.clear(); slash.clear(); laser.clear(); pull.clear();freeze.clear();grab.clear(); quake.clear(); homing.clear(); sensorMine.clear(); moveSets.clear(); sequence.clear(); healthPhase.clear(); damageAccumulation.clear(); partBreak.clear(); }
+    public void suspendRuntime() { follow.reset(); stateSensor.reset(); velocitySensor.clear(); sounds.clear(); dodge.stopPulse(); chatControl.clear(); mobModels.invalidate(); if (lights != null) lights.clear(); entityPassThrough.clear(); weaponSight.clear(); contactSensor.clear(); propulsion.clear(); motionDamping.clear(); altitude.clear(); stepAssist.clear(); if (addonModules != null) addonModules.clear(); armorBilling.clear(); blockInteraction.clear(); damageBoxes.clear(); summonedWeapons.clear(); signalLogic.clear();combatEvents.clear(); surfaceFields.clear(); distortionTrail.clear(); shockwave.clear(); hitCounter.clear();healthAdjustment.clear(); hoverAnchor.clear(); if(audioLevel!=null)audioModules.forEach(id->ModuleAudio.stop(audioLevel,id));audioModules.clear();audioLevel=null; commandTarget.clear(); linearMovement.clear(); gyroscope.clear(); signalTurn.clear(); autoFacing.clear(); commands.clear(); messageDisplay.clear(); hurtTriggers.clear(); combat.clear(); events.clear(); arena.clear(); groundStrike.clear(); sphereBlast.clear(); slash.clear(); laser.clear(); pull.clear();freeze.clear();grab.clear(); quake.clear(); homing.clear(); orbs.clear(); sensorMine.clear(); moveSets.clear(); sequence.clear(); healthPhase.clear(); damageAccumulation.clear(); partBreak.clear(); }
     void resetOverrideTargets() {
         commandTarget.clear();
         moveSets.forgetTargets();
@@ -251,7 +256,7 @@ public final class HeartModules {
     public List<VirtualModule> all() { return List.copyOf(modules); }
     public VirtualModule find(UUID id) { return modules.stream().filter(m -> m.id().equals(id)).findFirst().orElse(null); }
     public int revision() { return revision; }
-    public void changed() { follow.reset(); stateSensor.reset(); velocitySensor.clear(); sounds.clear(); mobModels.invalidate(); dodge.invalidate(); stepModules=null; altitudeModules=null; lightModules = null; contactModules=null; passThroughModules = null; sensorMineModules = null; revision++; partBreakModules = null; messageModules = null; }
+    public void changed() { follow.reset(); stateSensor.reset(); velocitySensor.clear(); sounds.clear(); mobModels.invalidate(); dodge.invalidate(); stepModules=null; altitudeModules=null; lightModules = null; contactModules=null; passThroughModules = null; sensorMineModules = null; orbModules = null; revision++; partBreakModules = null; messageModules = null; }
 
     boolean folderEdit(UUID id,String op,double value,String text){
         if(!folders.edit(modules,id,op,value,text))return false;
@@ -360,6 +365,11 @@ public final class HeartModules {
             if (!detailed) continue;
             if (module.value("trigger") == 1 && module.id().equals(selected)) AnchorPower.describe(heart, module, row);
             row.putBoolean("TriggerPowered", triggered(module, heart));
+            if(module.id().equals(selected)) {
+                long now=heart.getLevel().getGameTime();
+                if(module.type().equals("energy_orb")) orbs.describeShot(module.id(),now,row);
+                if(module.type().equals("arrow") || module.type().equals("gun")) combat.describeShot(module,now,row);
+            }
             if(heart.isSurvivalCore())dev.sablelife.heart.SurvivalTokens.writeEstimate(heart,module,list.getCompound(i));
             if (module.type().equals(VirtualModule.MOB_MODEL)) {
                 var modelRow = list.getCompound(i);
@@ -517,9 +527,15 @@ public final class HeartModules {
     }
 
     public static boolean triggered(VirtualModule module, HeartBlockEntity heart) {
-        if (!(heart.getLevel() instanceof net.minecraft.server.level.ServerLevel server)
-                || !heart.operational() || heart.isControlCore()&&!heart.wireless().master() || !status(module, heart).equals("valid")) return false;
-        return controlPowered(module, heart);
+        return triggerLevel(module, heart, false) > 0;
+    }
+
+    static int triggerLevel(VirtualModule module, HeartBlockEntity heart, boolean proportional) {
+        if (!(heart.getLevel() instanceof net.minecraft.server.level.ServerLevel)
+                || !heart.operational() || heart.isControlCore()&&!heart.wireless().master() || !status(module, heart).equals("valid")) return 0;
+        if (proportional && module.value("trigger") >= 1 && module.value("trigger") <= 3)
+            return ModuleRedstone.inputStrength(heart, module);
+        return controlPowered(module, heart) ? 15 : 0;
     }
     /** Also used for the final hurt event, immediately after health enters its death countdown. */
     public static boolean controlPowered(VirtualModule module, HeartBlockEntity heart) {
@@ -542,7 +558,7 @@ public final class HeartModules {
         mobModels.reset();
         clearRuntime();
         templateRevision=Integer.MIN_VALUE;templateCreature=null;
-        folders.load(tag); modules.clear(); velocitySensor.clear(); sounds.clear(); dodge.reset(); stepModules=null; stepAssist.clear(); altitudeModules = null; lightModules = null; contactModules=null; passThroughModules = null; sensorMineModules = null; partBreakModules = null; messageModules = null; revision = tag.getInt("Revision"); var list = tag.getList("Modules", 10);
+        folders.load(tag); modules.clear(); velocitySensor.clear(); sounds.clear(); dodge.reset(); stepModules=null; stepAssist.clear(); altitudeModules = null; lightModules = null; contactModules=null; passThroughModules = null; sensorMineModules = null; orbModules = null; partBreakModules = null; messageModules = null; revision = tag.getInt("Revision"); var list = tag.getList("Modules", 10);
         var loadedIds = new java.util.HashSet<UUID>();
         for (int i = 0; i < Math.min(LIMIT, list.size()); i++) {
             if(list.getCompound(i).getString("Type").equals("dispatch"))continue; // Removed standalone scheduler, not a move row.

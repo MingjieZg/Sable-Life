@@ -93,9 +93,18 @@ public final class WildGlobalReplay {
         send(menu,op,"save","partial");
         check(menu.snapshot().getString("Status").equals("preset_saved"),"Partial save failed");
         send(menu,op,"page","0:10");
+        var beforeMerge=data.exportList();
         send(menu,op,"merge","list0");
+        String cancelled=menu.snapshot().getString("PresetToken");
+        check(!cancelled.isBlank() && beforeMerge.equals(data.exportList()),"Merge before confirmation");
+        send(menu,op,"cancel","");
+        send(menu,op,"confirm",cancelled);
+        check(beforeMerge.equals(data.exportList()),"Cancelled merge applied");
+        send(menu,op,"merge","list0");
+        confirm(menu,op);
         check(menu.snapshot().getInt("PresetAdded")==1 && menu.snapshot().getInt("PresetSkipped")==2,"Merge");
         send(menu,op,"merge","list0");
+        confirm(menu,op);
         check(menu.snapshot().getInt("PresetAdded")==0,"Duplicate merge");
         System.out.println("GLOBAL permissions, codec, save, update, paging, delete, merge PASS");
     }
@@ -130,8 +139,10 @@ public final class WildGlobalReplay {
             send(menu,op,"page","0:10");
             check(menu.snapshot().getBoolean("AutomaticError"),"Global read failure hidden");
             send(menu,op,"merge","list0");
+            confirm(menu,op);
             data.configure(level,names[0],0,0,77,false,false);
             send(menu,op,"merge","list0");
+            confirm(menu,op);
             check(!row(names[0]).getBoolean("Enabled")&&row(names[0]).getInt("Cooldown")==77,"Merge overwrote local rule");
             send(menu,op,"replace","list0");
             data.configure(level,names[0],0,0,78,false,false);
@@ -169,6 +180,7 @@ public final class WildGlobalReplay {
             var menu=new WildEncounterMenu(1,op.getInventory(),op);
             send(menu,op,"page","0:10");
             send(menu,op,"merge","list0");
+            confirm(menu,op);
         }
         if(stage.equals("prepare")){
             for(String name:names)local(name,true);

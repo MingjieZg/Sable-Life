@@ -41,8 +41,17 @@ public final class PatternVisualGameTests {
     @GameTest(template="combat")
     public static void PatternDefaultsVisibilityAndSaveAreBackwardCompatible(GameTestHelper h){
         var m=new VirtualModule("visual_shockwave");
+        for (var fresh : List.of(m,VirtualModule.load(m.save()),ModulePreset.create(m.save())))
+            h.assertTrue(ModuleColors.packed(fresh,"visualColor")==0x166CCFF
+                    && ModuleColors.packed(fresh,"filterColor")==3,"New pattern or filter color changed");
+        var legacy=m.save();
+        legacy.getCompound("Settings").remove("visualColorRgb");
+        h.assertTrue(ModuleColors.packed(VirtualModule.load(legacy),"visualColor")==2,"Legacy blue changed");
+        m.edit("visualColorRgb",1,"12,34,56");
+        h.assertTrue(ModuleColors.packed(VirtualModule.load(m.save()),"visualColor")==0x10C2238,"Custom RGB changed");
         h.assertTrue(m.value("shockPattern")==0&&!SurfaceFieldSettings.visible(m,"visualSize"),"Old default became a world pattern");
         for(int pattern=2;pattern<=20;pattern++){
+            if(pattern==14)continue;
             if(pattern>=9 && pattern<=11)continue;
             h.assertTrue(m.edit("shockPattern",pattern,""),"New choice rejected: "+pattern);
             h.assertTrue(SurfaceFieldSettings.visible(m,"visualColor")&&SurfaceFieldSettings.visible(m,"visualTime")
@@ -51,7 +60,7 @@ public final class PatternVisualGameTests {
             m.edit("visualSize",3.5,"");m.edit("visualTime",73,"");m.edit("visualSpeed",2.5,"");m.edit("visualPlacement",1,"");
             m.edit("visualColorRgb",1,"");m.edit("visualColorRed",210,"");
             for(var loaded:List.of(VirtualModule.load(m.save()),ModulePreset.create(m.save())))
-                h.assertTrue(loaded.value("shockPattern")==pattern&&loaded.value("visualTime")==73&&loaded.value("visualSize")==3.5
+                h.assertTrue(loaded.value("shockPattern")== (pattern==16?9:pattern) && loaded.value("visualTime")==73&&loaded.value("visualSize")==3.5
                         &&loaded.value("visualColorRed")==210&&loaded.value("visualPlacement")==1,"Saved pattern settings changed");
         }
         m.edit("shockContact",1,"");h.assertTrue(!SurfaceFieldSettings.visible(m,"visualPlacement")&&!SurfaceFieldSettings.visible(m,"visualStart"),"Contact exposed ignored settings");
@@ -65,6 +74,7 @@ public final class PatternVisualGameTests {
     public static void EveryPatternHasAValidatedWireRoundTripAndStableContactPlacement(GameTestHelper h){
         var core=core(h);var m=effect(core);
         for(int pattern=2;pattern<=20;pattern++){
+            if(pattern==14)continue;
             if(pattern>=9 && pattern<=11)continue;
             m.edit("shockPattern",pattern,"");m.edit("visualSymbol",pattern%6,"");
             var p=PatternVisual.create(core,m,null);
@@ -79,6 +89,23 @@ public final class PatternVisualGameTests {
         }
         h.succeed();
     }
+    @GameTest(template="combat",batch="sphere_preview")
+    public static void sphericalShieldPreviewRouting(GameTestHelper h){
+        var core=core(h);
+        GameTestCoreTicks.whenReady(h,core,()->{
+            var m=effect(core);
+            m.edit("shockPattern",20,"");
+            m.edit("sphereArc",360,"");
+            var modern=ShieldObserver.create(h,core,true);
+            var older=ShieldObserver.create(h,core,false);
+            h.assertTrue(ModuleShockwave.preview(modern.player,core,m) && modern.spheres.size()==1
+                    && modern.spheres.getFirst().shape().arc()==360 && modern.domes==0,"Missing or duplicate sphere");
+            h.assertTrue(ModuleShockwave.preview(older.player,core,m) && older.spheres.isEmpty()
+                    && older.domes==1,"Expected a single legacy dome");
+            h.succeed();
+        });
+    }
+
     @GameTest(template="combat",batch="trail_preview")
     public static void modelTrailPreviewRouting(GameTestHelper h){
         var core=core(h);
@@ -210,11 +237,16 @@ public final class PatternVisualGameTests {
                 .filter(field -> field.key().equals("shockPattern")).findFirst().orElseThrow().choices();
         h.assertTrue(choices.equals(List.of("shock_ring", "shock_radial", "visual_gather", "visual_mechanical",
                 "visual_shield", "visual_jet", "visual_fissures", "visual_echo", "visual_symbols", "visual_deployable_shield", "visual_sprite", "visual_heat",
-                "visual_flare", "visual_vortex", "visual_lines", "visual_diamond", "visual_barrier", "visual_afterimage", "visual_arc", "visual_beam", "visual_dome"))
+                "visual_flare", "visual_vortex", "off", "visual_diamond", "visual_barrier", "visual_afterimage", "visual_arc", "visual_beam", "visual_dome"))
                 && ShieldVisualPacket.MODULE_PATTERN == 9 && ShieldVisualPacket.GEOMETRY_PATTERN == 7
                 && PatternVisual.PATTERNS == 19, "A legacy saved choice or wire index moved");
 
         var module = new VirtualModule("visual_shockwave");
+        h.assertTrue(!module.edit("shockPattern",14,""),"Retired pattern accepted");
+        var retired=module.save();
+        retired.getCompound("Settings").putDouble("shockPattern",14);
+        h.assertTrue(VirtualModule.load(retired).value("shockWaveEnabled")==0
+                && PatternGeometry.strokes(12,10,40,1,1).isEmpty(),"Retired pattern rendered");
         module.edit("shockPattern", 4, "");
         module.edit("shockContact", 1, "");
         module.edit("shockMode", 1, "");
@@ -244,6 +276,66 @@ public final class PatternVisualGameTests {
         var core = core(h);
         var module = effect(core);
         module.edit("shockPattern", 9, "");
+        var saved = module.save();
+        var settings = saved.getCompound("Settings");
+        for (String key : List.of("shieldLayout","shieldWidth","shieldHeight","shieldCell","shieldExpansion"))
+            settings.remove(key);
+        settings.putDouble("visualSize",7.5);
+        var migrated=VirtualModule.load(VirtualModule.load(saved).save());
+        h.assertTrue(ShieldGrid.from(migrated)==null && migrated.value("visualSize")==7.5
+                && SurfaceFieldSettings.visible(migrated,"visualSize") && !SurfaceFieldSettings.visible(migrated,"shieldWidth"),"Legacy round layout");
+        h.assertTrue(ShieldGrid.from(module).equals(new ShieldGrid(4,4,.5f,ShieldGrid.Expansion.RADIAL))
+                && !SurfaceFieldSettings.visible(module,"visualSize") && SurfaceFieldSettings.visible(module,"shieldWidth"),"Grid defaults");
+        h.assertTrue(module.edit("shieldWidth",64,"") && module.edit("shieldHeight",1,"")
+                && module.edit("shieldCell",.1,"") && module.edit("shieldExpansion",3,"")
+                && !module.edit("shieldWidth",65,"") && !module.edit("shieldExpansion",4,"")
+                && !module.edit("shieldCell",Double.NaN,""),"Grid limits");
+        var dome = VirtualModule.load(module.save());
+        dome.edit("shockPattern",20,"");
+        h.assertTrue(!dome.legacyDome() && SurfaceFieldSettings.visible(dome,"sphereRadius")
+                && !SurfaceFieldSettings.visible(dome,"visualSize"),"Sphere fields");
+        h.assertTrue(dome.edit("sphereRadius",32,"") && dome.edit("sphereArc",360,"") && dome.edit("sphereCell",.1,"")
+                && !dome.edit("sphereArc",361,"") && !dome.edit("sphereRadius",0,"")
+                && !dome.edit("sphereCell",Double.NaN,""),"Sphere bounds");
+        dome=VirtualModule.load(dome.save());
+        var ball=new SphericalShield.Packet(PatternVisual.create(core,dome,null),SphericalShield.from(dome));
+        h.assertTrue(ball.visual().size()==32 && ball.visual().pattern()==18 && ball.shape().arc()==360,"Sphere reload");
+        var wire=new RegistryFriendlyByteBuf(Unpooled.buffer(),h.getLevel().registryAccess());
+        try {
+            for(var phase:ShieldVisualPacket.Phase.values()){
+                var state=new SphericalShield.State(ball,phase);
+                SphericalShield.State.CODEC.encode(wire,state);
+                h.assertTrue(state.equals(SphericalShield.State.CODEC.decode(wire)) && !wire.isReadable(),"Sphere state wire");
+                wire.clear();
+            }
+            SphericalShield.Packet.CODEC.encode(wire,ball);
+            h.assertTrue(ball.equals(SphericalShield.Packet.CODEC.decode(wire)) && !wire.isReadable(),"Sphere codec");
+            wire.clear();
+            SphericalShield.Packet.CODEC.encode(wire,ball);
+            wire.setFloat(wire.writerIndex()-8,Float.NaN);
+            boolean malformed=false;
+            try { SphericalShield.Packet.CODEC.decode(wire); } catch(IllegalArgumentException ex){ malformed=true; }
+            h.assertTrue(malformed,"Invalid sphere angle");
+        } finally { wire.release(); }
+        settings.putDouble("shockPattern",16);
+        settings.remove("shieldGlow");
+        var barrier=VirtualModule.load(VirtualModule.load(saved).save());
+        h.assertTrue(barrier.value("shockPattern")==9 && barrier.value("shieldLayout")==1
+                && barrier.value("visualSize")==7.5 && barrier.value("shieldGlow")==1
+                && SurfaceFieldSettings.visible(barrier,"shieldGlow")
+                && PatternVisual.create(core,barrier,null).animatedShield(),"Legacy barrier migration");
+        for(var shield: List.of(barrier,dome,module)){
+            h.assertTrue(SurfaceFieldSettings.visible(shield,"shieldGlow") && shield.edit("shieldGlow",0,""),"Glow toggle");
+            var restored=VirtualModule.load(shield.save());
+            h.assertTrue(restored.value("shieldGlow")==0 && !PatternVisual.create(core,restored,null).animatedShield(),"Glow off reload");
+        }
+        settings.putDouble("shockPattern",20);
+        for(String key:List.of("sphereRadius","sphereArc","sphereCell"))settings.remove(key);
+        var oldDome=VirtualModule.load(VirtualModule.load(saved).save());
+        h.assertTrue(!oldDome.legacyDome() && oldDome.value("sphereRadius")==7.5,"Old dome lost");
+        h.assertTrue(oldDome.edit("sphereArc",270,"") && !VirtualModule.load(oldDome.save()).legacyDome(),"Dome upgrade");
+        var grid=ShieldGrid.from(VirtualModule.load(module.save()));
+        h.assertTrue(grid.equals(new ShieldGrid(64,1,.1f,ShieldGrid.Expansion.BOTTOM_UP)),"Grid reload");
         var visual = PatternVisual.create(core, module, null);
         h.assertTrue(visual.pattern() == 7 && visual.valid() && ShieldVisualPacket.LEASE_TICKS == 35, "Wrong new effect index or lease");
         var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), h.getLevel().registryAccess());
@@ -255,6 +347,16 @@ public final class PatternVisualGameTests {
                 ShieldVisualPacket.CODEC.encode(buffer, packet);
                 var restored = ShieldVisualPacket.CODEC.decode(buffer);
                 h.assertTrue(restored.valid() && packet.equals(restored) && !buffer.isReadable(), "Broken shield codec for " + phase);
+                buffer.clear();
+                var extended = new ShieldGrid.Packet(packet,grid);
+                ShieldGrid.Packet.CODEC.encode(buffer,extended);
+                h.assertTrue(extended.equals(ShieldGrid.Packet.CODEC.decode(buffer)) && !buffer.isReadable(),"Grid wire");
+                buffer.clear();
+                ShieldGrid.Packet.CODEC.encode(buffer,extended);
+                buffer.setFloat(buffer.writerIndex()-13,Float.NaN);
+                boolean invalid=false;
+                try { ShieldGrid.Packet.CODEC.decode(buffer); } catch (IllegalArgumentException ex) { invalid=true; }
+                h.assertTrue(invalid,"Invalid width accepted");
             }
             var malformed = new PatternVisual(visual.dimension(), visual.id(), visual.anchor(), visual.point(), visual.normal(),
                     visual.normal(), visual.startDistance(), Float.NaN, visual.speed(), 1201, visual.rgb(), 7, visual.symbol(),
@@ -283,15 +385,29 @@ public final class PatternVisualGameTests {
     @GameTest(template = "combat", batch = "deployable_shield_lifetime", timeoutTicks = 65)
     public static void ShieldUsesItsTriggerAndNegotiatedPersistentVisuals(GameTestHelper h) {
         var core = core(h);
-        GameTestCoreTicks.whenReady(h, core, () -> checkShield(h, core));
+        GameTestCoreTicks.whenReady(h, core, () -> checkShield(h, core,false));
     }
 
-    private static void checkShield(GameTestHelper h, HeartBlockEntity core) {
+    @GameTest(template="combat", batch="sphere_lifetime", timeoutTicks=65)
+    public static void sphereLifetime(GameTestHelper h){
+        var core=core(h);
+        GameTestCoreTicks.whenReady(h,core,()->checkShield(h,core,true));
+    }
+
+    private static void checkShield(GameTestHelper h, HeartBlockEntity core,boolean sphere) {
         var module = effect(core);
         module.edit("shockPattern", 9, "");
         module.edit("visualTime", 2, "");
         module.edit("shockContact", 1, "");
         module.edit("shockMode", 1, "");
+        if(sphere){
+            module.edit("shockPattern",20,"");
+            h.assertTrue(!SphericalShield.held(module),"Contact should stay timed");
+            module.edit("shockContact",0,"");
+            h.assertTrue(!SphericalShield.held(module),"Repeat should stay timed");
+            module.edit("shockMode",0,"");
+            h.assertTrue(SphericalShield.held(module),"Sphere should deploy");
+        }
         int output = core.wireless().add();
         core.wireless().channel(output).set(0, 1);
         core.wireless().channel(output).set(6, 3);
@@ -492,6 +608,8 @@ public final class PatternVisualGameTests {
     }
 
     private static final class ShieldObserver implements GameTestListener, AutoCloseable {
+        int domes;
+        final List<SphericalShield.Packet> spheres=new ArrayList<>();
         final List<ModelTrail> trails=new ArrayList<>();
         final List<HeatHaze> heat=new ArrayList<>();
         final List<SpriteVisual> sprites = new ArrayList<>();
@@ -518,18 +636,29 @@ public final class PatternVisualGameTests {
             var legacy = PatternVisual.TYPE.id();
             var optional = ShieldVisualPacket.TYPE.id();
             var channels = new HashMap<>(Map.of(legacy, new NetworkChannel(legacy, "50")));
+            if (modern) channels.put(SphericalShield.State.TYPE.id(),new NetworkChannel(SphericalShield.State.TYPE.id(),"50"));
+            if (modern) channels.put(SphericalShield.Packet.TYPE.id(),new NetworkChannel(SphericalShield.Packet.TYPE.id(),"50"));
             if (modern) channels.put(ModelTrail.TYPE.id(),new NetworkChannel(ModelTrail.TYPE.id(),"50"));
             if (modern) channels.put(HeatHaze.TYPE.id(),new NetworkChannel(HeatHaze.TYPE.id(),"50"));
             if (modern) channels.put(SpriteVisual.TYPE.id(),new NetworkChannel(SpriteVisual.TYPE.id(),"50"));
+            if (modern && Boolean.getBoolean("sablelife.testGridPeer"))
+                channels.put(ShieldGrid.Packet.TYPE.id(),new NetworkChannel(ShieldGrid.Packet.TYPE.id(),"50"));
             if (modern) channels.put(optional, new NetworkChannel(optional, "50"));
             ChannelAttributes.setPayloadSetup(transport, new NetworkPayloadSetup(Map.of(ConnectionProtocol.PLAY, channels)));
             player.connection = new ServerGamePacketListenerImpl(level.getServer(), transport, player,
                     CommonListenerCookie.createInitial(player.getGameProfile(), false)) {
                 @Override public void send(Packet<?> packet) {
                     if (!(packet instanceof ClientboundCustomPayloadPacket payload)) return;
+                    if (payload.payload() instanceof SphericalShield.State state) {
+                        spheres.add(state.sphere());
+                        packets.add(new ShieldVisualPacket(state.sphere().visual(),state.phase()));
+                    }
+                    if (payload.payload() instanceof SphericalShield.Packet sphere) spheres.add(sphere);
+                    if (payload.payload() instanceof PatternVisual dome && dome.pattern()==18) domes++;
                     if (payload.payload() instanceof ModelTrail trail) trails.add(trail);
                     if (payload.payload() instanceof HeatHaze haze) heat.add(haze);
                     if (payload.payload() instanceof SpriteVisual sprite) sprites.add(sprite);
+                    if (payload.payload() instanceof ShieldGrid.Packet grid) packets.add(grid.shield());
                     if (payload.payload() instanceof ShieldVisualPacket shield) packets.add(shield);
                     if (payload.payload() instanceof PatternVisual visual && visual.pattern() == 7) leaks++;
                 }

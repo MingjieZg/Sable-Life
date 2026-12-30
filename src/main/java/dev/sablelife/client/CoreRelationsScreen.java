@@ -23,6 +23,7 @@ public final class CoreRelationsScreen extends Screen {
     private final HeartSettingsMenu menu;
     private final boolean redstoneRelations;
     private Component pendingRedstoneFaction;
+    private int titleWidth;
     private boolean factions,mobs,priority;
     private int page,x,y,w,h,capacity,noteHeight;
     private String draft="",playerDraft="",signature="";
@@ -81,9 +82,20 @@ public final class CoreRelationsScreen extends Screen {
         var name = source == null || source.name().isEmpty() ? tr("bp_unknown") : Component.literal(source.name());
         return tr("bp_open_pending_named", name);
     }
-    private String signature(){var snapshot=snapshot();return snapshot.getCompound("Relations").toString()+snapshot.getList("Factions",10)+snapshot.getString("RelationStatus")+snapshot.getBoolean("LiveControls")+snapshot.getBoolean("CreatesServerFaction");}
+    private String signature(){var snapshot=snapshot();return snapshot.getCompound("Relations").toString()+snapshot.getList("Factions",10)+snapshot.getCompound("BlueprintFactionView").hasUUID("Bound")+snapshot.getString("RelationStatus")+snapshot.getBoolean("LiveControls")+snapshot.getBoolean("CreatesServerFaction");}
     private void openBlueprintFaction(UUID selected) {
         minecraft.setScreen(new BlueprintFactionScreen(this, menu, selected));
+    }
+    private void createFaction() {
+        var blueprint = snapshot().getCompound("BlueprintFactionView");
+        if (!blueprint.isEmpty() && !blueprint.hasUUID("Bound")) {
+            // Ordinary creation clears the imported source. Let the player review it first.
+            var screen = new BlueprintFactionScreen(this, menu, null);
+            screen.prepareCreation(draft);
+            minecraft.setScreen(screen);
+        } else {
+            send("create", draft);
+        }
     }
     private void tab(int value){
         boolean nextPriority=value==2;
@@ -99,6 +111,7 @@ public final class CoreRelationsScreen extends Screen {
     }
     @Override protected void init(){
         w=Math.min(620,width-16);h=Math.min(370,height-16);x=(width-w)/2;y=(height-h)/2;selectedButtons.clear();deleteButton=null;playerInput=null;factionInput=null;mobSearch=null;
+        titleWidth = w - 90;
         int noteLines=font.split(footer(""),w-20).size();
         if(mobs)noteLines=Math.max(noteLines,font.split(footer(snapshot().getString("RelationStatus")),w-20).size());
         noteHeight=Math.max(2,noteLines)*font.lineHeight+4;
@@ -124,12 +137,15 @@ public final class CoreRelationsScreen extends Screen {
             var source = BlueprintFaction.read(snapshot.getCompound("Relations").getCompound(BlueprintFaction.TAG));
             var sourceName = source == null || source.name().isEmpty() ? tr("bp_unknown") : Component.literal(source.name());
             var label = tr("bp_open_pending_named", sourceName);
-            var open = button(label,x+10,y+60,w-20,18,()->openBlueprintFaction(null));
+            int promptWidth = Math.min((w - 90) / 2, font.width(label) + 16);
+            titleWidth -= promptWidth + 6;
+            var open = button(label,x+w-76-promptWidth,y+8,promptWidth,18,()->openBlueprintFaction(null));
             var help = tr("bp_open_help");
             open.setTooltip(Tooltip.create(label.copy().append("\n").append(help)));
-        }else if(factions && !redstoneRelations){
+        }
+        if(factions && !redstoneRelations){
             var input=addRenderableWidget(new EditBox(font,x+10,y+60,w-150,18,tr("name")));factionInput=input;input.setMaxLength(40);input.setValue(draft);input.setHint(tr("name"));input.setResponder(s->draft=s);
-            var create = button(tr("create"),x+w-134,y+60,60,18,()->send("create",draft));
+            var create = button(tr("create"),x+w-134,y+60,60,18,this::createFaction);
             if (snapshot.getBoolean("CreatesServerFaction")) create.setTooltip(Tooltip.create(tr("create_server_help")));
             deleteButton=button(tr(deleteUntil>net.minecraft.Util.getMillis()&&Objects.equals(own,deleteTarget)?"confirm_delete":"delete"),x+w-70,y+60,60,18,()->deleteSelected(own));
             deleteButton.active=own!=null&&rows.stream().anyMatch(r->r.hasUUID("Id")&&own.equals(r.getUUID("Id"))&&r.getBoolean("Manage"));deleteButton.setTooltip(Tooltip.create(tr("delete_help")));
@@ -291,7 +307,7 @@ public final class CoreRelationsScreen extends Screen {
             return key==org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE?super.keyPressed(key,scan,modifiers):mobSearch.keyPressed(key,scan,modifiers)||minecraft.options.keyInventory.matches(key,scan);
         }
         if(factions&&factionInput!=null&&factionInput.isFocused()&&(key==org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER||key==org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER)){
-            send("create",draft);return true;
+            createFaction();return true;
         }
         if(!factions&&playerInput!=null&&playerInput.isFocused()&&(key==org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER||key==org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER)){
             if(!playerDraft.isBlank())send("excludeName",playerDraft);
@@ -304,7 +320,7 @@ public final class CoreRelationsScreen extends Screen {
     @Override public void render(GuiGraphics g,int mx,int my,float partial){
         if (minecraft.getOverlay() instanceof net.minecraft.client.gui.screens.LoadingOverlay) return;
         super.render(g,mx,my,partial);g.fill(x-2,y-2,x+w+2,y+h+2,0xFF9B614E);g.fill(x,y,x+w,y+h,0xFF242632);
-        var titleText=font.plainSubstrByWidth(title.getString(),w-90);g.drawString(font,titleText,x+10,y+14,0xD9C4ED,false);
+        var titleText=font.plainSubstrByWidth(title.getString(),titleWidth);g.drawString(font,titleText,x+10,y+14,0xD9C4ED,false);
         if(mobs){
             int bottom=y+h-noteHeight-27,right=x+42+paneWidth;
             for(int px:new int[]{x+8,right-2}){int color=0xFF675C79,top=mobTop()-3;g.fill(px,top,px+paneWidth+4,top+1,color);g.fill(px,bottom,px+paneWidth+4,bottom+1,color);g.fill(px,top,px+1,bottom,color);g.fill(px+paneWidth+3,top,px+paneWidth+4,bottom,color);}

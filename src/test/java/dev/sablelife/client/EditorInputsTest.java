@@ -42,4 +42,17 @@ class EditorInputsTest {
         assertNull(DashboardPageMemory.get(UUID.randomUUID()));
         DashboardPageMemory.clear();assertNull(DashboardPageMemory.get(id));
     }
+
+    @Test void dashboardViewsAreBoundedAndIsolated() {
+        DashboardPageMemory.clear();
+        var first=UUID.randomUUID();
+        var view=DashboardPageMemory.view(first);
+        view.collapsed=java.util.Set.of("A");
+        assertTrue(DashboardPageMemory.view(UUID.randomUUID()).collapsed.isEmpty());
+        assertSame(view,DashboardPageMemory.view(first));
+        for(int i=0;i<32;i++) DashboardPageMemory.view(UUID.randomUUID());
+        assertNotSame(view,DashboardPageMemory.view(first));
+        DashboardPageMemory.clear();
+        assertNotSame(view,DashboardPageMemory.view(first));
+    }
 }

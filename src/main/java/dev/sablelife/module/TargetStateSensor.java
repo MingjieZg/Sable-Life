@@ -81,8 +81,7 @@ final class TargetStateSensor {
         long lastLoss = -1;
         int sample(VirtualModule m, LivingEntity entity, long now) {
             double hp = entity.getHealth();
-            double max = entity instanceof ModuleTargets.LifeTarget life
-                    ? life.core().health().maximum() : entity.getMaxHealth();
+            double max = ModuleTargets.maxHealth(entity);
             if (!Double.isFinite(hp) || !Double.isFinite(max) || max <= 0) return 0;
             if (!entity.getUUID().equals(target) || lastSample != now-1) {
                 target = entity.getUUID();

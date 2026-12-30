@@ -25,6 +25,17 @@ public final class ModuleShotRenderer extends EntityRenderer<ModuleShot> {
         event.registerEntityRenderer(SableLife.ENTITY_HITBOX.get(),net.minecraft.client.renderer.entity.NoopRenderer::new);
     }
     @Override public void render(ModuleShot shot, float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light) {
+        if (shot.energyOrb()) {
+            var style=shot.orbStyle();
+            if (style.getFloat("orbShell")==5 && ShaderParticleCompat.shadowPass()) return;
+            var camera=entityRenderDispatcher.cameraOrientation();
+            float diameter=shot.projectileDiameter();
+            var mesh=OrbMesh.forDistance(Math.sqrt(entityRenderDispatcher.distanceToSqr(shot)),diameter);
+            OrbVisual.draw(pose,buffers,style,shot.tickCount+partial,diameter,
+                    shot.orbProgress(),camera,mesh,
+                    entityRenderDispatcher.camera.getPosition().subtract(shot.getPosition(partial)).toVector3f());
+            return;
+        }
         if(shot.defaultHomingAppearance()) {
             pose.pushPose(); float age=shot.tickCount+partial;
             pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(net.minecraft.util.Mth.sin(age*.1F)*180));

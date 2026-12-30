@@ -145,14 +145,14 @@ public final class ModuleHoming {
         return best;
     }
 
-    private static Stream<LivingEntity> launchTargets(ServerLevel level, HeartBlockEntity heart, VirtualModule module,
+    static Stream<LivingEntity> launchTargets(ServerLevel level, HeartBlockEntity heart, VirtualModule module,
                                                        Vec3 center, Vec3 shooter, ModuleTargets.AttackAim aim, boolean multiple) {
         double range = module.value("targetRange");
         var bounds = new AABB(center, center).inflate(range);
         java.util.function.ToDoubleFunction<LivingEntity> distance = target ->
                 ModuleTargets.attackPoint(level, heart, module, target, aim).distanceToSqr(center);
         java.util.function.Predicate<LivingEntity> eligible = target -> eligible(target, module) && distance.applyAsDouble(target) <= range * range;
-        var order = ModuleTargets.comparator(heart, distance);
+        var order = ModuleTargets.comparator(heart, module, distance);
         return ModuleTargets.attackResults(level, heart, module, bounds, eligible, order,
                 target -> canCheckSight(level, module, shooter, target)
                         && ModuleTargets.attackVisible(level, heart, module, shooter, target, aim) ? target : null,

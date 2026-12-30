@@ -52,16 +52,18 @@ public final class SequenceScreen extends AbstractContainerScreen<SequenceMenu> 
         imageWidth = Math.max(400, Math.min(500, width - 16)); imageHeight = Math.max(260, Math.min(340, height - 16));
         sequenceWidth = imageWidth - 184; wirelessX = sequenceWidth + 6;
         menu.layoutSlots(wirelessX, imageHeight - 84);
-        super.init(); rows.clear(); fields.clear(); apply.clear(); column = (sequenceWidth - 32) / 2; slots = Math.max(4, (imageHeight - 120) / 20);
+        super.init(); rows.clear(); fields.clear(); apply.clear(); column = (sequenceWidth - 32) / 2;
+        int pager = imageHeight - 82;
+        var layout = new RuleListLayout(20, 49, 81, 113, 145);
+        slots = layout.capacity(pager);
         button(tr("back"), sequenceWidth - 65, 8, 55, () -> minecraft.gameMode.handleInventoryButtonClick(menu.containerId, 0));
         for (int i = 0; i < slots; i++) {
-            final int row = i; rows.add(button(Component.empty(), 10, 34 + i * 20, column, () -> {
+            final int row = i; rows.add(button(Component.empty(), 10, layout.y(i), column, () -> {
                 selected = page * slots + row;
                 clearDrafts();
                 sync();
             }));
         }
-        int pager = imageHeight - 82;
         previous = button(Component.literal("<"), 10, pager, 25, () -> page--);
         next = button(Component.literal(">"), column - 15, pager, 25, () -> page++);
         add = button(tr("add"), 10, imageHeight - 60, column, () -> { pendingAdd = steps.size(); send("add", 0); });
@@ -69,16 +71,16 @@ public final class SequenceScreen extends AbstractContainerScreen<SequenceMenu> 
         up = button(Component.literal("↑"), 12 + column / 2, imageHeight - 38, column / 4 - 3, () -> send("up", 0));
         down = button(Component.literal("↓"), 14 + column * 3 / 4, imageHeight - 38, column / 4 - 4, () -> send("down", 0));
         int x = 22 + column;
-        mode = button(Component.empty(), x, 49, column, () -> {
+        mode = button(Component.empty(), x, layout.y(0), column, () -> {
             if (selected < steps.size()) send("mode", steps.get(selected).waiting() ? 0 : 1);
         });
         LifeUiStyle.reverse(mode, () -> { if (selected < steps.size()) send("mode", steps.get(selected).waiting() ? 0 : 1); });
         String[] keys = {"channel", "power", "time"};
         for (int i = 0; i < 3; i++) {
             final int index = i;
-            var field = addRenderableWidget(new EditBox(font, leftPos + x, topPos + 81 + i * 32, column - 32, 18, tr(keys[i])));
+            var field = addRenderableWidget(new EditBox(font, leftPos + x, topPos + layout.y(i + 1), column - 32, 18, tr(keys[i])));
             field.setMaxLength(9); field.setFilter(s -> s.matches("[0-9]{0,6}(\\.[0-9]{0,2})?")); fields.add(field);
-            apply.add(button(Component.literal("✓"), x + column - 27, 81 + i * 32, 27, () -> apply(index)));
+            apply.add(button(Component.literal("✓"), x + column - 27, layout.y(i + 1), 27, () -> apply(index)));
         }
         reset = button(tr("reset"), x, imageHeight - 38, column, () -> send("reset", 0));
         reset.setTooltip(Tooltip.create(tr("reset_help"))); mode.setTooltip(Tooltip.create(tr("help")));

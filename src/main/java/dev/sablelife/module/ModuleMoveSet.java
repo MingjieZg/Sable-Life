@@ -263,7 +263,7 @@ public final class ModuleMoveSet {
                         boolean keepingDamageMemory = state.damagePreferredMemory && previousAim != null
                                 && selectedTarget.id().equals(previousAim.id()) && heart.damagePriorityCooldown(now) == 0;
                         state.memory.see(selectedTarget.id(), selectedTarget.point());
-                        state.damagePreferredMemory = keepingDamageMemory || heart.targetDamageScore(selectedTarget.id(), now) > 0;
+                        state.damagePreferredMemory = keepingDamageMemory || ModuleTargets.inherits(table) && heart.targetDamageScore(selectedTarget.id(), now) > 0;
                         state.observedRule = rules.id();
                     }
                     state.target = rules.value("inheritMoveTarget") == 1 && selectedTarget != null ? selectedTarget.id() : null;
@@ -347,11 +347,11 @@ public final class ModuleMoveSet {
                 && !(state.damagePreferredMemory && heart.damagePriorityCooldown(now) > 0)) {
             var remembered = rules.accept(heart, state.memory.aimAt(now), false);
             if (remembered != null) {
-                var challenger = dispatching ? rules.damageChallenger(heart, remembered.id()) : null;
+                var challenger = dispatching && ModuleTargets.inherits(table) ? rules.damageChallenger(heart, remembered.id()) : null;
                 return challenger == null ? remembered : challenger;
             }
         }
-        return rules.select(heart);
+        return rules.select(heart, true, table);
     }
     /** Saved modes 0 and 1 retain the original checkbox behavior. Only 1 bypasses reactions. */
     public static boolean ignoresConditions(VirtualModule table) {

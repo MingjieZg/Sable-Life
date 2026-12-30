@@ -28,7 +28,7 @@ public record ServerConfigMigration(ModConfigSpec delegate) implements IConfigSp
         for(var rename:RENAMES)if(config.contains(rename[0]))return false;
         if(config.contains("survivalTokens.depositItem")||config.contains("survivalTokens.tokensPerItem")
                 ||previousMaterialDefaults(config.get("survivalTokens.depositValues")))return false;
-        return delegate.isCorrect(config);
+        return delegate.isCorrect(config) || delegate.isCorrect(ServerConfigSpacing.withoutLayoutNotes(config));
     }
     @Override public void correct(CommentedConfig config) {
         migrate(config);
@@ -38,7 +38,11 @@ public record ServerConfigMigration(ModConfigSpec delegate) implements IConfigSp
         if (config.getRaw(key) instanceof SableLifeServerConfig.ExplosionProtection mode)
             config.set(key, mode.name());
     }
-    @Override public void acceptConfig(ILoadedConfig config){delegate.acceptConfig(config);}
+    @Override public void acceptConfig(ILoadedConfig config) {
+        // ModConfigSpec also validates the live config after the loader has accepted it.
+        if (config != null) ServerConfigSpacing.normalizeComments(config.config(), config.config());
+        delegate.acceptConfig(config);
+    }
 
     private static boolean previousMaterialDefaults(Object values){
         // Previous catalogs kept copper in a separate setting.

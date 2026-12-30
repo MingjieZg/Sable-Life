@@ -858,6 +858,37 @@ public final class QuakeGameTests {
         h.assertTrue(shot.isRemoved() && victim.getHealth()==8 && nearby.getHealth()==10,"Blast off still damaged surrounding targets");
         h.assertTrue(VirtualModule.load(m.save()).value("blastRadius")==2,"Blast settings lost on module reload"); h.succeed();
     }
+    @GameTest(template="combat",batch="homing_arc")
+    public static void deploymentTangentAndCharge(GameTestHelper h) {
+        var heart=fixture(h);
+        var m=homing(heart);
+        m.edit("trigger",2,"");
+        m.edit("homingDeploy",4,"");
+        m.edit("speed",.5,"");
+        var center=m.anchors().getFirst().world(heart,true);
+        for(int charge:new int[]{0,5}) for(boolean top:new boolean[]{true,false}) {
+            m.edit("chargeTime",charge,"");
+            var axis=top ? new Vec3(0,1,0) : new Vec3(0,0,-1);
+            var point=center.add(axis.scale(2));
+            var victim=pig(h,center.add(0,-.45,-9),true);
+            var shot=dev.sablelife.attack.ModuleShot.homing(h.getLevel(),point,center,m,heart,0);
+            for(int i=0;i<4+charge;i++) shot.tick();
+            h.assertTrue(shot.position().distanceTo(point)<.001 && shot.hovering(),"incorrect deploy or charge");
+            shot.tick();
+            h.assertTrue(shot.getDeltaMovement().normalize().dot(axis)>.999,"lost deployment tangent");
+            double peak=shot.getY();
+            for(int i=0;i<60 && !shot.isRemoved();i++){
+                var old=shot.getDeltaMovement().normalize();
+                shot.tick();
+                peak=Math.max(peak,shot.getY());
+                if(!shot.isRemoved())h.assertTrue(old.dot(shot.getDeltaMovement().normalize())>.97,"abrupt turn");
+            }
+            h.assertTrue(victim.getHealth()<10 && (top ? peak>point.y+1 : peak<point.y+.05),"wrong arc or missed "+charge+" "+top+" "+peak);
+            victim.discard();
+        }
+        h.succeed();
+    }
+
     @GameTest(template="combat",batch="homing_direct",timeoutTicks=15)
     public static void DirectPursuitLocksAllToSingleAndTurnsByStrength(GameTestHelper h) {
         var heart=fixture(h); var m=homing(heart); m.edit("chargeTime",0,""); m.edit("trigger",2,"");
@@ -872,11 +903,11 @@ public final class QuakeGameTests {
         // Initial charging clears velocity, so compare the second tick's sideways inertia.
         weak.setDeltaMovement(new Vec3(.3,0,0)); weak.tick();
         h.assertTrue(nearest.getUUID().equals(strong.homingTarget()) && nearest.getUUID().equals(weak.homingTarget()),"Single salvo split among targets");
-        h.assertTrue(Math.abs(strong.getDeltaMovement().x-.24)<.001 && weak.getDeltaMovement().x>.299,"Tracking strength did not control turning");
+        h.assertTrue(Math.abs(strong.getDeltaMovement().normalize().x-Math.cos(Math.toRadians(22)))<.001 && weak.getDeltaMovement().normalize().x>.997,"Tracking strength did not control turning");
         m.edit("homingTracking",.5,"");
         var middle=dev.sablelife.attack.ModuleShot.homing(h.getLevel(),point,center,m,heart,2); middle.tick();
         middle.setDeltaMovement(new Vec3(.3,0,0)); middle.tick();
-        h.assertTrue(Math.abs(middle.getDeltaMovement().x-.27)<.001,"New 0.5 must match the old 0.1 steering coefficient");
+        h.assertTrue(Math.abs(middle.getDeltaMovement().normalize().x-Math.cos(Math.toRadians(13)))<.001,"Incorrect intermediate turn");
         m.edit("homingTracking",.01,"");
         h.assertTrue(VirtualModule.load(m.save()).value("homingTracking")==.01,"Tracking strength lost on reload");
         m.edit("homingMode",1,""); var segmented=dev.sablelife.attack.ModuleShot.homing(h.getLevel(),point,center,m,heart,0); segmented.tick();

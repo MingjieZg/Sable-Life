@@ -55,7 +55,7 @@ public final class TargetCastOrigin {
         var bounds = new AABB(origin, origin).inflate(range);
         java.util.function.Predicate<LivingEntity> eligible = target -> matches(module, target)
                 && ModuleTargets.attackPoint(level, core, module, target, aim).distanceToSqr(origin) <= range * range;
-        var order = ModuleTargets.comparator(core, target -> distance(level, origin, target));
+        var order = ModuleTargets.comparator(core, module, target -> distance(level, origin, target));
         Function<LivingEntity, Vec3> point = target -> {
             if (!ModuleTargets.attackVisible(level, core, module, origin, target, aim)) return null;
             var result = ModuleTargets.attackPoint(level, core, module, target, aim);

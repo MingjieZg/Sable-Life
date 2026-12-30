@@ -297,14 +297,21 @@ public final class CorePreviewGameTests {
             int value=key.equals("deathRocketHeight")?128:key.equals("deathRocketShape")?4:1;
             h.assertTrue(core.editCore(player,key,value,""),"Rejected "+key);
         }
+        var origin=pos.getCenter();
+        h.assertTrue(effect.firework(origin).height()==128 && effect.firework(origin).origin().equals(origin),"Launch path");
+        h.assertFalse(core.editCore(player,DeathPresentation.LAUNCH,2,""),"Invalid launch option");
+        h.assertTrue(core.editCore(player,DeathPresentation.LAUNCH,0,""),"Disable launch");
+        var instant=effect.firework(origin);
+        h.assertTrue(instant.height()==0 && instant.origin().equals(origin.add(0,128,0)) && instant.trail()
+                && instant.flicker() && instant.shape()==4,"Instant burst changed height or shape");
         var copy=core.copyConfiguration();
         h.assertTrue(core.editCore(player,"deathRestore",0,"") && effect.value("deathFirework")==0,"Restore");
-        h.assertTrue(core.pasteConfiguration(player,copy) && effect.value("deathRocketHeight")==128 && effect.value("deathFirework")==1,"Copy lost rocket");
+        h.assertTrue(core.pasteConfiguration(player,copy) && effect.value("deathRocketHeight")==128 && effect.value("deathFirework")==1 && effect.value(DeathPresentation.LAUNCH)==0,"Copy lost rocket");
         var restored=new DeathPresentation();
         restored.load(effect.save());
         for(var key:DeathPresentation.ROCKET_KEYS) h.assertTrue(restored.value(key)==effect.value(key),"Reload lost "+key);
         restored.load(old);
-        h.assertTrue(restored.value("deathFirework")==0 && restored.value("deathRocketHeight")==12,"Legacy preset");
+        h.assertTrue(restored.value("deathFirework")==0 && restored.value("deathRocketHeight")==12 && restored.value(DeathPresentation.LAUNCH)==1,"Legacy preset");
         var buf=new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(),level.registryAccess());
         try {
             for(int shape=0;shape<5;shape++) for(int height:new int[]{0,128}) {

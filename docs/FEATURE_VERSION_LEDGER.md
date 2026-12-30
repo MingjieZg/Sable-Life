@@ -501,8 +501,74 @@ Java 附属和 Datapack 模块支持按核心类型停用，已有全局禁用�
 276. 光源始终显示。 / Always display for lights. 0.1.582.
 277. 自然生成管理工具新增「客户端全部存档」自动套用和可分页的手动预设，支持合并、替换与独立追踪。 / Wild Encounter Tool adds Client Whole Saves and paginated saved presets with merge, replace and per-save tracking. Unreleased.
 278. 两个死亡阶段的样式窗口支持选择粒子和混合预览。 / Both death stages support particle selection and mixed particle previews in the pattern picker. Unreleased.
-279. 死亡烟花支持独立开关、形状、高度、拖尾和闪烁。 / Optional death firework with shape, height, trail and twinkle settings. Unreleased.
+279. 死亡烟花支持独立开关、形状、高度、升空动画、拖尾和闪烁。 / Optional death firework with shape, height, launch animation, trail and twinkle settings. Unreleased.
 280. 远程弹体与斩击可设置随飞音效和掠过音效。 / Projectile and slash flight and flyby sounds. Unreleased.
 281. 相对跟随支持独立开关转向碰撞检测。 / Optional rotation collision checks for Relative Follow. Unreleased.
+282. 蜂窝护盾支持独立宽高、蜂窝边长和四种展开方式，并同步预览。 / Honeycomb Shield grid dimensions, cell size, four expansion modes and matching preview. Unreleased.
+283. 球面蜂窝护盾支持半径、弧度、蜂窝大小和展开、常驻与收起动画预览。 / Spherical honeycomb shields with adjustable radius, arc, cell size and a preview of opening, holding and closing. Unreleased.
+284. 目标传感器独立索敌优先级，默认继承核心。 / Target Sensor priority by distance, HP or HP percentage, inheriting core priorities by default. Unreleased.
+285. 目标传感器支持按最大生命值最高或最低索敌。 / Target Sensor can prioritize the highest or lowest Max HP. Unreleased.
+286. 核心按目标类型和血量或距离分级索敌，自主索敌模块可独立设置。 / Core target type and sorting preferences with per-module overrides. Unreleased.
+287. 目标传感器支持按时间循环或按通电频道指定索敌优先级。 / Target Sensor supports timed rotation and Signal Override. Unreleased.
+288. 核心、目标传感器和索敌序列新增随机选项。 / Random targeting for cores, Target Sensors and priority sequences. Unreleased.
+289. 目标传感器序列支持每项独立频道，返回自动保存。 / Per-step wireless channels and save on exit for Target Sensor sequences. Unreleased.
+290. 核心、目标传感器及序列随机步骤可分别设置随机间隔。 / Configurable random intervals for cores, Target Sensors and individual Random steps. Unreleased.
+291. 模块数量达到上限时，添加按钮显示上限提示。 / The + Add tooltip explains the module limit when reached. Unreleased.
+292. 能量球支持蓄力、多人反弹、爆炸、独立信号输出和外观预览。 / Energy Orb supports charging, cooperative deflection, explosions, separate output channels and an appearance preview. Unreleased.
+293. 能量球旋涡末端收尖，尾迹功能已移除。 / Energy Orb vortex arms taper to a point. Flight trails have been removed. Unreleased.
+294. 能量球采用三维渲染，支持拖动预览和按距离调整精度。 / 3D Energy Orbs, rotatable preview and distance-based detail. Unreleased.
+295. 发光球体加入可选放射光、透明外缘和近远两档球面精度。 / Radiant Sphere gains optional light rays, transparent edges and two detail levels. Unreleased.
+296. 能量球晶体的像素核心和双层旋转方框采用统一像素尺寸和对称渐变。 / Consistent pixel scale and symmetric gradients on the Energy Orb’s Crystal core and counter-rotating frames. Unreleased.
+297. 信号指定采用首个通电项，全部断电时恢复传感器设置。 / Signal Override selects the first powered row and falls back to the sensor’s own priority. Unreleased.
+298. 随机索敌间隔支持上下限，目标传感器可单独指定类型偏好。 / Random retargeting supports interval ranges and Target Sensor has an independent type preference. Unreleased.
+299. 能量球电弧、始终面向镜头的平面旋涡和蓄力位置调整，修正球心下移。 / Updated Energy Orb arcs, camera-facing 2D vortex and charge position controls. Fixed center drift during charging. Unreleased.
+300. 发光球体使用三档精度的三维球面渐变。 / Radiant Sphere uses a smooth 3D gradient with three levels of detail. Unreleased.
+301. 发光球体可选择 3D（默认）或 2D，预览同步显示。新建时默认为纯色，无外层。 / Radiant Sphere supports 3D (default) and 2D rendering in the preview and in flight. New orbs start with a solid color and no shell. Unreleased.
+302. 能量球可调整光环、电弧和漩涡，网格仅保留旧配置显示。 / Adjustable Energy Orb rings, electric arcs and vortex arms. Wireframe remains available to legacy configurations only. Unreleased.
+303. 能量球新增可调的放射光柱外层。 / Energy Orb gains an adjustable Radiant Burst shell. Unreleased.
+304. 召唤武装可引用能量球。武装消失或生命体死亡会中断蓄力。已发射的球可在武装消失后反弹回召唤武装的标记点。生命体死亡后，飞行中和返程中的球沿当前方向直飞。 / Summoned Weapon can fire Energy Orbs. Weapon expiry or owner death cancels charging. Launched orbs can return to the Summoned Weapon marker even after the weapon expires. If the owner dies, outbound and returning orbs continue straight. Unreleased.
+305. 能量球属性分为外观、发射、蓄力、反弹、爆炸和音效六类，分别记住页码。已开启的蓄力、反弹和爆炸带绿色勾选。可在预览窗口直接调整外观并即时查看效果。 / Energy Orb settings now have six tabs with independent pages. Green check marks show when Charge, Deflect or Blast is enabled. Edit the orb’s appearance directly in the preview to see changes immediately. Unreleased.
+306. 67 个内置模块统一整理属性顺序。新增 28 个分类面板，与能量球共用分页和勾选样式。切换分类可回到上次查看的页码。 / Reorganized properties across all 67 built-in modules. Another 28 modules now use tabs like Energy Orb. Each tab remembers its page, and green check marks indicate enabled options. Unreleased.
+307. 指挥棒支持绑定最多 16 台机器。手持时按 Tab 管理核心，可逐台勾选、按 G1–G8 分组选择或全体指挥。目标感应器和武器可分别跟随左键指定的目标。旧指挥棒保留原绑定和开关设置。 / Bind up to 16 machines to a Command Wand. Hold it and press Tab to select individual cores, choose a group (G1–G8) or use All Command. Target Sensor and weapon targeting can independently follow your left-click target. Existing wands retain their bindings and settings. Unreleased.
+309. 指挥棒按物品保存 G1–G8 的自定义名称。按 Tab 打开分组名称，清空后点勾恢复默认。 / Each Command Wand stores its own G1–G8 names. Press Tab and open Group names. Clear a name and click the check mark to reset it. Unreleased.
+310. 能量球可穿透生物并逐次衰减直击伤害。反弹沿用剩余次数，同一目标只受一次直击，只有最终撞击才会引爆。默认关闭。 / Energy Orbs can pierce living targets and retain a configurable percentage of direct damage after each pass. Reflection keeps the remaining passes. Each target takes one direct hit, and only the final impact can trigger an explosion. Piercing defaults to off. Unreleased.
+325. 战斗事件规则列表首行对齐启用开关，后续规则与右侧属性逐行对齐，底部为翻页按钮留出间距。 / Combat Event rules line up with the enable toggle and the settings below it, with space reserved for the page controls. Unreleased.
+326. 追踪弹可选允许玩家一击击落，击落时不爆炸。能量球可按间隔连发，多颗可同时蓄力和飞行。两项默认关闭。 / Players can optionally shoot down homing missiles in one hit without detonating them. Energy Orbs can fire at regular intervals while earlier orbs charge or fly. Both options default to off. Unreleased.
+327. 能量球新增发射模式。「直线（标记方向）」无需目标，沿出手时的标记面朝向发射。旧蓝图默认保留目标瞄准。 / Energy Orbs can now fire straight along the marked face without a target. Existing blueprints retain target aiming. Manual revision 378. Unreleased.
+328. 能量球可设置最大飞行时间（0.05～60 秒，默认 30 秒）。蓄力不计时，反弹后重新计算时间和距离。模块顶部分类按钮高度随界面密度调整。 / Energy Orbs have a configurable flight limit of 0.05–60 seconds, defaulting to 30 seconds. Charging takes no flight time. Deflection resets both time and distance. Module category buttons scale with UI density. Unreleased.
+329. 修复大尺寸能量球的放射光造成球心出现扇形缺口的问题。 / Fixed gaps in the center of large Energy Orbs with radial rays enabled. Unreleased.
+330. 未发布。能量球新增四种爆炸动画，可叠加落地粒子并在外观窗口预览。 / Unreleased. Energy Orb adds four blast animations with impact particles and playback in Appearance.
+331. 未发布。能量球新增粒子爆发及同步预览。 / Unreleased. Energy Orb adds Particle Burst with matching preview playback.
+332. 未发布。能量球爆炸样式选择页加入实时预览。 / Unreleased. Energy Orb now previews blast styles in the picker.
+333. 未发布。修复解除生命化后属性分页重置。 / Unreleased. Fixed the dashboard losing its property page after release.
+334. 未发布。调整 Move Set 按钮和 Alex 名称。 / Unreleased. Updated Move Set button colors and the Chinese Alex label.
+335. 未发布。新建目标感应、目标对准和战斗模块的独立索敌范围及新音轨播放半径默认为 64 格。 / Unreleased. New independent target searches and sound layers default to 64 blocks.
+336. 未发布。蓝图阵营待绑定按钮移至返回左侧，跳过与解除绑定的确认框不再暂停单人游戏。 / Unreleased. Pending blueprint factions appear beside Back. Skip and unbind confirmations no longer pause single-player worlds.
+337. 未发布。三语手册修订至 379，新建喷火模块默认开启碰撞扩散，扩散伤害仍默认关闭。 / Unreleased. Manual revision 379 updates all three languages. New Flamethrowers enable Surface spread by default and leave Spread damage off.
+338. 未发布。平面与球面能量屏障使用独立蜂窝格，动态明暗默认开启，旧屏障和预览同步更新。 / Unreleased. Flat and spherical Energy Barriers use independent cells with Animated Glow enabled by default, including in previews and existing saves.
+324. 视觉特效的六种符号在释放和预览时不再上下浮动或缩放，释放时仍会淡入淡出。 / All six Visual Effects symbols stay steady in the world and preview without bobbing or pulsing. They still fade in and out in the world. Unreleased.
+323. 新建视觉特效模块的图案颜色默认为浅蓝色（#66CCFF），已有模块和预设保留原色。 / New Visual Effects modules use light blue (#66CCFF) as the default pattern color. Existing modules and presets keep their colors. Unreleased.
+322. 能量球反弹后不再区分阵营，直击和爆炸都能伤害发射者、友方和反弹玩家。反弹时与球体重叠的玩家仅在该球离身前受到保护。 / Reflected Energy Orbs can hit their launcher, allies and the player who reflected them, both directly and through blast damage. If the orb overlaps that player when reflected, they are protected until it clears them. Unreleased.
+321. 移除斩击的掠过声。箭、枪、迫击炮和追踪弹的掠过声在飞行满 4 格后才能触发，按掠过瞬间的累计距离判定。释放声和持续飞行声不变。 / Removed flyby sounds from Slash. Arrow, Gun, Mortar and Homing now require 4 blocks of travel before a flyby sound can play. Distance is checked at the point of passage. Launch and flight sounds are unchanged. Unreleased.
+320. 服务器配置按用途分区，三种核心的模块开关按游戏内添加列表排列，附属模块禁用名单放在各组末尾。保留已有配置键和自定义值。 / Server settings are grouped by purpose. Each core lists its module toggles in the same order as the in-game module picker, followed by its disabled add-ons. Existing keys and custom values are preserved. Unreleased.
+319. 直线移动的「沿线移动」新增「跟随信号强度」，默认关闭。开启后，标记处红石和无线频道按「设定速度 × 信号强度 ÷ 15」实时调速，归零时取消行进。强制位移移至碰撞页首行。 / Linear Movement adds Scale speed with signal below Travel speed, off by default. Anchor Power and wireless channels scale speed in real time by signal strength divided by 15. Zero cancels travel. Force movement is now first on the Collision tab. Unreleased.
+318. 新建能量球默认使用暖金色球心和浅金色外层，开启放射光，发光强度为 0.4。已有模块保留原设置。 / New Energy Orbs use a warm gold core and a pale gold outer effect, with Light Rays enabled and Glow intensity set to 0.4. Existing orbs keep their settings. Unreleased.
+317. 点击能量球的「外观」直接进入实时预览编辑窗口。外观设置只在窗口内显示，返回后保留原分类和页码。 / Select Appearance to open the live Energy Orb editor directly. Appearance settings now appear only in the editor. Back returns you to your previous tab and page. Unreleased.
+316. 能量球的分类顺序调整为发射、蓄力、反弹、爆炸、外观、音效。外观紧挨音效，首次打开时显示发射。 / Energy Orb now opens on Launch by default, followed by Charge, Deflect, Blast, Appearance and Sound. Unreleased.
+315. 模块面板左下角用绿色表示运行，淡紫色表示待机，黄色提醒检查配置或运行限制，红色提示损毁或错误。标记失效时优先显示原因。 / The module dashboard uses green for active states, pale purple for standby, yellow for configuration issues or restrictions, and red for damage or errors. Invalid marks show the reason first. Unreleased.
+314. 模块面板左下角显示招式名称和已执行时间、能量球蓄力、飞行和反弹状态，以及能量球、箭矢和枪械等待目标或距离下次发射的时间。 / The dashboard shows the current move and elapsed time, Energy Orb charge, flight and deflection, and whether Energy Orb, Arrow or Gun is waiting for a target or counting down to the next shot. Unreleased.
+313. 模块管理面板在本次连接中按核心记住上次选择的模块、分类、列表和属性页，以及文件夹展开状态。重新打开时，属性页按原先的首个属性定位。 / During a session, the module dashboard remembers the selected module, category, list page, property pages and expanded folders for each core. Reopening locates the first property you were viewing, even after a layout change. Unreleased.
+312. 箭矢和枪械可在伤害页开启实体穿透，设置穿透次数和每次保留的直击伤害。每个目标只直击一次，最终撞击才引爆。生存生命核心按理论直击总伤害计费，爆炸只计一次。旧设置默认关闭穿透。 / Arrow and Gun now offer entity piercing in the Damage tab. Set the number of passes and the damage retained after each pass. Each projectile hits each target directly once and can explode only on final impact. Survival Life Cores charge for potential direct damage plus one blast. Existing weapons keep piercing off. Unreleased.
+311. 生存生命核心按能量球可造成的直击总伤害和直径计费，爆炸只计一次。旧球保留原价，直到调整直径或启用穿透。 / Survival Life Cores price Energy Orbs by potential direct damage and diameter, counting the blast once. Existing orbs keep their previous cost until resized or piercing is enabled. Unreleased.
+308. 直线移动可选自行索敌或关联目标感应器。指挥棒的目的地与攻击目标分别计时，移动途中可以重新指定集火目标。 / Linear Movement can acquire its own target or use a linked Target Sensor. Command Wand destinations and targets have independent timers, so you can redirect fire while moving. Unreleased.
 
-0.1.600 开发快照按指定版本号收录至第 281 项。 / The 0.1.600 development snapshot includes entries through 281.
+0.1.600 开发快照按指定版本号收录至第 297 项。 / The 0.1.600 development snapshot includes entries through 297.
+
+0.1.607 本地测试包收录至第 304 项。 / The 0.1.607 local test build includes entries through 304.
+0.1.608 本地测试包收录至第 306 项。 / The 0.1.608 local test build includes entries through 306.
+0.1.609 本地测试包收录至第 308 项。 / The 0.1.609 local test build includes entries through 308.
+0.1.610 本地测试包收录至第 324 项。 / The 0.1.610 local test build includes entries through 324.
+0.1.611 本地测试包收录至第 329 项。 / The 0.1.611 local test build includes entries through 329.
+0.1.612 本地测试包收录至第 331 项。 / The 0.1.612 local test build includes entries through 331.
+0.1.613 本地测试包收录至第 336 项。 / The 0.1.613 local test build includes entries through 336.
+0.1.614 本地测试包收录至第 338 项。 / The 0.1.614 local test build includes entries through 338.

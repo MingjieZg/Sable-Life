@@ -20,6 +20,11 @@ public final class EffectPreview {
     private final VirtualModule module;
     private int last=-1;
     private long start;
+    private ShieldGrid shieldGrid;
+    private SphericalShield sphereShape;
+    private SphericalShieldGeometry sphere;
+    private double sphereRadius;
+    private float shieldRadius;
     private DeployableShieldGeometry shield;
     private final int color;
 
@@ -42,13 +47,13 @@ public final class EffectPreview {
                 case 8 -> {
                     var text=PatternVisual.SYMBOLS.get((int)module.value("visualSymbol"));
                     g.pose().pushPose();
-                    g.pose().translate(cx,cy+Math.sin(time*4)*3,0);
+                    g.pose().translate(cx,cy,0);
                     g.pose().scale(2,2,1);
                     g.drawCenteredString(font,text,0,-4,0xff000000|color);
                     g.pose().popPose();
                 }
                 case SpriteVisual.PATTERN -> sprite(g,cx,cy,height,time);
-                default -> geometry(g,index,cx,cy,height,time);
+                default -> geometry(g,index,cx,cy,width,height,time);
             }
             if (distortion) g.fill(x,y,x+font.width(name)+10,y+15,0xd0131621);
             g.drawString(font,name,x+5,y+4,0xffd9c4ed,false);
@@ -142,11 +147,33 @@ public final class EffectPreview {
         }
     }
 
-    private void geometry(GuiGraphics g,int index,int cx,int cy,int height,double time) {
+    private double shieldProgress(double time) {
+        double travel = ShieldVisualPacket.transitionTicks(module.value("visualSpeed")) / 20d;
+        double cycle = 2*travel+1.3;
+        double phase = (time+.08) % cycle;
+        return Math.min(1, Math.min(phase,cycle-phase)/travel);
+    }
+
+    private void geometry(GuiGraphics g,int index,int cx,int cy,int panelWidth,int height,double time) {
         List<PatternGeometry.Stroke> strokes;
         if (index==ShieldVisualPacket.MODULE_PATTERN) {
-            if (shield==null) shield=new DeployableShieldGeometry(1);
-            strokes=shield.strokes(.55-.45*Math.cos(time*3));
+            var grid = ShieldGrid.from(module);
+            float radius = (float)module.value("visualSize");
+            if (shield==null || !java.util.Objects.equals(grid,shieldGrid) || radius!=shieldRadius) {
+                shieldGrid=grid;
+                shieldRadius=radius;
+                shield=grid==null ? new DeployableShieldGeometry(radius) : new DeployableShieldGeometry(grid);
+            }
+            strokes=shield.strokes(shieldProgress(time));
+        } else if(index==SphericalShield.PATTERN){
+            var shape=SphericalShield.from(module);
+            double radius=module.legacyDome()?1:module.value("sphereRadius");
+            if(sphere==null || !java.util.Objects.equals(shape,sphereShape) || sphereRadius!=radius) {
+                sphereShape=shape;
+                sphereRadius=radius;
+                sphere=new SphericalShieldGeometry(radius,shape);
+            }
+            strokes=sphere.strokes(shieldProgress(time));
         } else strokes=PatternGeometry.strokes(index-2,(time*20)%42,42,module.value("visualSpeed"),1);
         if (strokes.isEmpty()) return;
         g.flush();
@@ -157,17 +184,30 @@ public final class EffectPreview {
             var buffer=Tesselator.getInstance().begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
             var pose=g.pose().last().pose();
             float scale=height*.39F;
+            if (index==ShieldVisualPacket.MODULE_PATTERN) {
+                scale=shieldGrid==null ? scale/shieldRadius
+                        : Math.min(panelWidth*.84F/shieldGrid.width(),height*.8F/shieldGrid.height());
+            }
+            if(index==SphericalShield.PATTERN && module.legacyDome())cy+=Math.round(scale*.24f);
+            if(index==SphericalShield.PATTERN && !module.legacyDome()){
+                double half=Math.toRadians(sphereShape.arc()/2);
+                double extent=Math.sin(Math.min(Math.PI/2,half));
+                scale=(float)(height*.43/(sphereRadius*extent));
+                cy+=(int)(scale*sphereRadius*.45*(1+Math.cos(half)));
+            }
             // The fracture mesh uses the marked wall's downward Y axis. Its X axis also
             // points left when viewed from outside. Keep depth skew in screen space.
-            boolean fracture = index == 4;
-            float scaleY = fracture ? scale : -scale;
+            boolean downwardY = index == 4 || index==ShieldVisualPacket.MODULE_PATTERN;
+            float scaleY = downwardY ? scale : -scale;
+            boolean barrier = index==ShieldVisualPacket.MODULE_PATTERN || index==SphericalShield.PATTERN;
+            double phase = PatternGeometry.glowPhase(barrier && module.value("shieldGlow")==1,time*20,module.value("visualSpeed"));
             for (var s:strokes) {
                 float x1=cx+scale*project(s.a(),index),x2=cx+scale*project(s.b(),index);
                 float y1=cy+scaleY*vertical(s.a(),index),y2=cy+scaleY*vertical(s.b(),index);
                 double length=Math.max(.01,Math.hypot(x2-x1,y2-y1));
-                float width=(float)(Math.max(.65,s.width()*scale)/length);
+                float width=(float)(Math.max(.65,s.width()*scale*(barrier?.5:1))/length);
                 float dx=(y2-y1)*width,dy=(x1-x2)*width;
-                int rgba=(Math.clamp(Math.round(s.alpha()*255),0,255)<<24)|color;
+                int rgba=(Math.clamp(Math.round(s.alphaAt(phase)*255),0,255)<<24)|color;
                 buffer.addVertex(pose,x1-dx,y1-dy,0).setColor(rgba);
                 buffer.addVertex(pose,x2-dx,y2-dy,0).setColor(rgba);
                 buffer.addVertex(pose,x2+dx,y2+dy,0).setColor(rgba);
@@ -178,11 +218,12 @@ public final class EffectPreview {
     }
 
     private static float vertical(Vec3 v,int index){
-        return (float)(index==20 ? .43*v.y+.90*v.z-.24 : v.y);
+        return (float)(index==20 ? .43*v.y+.90*v.z : v.y);
     }
     private static float project(Vec3 v,int index) {
         if (index==15 || index==18 || index==19) return (float)(v.z-1.5+.32*v.x);
         if(index==20)return (float)v.x;
+        if (index == ShieldVisualPacket.MODULE_PATTERN) return (float)v.x;
         if (index == 4) return (float)(-v.x + .25*v.z);
         return (float)(index==5 ? v.z-1.3+.2*v.x : v.x+.25*v.z);
     }

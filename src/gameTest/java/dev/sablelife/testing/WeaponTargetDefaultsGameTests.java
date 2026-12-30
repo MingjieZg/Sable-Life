@@ -44,8 +44,12 @@ public final class WeaponTargetDefaultsGameTests {
             test.assertTrue(VirtualModule.load(legacy).value(key) == 0 && ModulePreset.create(legacy).value(key) == 0,
                     type + " lost the historical player-only fallback");
         }
-        for (String type : List.of("sensor", "navigation", "auto_facing", "linear_movement")) {
-            test.assertTrue(modules.add(type).value("target") == 0, type + " inherited the weapon default");
+        for (String type : List.of("sensor", "navigation", "auto_facing", "linear_movement", "mob_model", "altitude_control")) {
+            var module = modules.add(type);
+            test.assertTrue(module.value("target") == ModuleTargets.OWNER_CHOICES.indexOf("all"), type + " fresh target filter");
+            var legacy = module.save();
+            legacy.getCompound("Settings").remove("target");
+            test.assertTrue(VirtualModule.load(legacy).value("target") == 0, type + " lost legacy player-only filter");
         }
         test.succeed();
     }

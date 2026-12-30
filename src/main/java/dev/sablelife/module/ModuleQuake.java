@@ -79,7 +79,7 @@ public final class ModuleQuake {
         java.util.function.Function<LivingEntity, Vec3> point = target -> ModuleTargets.attackFeet(level, heart, m, target, aim);
         java.util.function.Predicate<LivingEntity> eligible = target -> eligible(target, m)
                 && withinDetectionRange(m, origin, point.apply(target));
-        var order = ModuleTargets.comparator(heart, target -> point.apply(target).distanceToSqr(origin));
+        var order = ModuleTargets.comparator(heart, m, target -> point.apply(target).distanceToSqr(origin));
         java.util.function.Function<LivingEntity, T> cast = target ->
                 ModuleTargets.attackVisible(level, heart, m, sightOrigin, target, aim) ? result.apply(target) : null;
         return ModuleTargets.attackResults(level, heart, m, bounds, eligible, order, cast, aim, multiple, remember);

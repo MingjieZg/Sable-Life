@@ -56,6 +56,13 @@ public final class ServerConfigGameTests {
         var reloaded = new TomlParser().parse(new com.electronwill.nightconfig.toml.TomlWriter().writeToString(config));
         h.assertTrue(SableLifeServerConfig.LOADER_SPEC.isCorrect(reloaded) && config.valueMap().equals(reloaded.valueMap()),
                 "Writing and reloading changed the upgraded config");
+        var organized = ServerConfigSpacing.format(new com.electronwill.nightconfig.toml.TomlWriter().writeToString(config));
+        var parsed = new TomlParser().parse(organized);
+        h.assertTrue(SableLifeServerConfig.LOADER_SPEC.isCorrect(parsed) && parsed.valueMap().equals(config.valueMap()),
+                "Catalog headings caused a config correction or changed values");
+        h.assertTrue(organized.equals(ServerConfigSpacing.format(organized)), "Full config changed on reload");
+        parsed.set("maximumModulesPerCreature", 9999);
+        h.assertTrue(!SableLifeServerConfig.LOADER_SPEC.isCorrect(parsed), "Layout hid an invalid limit");
         h.assertTrue(reloaded.getInt("maximumModulesPerCreature") == 128, "Upgrade overwrote the configured module limit");
         reloaded.remove("maximumModulesPerCreature");
         SableLifeServerConfig.LOADER_SPEC.correct(reloaded);
@@ -82,6 +89,26 @@ public final class ServerConfigGameTests {
                     && Boolean.valueOf(saved).equals(reloaded.get("allowCoreRemoteWithUnsupportedClaims")),
                     "Saving/reloading or repeated correction reset saved " + saved);
         }
+        h.succeed();
+    }
+
+    @GameTest(template="combat",batch="server_config_spacing")
+    public static void CoreCatalogPreservesOverrides(GameTestHelper h) {
+        String source = "enableWildEncounters = false\nmaximumModulesPerCreature = 256\n";
+        for (String core : java.util.List.of("redstoneCore", "heartCore", "survivalHeartCore")) {
+            source += "[modules." + core + "]\narmor = false\n# Keep this note\nlaser = false # custom\n"
+                    + "disabledAddonModules = [\n  \"example:test\"\n]\narrow = true\nsensor = false\n"
+                    + "[modules." + core + ".messageDisplay]\nallowTitle = false\n";
+        }
+        String sorted = ServerConfigSpacing.format(source);
+        var parser = new TomlParser();
+        h.assertTrue(parser.parse(source).valueMap().equals(parser.parse(sorted).valueMap()), "Changed settings");
+        h.assertTrue(sorted.equals(ServerConfigSpacing.format(sorted)), "Reload changed the layout");
+        h.assertTrue(sorted.indexOf("maximumModules") < sorted.indexOf("enableWild"), "Global settings order");
+        h.assertTrue(sorted.indexOf("[modules.survival") < sorted.indexOf("[modules.redstone"), "Core order");
+        String expected = "# --- Signal ---\nsensor = false\n\n# --- Attack ---\narrow = true\n"
+                + "# Keep this note\nlaser = false # custom\n\n# --- Function ---\narmor = false\n\n# --- Add-ons ---";
+        h.assertTrue(sorted.split(java.util.regex.Pattern.quote(expected), -1).length == 4, "Missing core groups or comments");
         h.succeed();
     }
 

@@ -25,12 +25,18 @@ final class DeployableShieldState {
     private PatternVisual visual;
     private long openedAt;
     private int revision;
+    private SphericalShield sphere;
+
+    boolean matches(VirtualModule module) {
+        return visual==null || visual.pattern()==(int)module.value("shockPattern")-2;
+    }
 
     void hold(ServerLevel level, HeartBlockEntity core, VirtualModule module, long now) {
         var current = currentVisual(core, module);
         if (visual == null) openedAt = now;
         var hold = new ShieldVisualPacket(current, ShieldVisualPacket.Phase.HOLD);
-        if (!hold.valid()) {
+        sphere=SphericalShield.held(module)?SphericalShield.from(module):null;
+        if (!(sphere==null ? hold.valid() : current.valid())) {
             close(level);
             return;
         }
@@ -39,16 +45,25 @@ final class DeployableShieldState {
         var sync = opened ? new ShieldVisualPacket(current, ShieldVisualPacket.Phase.SYNC) : hold;
         var close = new ShieldVisualPacket(current, ShieldVisualPacket.Phase.CLOSE);
         for (var player : level.players()) {
-            if (!canReceive(player)) continue;
+            if (!connected(player) || sphere==null && !canReceive(player)) continue;
             var viewer = viewers.get(player);
             if (!inRange(level, player, current)) {
-                if (viewer != null) PacketDistributor.sendToPlayer(player, close);
+                if (viewer != null) sendClose(player,close);
                 continue;
             }
             if (viewer != null) viewer.seen = now;
             if ((viewer == null || now - viewer.sent >= HEARTBEAT_TICKS) && VisualBudget.allow(player, 1)) {
                 boolean known = viewer != null && now - viewer.sent < ShieldVisualPacket.LEASE_TICKS;
-                PacketDistributor.sendToPlayer(player, known ? hold : sync);
+                if(sphere==null)send(player, known ? hold : sync, module);
+                else if(NetworkRegistry.hasChannel(player.connection,SphericalShield.State.TYPE.id()))
+                    PacketDistributor.sendToPlayer(player,new SphericalShield.State(
+                            new SphericalShield.Packet(current,sphere),known?hold.phase():sync.phase()));
+                else if(!known) {
+                    // Older peers only understand a timed effect. Never stack a birth on each heartbeat.
+                    if(NetworkRegistry.hasChannel(player.connection,SphericalShield.Packet.TYPE.id()))
+                        PacketDistributor.sendToPlayer(player,new SphericalShield.Packet(current,sphere));
+                    else PacketDistributor.sendToPlayer(player,current);
+                }
                 if (viewer == null) {
                     viewer = new Viewer();
                     viewers.put(player, viewer);
@@ -78,23 +93,51 @@ final class DeployableShieldState {
             var close = new ShieldVisualPacket(visual, ShieldVisualPacket.Phase.CLOSE);
             // Release messages must survive visual-budget exhaustion.
             for (var player : level.players())
-                if (viewers.containsKey(player) && canReceive(player)) PacketDistributor.sendToPlayer(player, close);
+                if (viewers.containsKey(player)) sendClose(player,close);
         }
         visual = null;
         viewers.clear();
     }
 
     static void preview(ServerPlayer player, HeartBlockEntity core, VirtualModule module) {
+        if (!connected(player))return;
+        if(SphericalShield.held(module)){
+            var effect=PatternVisual.create(core,module,null,UUID.randomUUID());
+            if(effect.valid() && inRange(player.serverLevel(),player,effect) && VisualBudget.allow(player,1))
+                PacketDistributor.sendToPlayer(player,new SphericalShield.State(
+                        new SphericalShield.Packet(effect,SphericalShield.from(module)),ShieldVisualPacket.Phase.PREVIEW));
+            return;
+        }
         if (!canReceive(player)) return;
         var visual = PatternVisual.create(core, module, null, UUID.randomUUID());
         var preview = new ShieldVisualPacket(visual, ShieldVisualPacket.Phase.PREVIEW);
         if (preview.valid() && inRange(player.serverLevel(), player, visual) && VisualBudget.allow(player, 1))
-            PacketDistributor.sendToPlayer(player, preview);
+            send(player, preview, module);
+    }
+
+    private static void send(ServerPlayer player, ShieldVisualPacket packet, VirtualModule module) {
+        var grid = ShieldGrid.from(module);
+        if (grid != null && NetworkRegistry.hasChannel(player.connection, ShieldGrid.Packet.TYPE.id()))
+            PacketDistributor.sendToPlayer(player, new ShieldGrid.Packet(packet, grid));
+        else PacketDistributor.sendToPlayer(player, packet);
+    }
+
+    private void sendClose(ServerPlayer player,ShieldVisualPacket close) {
+        if (!connected(player))return;
+        if(sphere==null){
+            if(canReceive(player))PacketDistributor.sendToPlayer(player,close);
+        } else if(NetworkRegistry.hasChannel(player.connection,SphericalShield.State.TYPE.id()))
+            PacketDistributor.sendToPlayer(player,new SphericalShield.State(
+                    new SphericalShield.Packet(close.visual(),sphere),close.phase()));
+    }
+
+    private static boolean connected(ServerPlayer player) {
+        return player.connection!=null && player.connection.getConnection().isConnected();
     }
 
     private static boolean canReceive(ServerPlayer player) {
         var listener = player.connection;
-        return listener != null && listener.getConnection().isConnected()
+        return connected(player)
                 && NetworkRegistry.hasChannel(listener, ShieldVisualPacket.TYPE.id());
     }
 

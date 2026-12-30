@@ -37,12 +37,18 @@ public final class ModuleBlast {
         tag.putFloat("Damage", (float) module.value("blastDamage"));
         tag.putFloat("Radius", (float) module.value("blastRadius"));
         tag.putBoolean("Blocks", module.value("blastBlocks") == 1);
-        if (module.type().equals("homing")) {
+        if (module.type().equals("energy_orb")) tag.putFloat("OrbPush", (float)module.value("orbKnockback"));
+        if (module.type().equals("homing") || module.type().equals("energy_orb")) {
             tag.putString("Sound", module.text("blastSound")); tag.put("SoundTimeline",module.soundTimeline("blastSound").save());tag.putUUID("SoundOwner",module.id());
             tag.putFloat("SoundVolume", (float)module.value("blastSoundVolume"));
             tag.putFloat("SoundRadius", (float)module.value("blastSoundRadius"));
         }
-        if(module.type().equals("mortar"))tag.put("ImpactVisual",dev.sablelife.module.ImpactVisual.of(module,module.value("blastRadius")).save());
+        if (dev.sablelife.module.OrbParticleBurst.selected(module)) {
+            tag.putFloat("BurstRadius",dev.sablelife.module.OrbParticleBurst.radiusOf(module));
+            tag.putInt("BurstTicks",(int)module.value("blastDuration"));
+            tag.putInt("BurstCount",(int)module.value("blastParticleCount"));
+        }
+        if(module.type().equals("mortar") || module.type().equals("energy_orb"))tag.put("ImpactVisual",dev.sablelife.module.ImpactVisual.of(module,module.value("blastRadius")).save());
         return tag;
     }
     public static void configure(Entity arrow, VirtualModule module) { var tag=settings(module);if(arrow.getPersistentData().contains(ModuleDamage.ATTACK_NAME))tag.putString(ModuleDamage.ATTACK_NAME,arrow.getPersistentData().getString(ModuleDamage.ATTACK_NAME));arrow.getPersistentData().put(KEY, tag); }
@@ -51,6 +57,14 @@ public final class ModuleBlast {
         if(arrow.getPersistentData().contains(ModuleDamage.ATTACK_NAME))tag.putString(ModuleDamage.ATTACK_NAME,arrow.getPersistentData().getString(ModuleDamage.ATTACK_NAME));
         arrow.getPersistentData().put(KEY,tag);
     }
+    static void terminalArrowHit(ServerLevel world,ModuleArrow arrow,net.minecraft.world.phys.EntityHitResult hit) {
+        var tag=arrow.getPersistentData().getCompound(KEY);
+        if (!tag.getBoolean("Enabled") || tag.getBoolean("Spent")) return;
+        tag.putBoolean("Spent",true);
+        tag.putUUID("EffectVictim",hit.getEntity().getUUID());
+        explode(world,arrow,hit.getLocation(),tag);
+    }
+
     public static void impact(ProjectileImpactEvent event) {
         if (event.isCanceled() || !(event.getEntity().level() instanceof ServerLevel world)
                 || !(event.getRayTraceResult() instanceof BlockHitResult hit)) return;
@@ -73,9 +87,15 @@ public final class ModuleBlast {
         var owner=source!=null && source.getPersistentData().hasUUID("SableLifeAttackOwner") ? source.getPersistentData().getUUID("SableLifeAttackOwner") : null;
         for (var victim : dev.sablelife.module.ModuleTargets.damageQuery(world,owner, new AABB(point, point).inflate(radius),
                 e -> e.isAlive() && !e.isSpectator() && !(e instanceof Player p && p.isCreative()))) {
+            if (source instanceof ModuleShot shot && shot.protectsFromBlast(victim)) continue;
             var box = victim.getBoundingBox();
             var nearest = new Vec3(Math.clamp(point.x, box.minX, box.maxX), Math.clamp(point.y, box.minY, box.maxY), Math.clamp(point.z, box.minZ, box.maxZ));
             if (nearest.distanceToSqr(point) > radius * radius) continue;
+            if (tag.getFloat("OrbPush") > 0 && !victim.isSpectator()) {
+                var impulse = box.getCenter().subtract(point).normalize().scale(tag.getFloat("OrbPush"));
+                victim.push(impulse.x, impulse.y, impulse.z);
+                victim.hurtMarked = true;
+            }
             // The warning sphere defines the full area of effect, including its edge.
             // A floor/sublevel voxel must not erase the advertised blast damage.
             if ((damage == 0 || ModuleDamage.hurt(victim, tag.contains(ModuleDamage.ATTACK_NAME)?ModuleDamage.named(ModuleDamage.blast(world, source),tag.getString(ModuleDamage.ATTACK_NAME)):ModuleDamage.blast(world, source), damage))
@@ -87,13 +107,16 @@ public final class ModuleBlast {
             @Override public boolean shouldDamageEntity(Explosion explosion, Entity entity) { return false; }
             @Override public float getKnockbackMultiplier(Entity entity) { return 0; }
         };
-        var interaction = tag.getBoolean("Blocks") && allowsTerrainBreaking(world, source, owner)
+        var interaction = tag.getBoolean("Blocks") && allowsTerrainBreaking(world, source, source instanceof ModuleShot shot ? shot.attackOwner() : owner)
                 ? Level.ExplosionInteraction.TNT : Level.ExplosionInteraction.NONE;
         if(visual.custom()){
             // Keep the native server explosion/protection hooks, suppress its client explosion packet.
             world.explode(source,null,calculator,point.x,point.y,point.z,radius/2,false,interaction,false,net.minecraft.core.particles.ParticleTypes.EXPLOSION,net.minecraft.core.particles.ParticleTypes.EXPLOSION_EMITTER,net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE);
             if(!tag.contains("Sound"))world.playSound(null,point.x,point.y,point.z,net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE.value(),net.minecraft.sounds.SoundSource.BLOCKS,4,(1+(world.random.nextFloat()-world.random.nextFloat())*.2F)*.7F);
-            visual.emit(world,point);
+            if (tag.contains("BurstCount")) {
+                new dev.sablelife.module.OrbParticleBurst(point,tag.getFloat("BurstRadius"),tag.getInt("BurstTicks"),
+                        tag.getInt("BurstCount"),visual.particles()).send(world);
+            } else visual.emit(world,point);
         }else world.explode(source,null,calculator,point.x,point.y,point.z,radius/2,false,
                 interaction,
                 net.minecraft.core.particles.ParticleTypes.EXPLOSION, net.minecraft.core.particles.ParticleTypes.EXPLOSION_EMITTER,

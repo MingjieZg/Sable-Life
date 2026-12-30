@@ -68,6 +68,10 @@ public final class SummonTargetCache {
     }
 
     UUID select(UUID current, Vec3 origin, double range, boolean reselect, HeartBlockEntity sightSource) {
+        return select(current, origin, range, reselect, sightSource, null);
+    }
+
+    UUID select(UUID current, Vec3 origin, double range, boolean reselect, HeartBlockEntity sightSource, VirtualModule module) {
         double rangeSquared = range * range;
         var old = point(current);
         if (!reselect && old != null && old.distanceToSqr(origin) <= rangeSquared) {
@@ -77,24 +81,25 @@ public final class SummonTargetCache {
         if (!reselect && sightSource != null) return null;
 
         UUID chosen = null;
-        int bestRank = Integer.MAX_VALUE;
+        var order = ModuleTargets.order(policyOwner, module);
+        LivingEntity previous = null;
         double bestDistance = rangeSquared;
         double bestDamage = 0;
         boolean prioritizeDamage = reselect && !damageScores.isEmpty()
-                && policyOwner != null && policyOwner.relations().targetDamagePriority();
+                && order.core() != null && policyOwner.relations().targetDamagePriority();
         for (var entry : centers.entrySet()) {
             UUID id = entry.getKey();
             if (point(id) == null) continue;
             double distance = entry.getValue().distanceToSqr(origin);
             if (distance > rangeSquared) continue;
             var candidate = entities.get(id);
-            int rank = ModuleTargets.rank(policyOwner, candidate);
+            int rank = previous == null ? 0 : order.compare(candidate, previous);
             double damage = prioritizeDamage ? damageScores.getOrDefault(id, 0.0) : 0;
             if (chosen != null && (damage < bestDamage || damage == bestDamage
-                    && (rank > bestRank || rank == bestRank && distance >= bestDistance))) continue;
+                    && (rank > 0 || rank == 0 && distance >= bestDistance))) continue;
             if (!visible(sightSource, origin, candidate)) continue;
             bestDistance = distance;
-            bestRank = rank;
+            previous = candidate;
             bestDamage = damage;
             chosen = id;
         }

@@ -11,6 +11,46 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DeployableShieldGeometryTest {
     @Test
+    void gridFitsItsBoundsAndBudget() {
+        for (float w : new float[]{1,1.1f,2,4,16,32,64})
+            for (float h : new float[]{1,1.1f,2,4,16,32,64})
+                for (float side : new float[]{.1f,.5f,1,4}) {
+                    var mesh = new DeployableShieldGeometry(new ShieldGrid(w,h,side,ShieldGrid.Expansion.RADIAL));
+                    var lines = mesh.strokes(1);
+                    assertSame(lines,mesh.strokes(1));
+                    assertFalse(lines.isEmpty());
+                    assertTrue(lines.size() <= 252);
+                    for(int i=0;i<lines.size();i+=6)
+                        for(int j=0;j<6;j++)assertEquals(lines.get(i+j).b(),lines.get(i+(j+1)%6).a());
+                    assertEquals(lines.size(),edgePositions(lines).size());
+                    for (var line : lines) {
+                        for (var p : List.of(line.a(),line.b())) {
+                            assertTrue(Math.abs(p.x) <= w/2 + 1e-6 && Math.abs(p.y) <= h/2 + 1e-6);
+                        }
+                        assertTrue(line.a().distanceTo(line.b()) > 0);
+                    }
+                }
+    }
+
+    @Test
+    void gridRevealsInFaceCoordinates() {
+        for (var mode : ShieldGrid.Expansion.values()) {
+            var mesh = new DeployableShieldGeometry(new ShieldGrid(8,8,.5f,mode));
+            assertTrue(mesh.strokes(0).isEmpty());
+            var early = mesh.strokes(.15);
+            assertTrue(!early.isEmpty() && early.size()<mesh.strokes(1).size());
+            double x=early.stream().mapToDouble(e->Math.abs(e.a().x)).max().orElseThrow();
+            double y=early.stream().mapToDouble(e->Math.abs(e.a().y)).max().orElseThrow();
+            switch (mode) {
+                case HORIZONTAL -> assertTrue(y>x);
+                case VERTICAL -> assertTrue(x>y);
+                case BOTTOM_UP -> assertTrue(early.stream().allMatch(e->e.a().y>0));
+                case RADIAL -> assertTrue(x<2 && y<2);
+            }
+        }
+    }
+
+    @Test
     void largerShieldAddsClosedCellsOnTheSameLattice() {
         var small = DeployableShieldGeometry.strokes(1, 2);
         var large = DeployableShieldGeometry.strokes(1, 3);
@@ -18,7 +58,7 @@ class DeployableShieldGeometryTest {
         assertEquals(31, boundedFaces(large));
         assertTrue(edgePositions(large).containsAll(edgePositions(small)));
         for (var line : large) {
-            assertEquals(.5, line.a().distanceTo(line.b()), 1e-9);
+            assertEquals(.5*DeployableShieldGeometry.INSET, line.a().distanceTo(line.b()), 1e-9);
         }
     }
 
@@ -60,13 +100,29 @@ class DeployableShieldGeometryTest {
                 assertTrue(line.width() > 0 && line.alpha() > 0 && line.alpha() <= 1);
             }
         }
-        assertEquals(73, boundedFaces(DeployableShieldGeometry.strokes(1, 32)));
+        assertEquals(37, boundedFaces(DeployableShieldGeometry.strokes(1, 32)));
         assertTrue(DeployableShieldGeometry.strokes(1, .09).isEmpty());
         assertTrue(DeployableShieldGeometry.strokes(1, 33).isEmpty());
         assertTrue(DeployableShieldGeometry.strokes(1, Double.POSITIVE_INFINITY).isEmpty());
         assertTrue(DeployableShieldGeometry.strokes(Double.NaN, 2).isEmpty());
         assertTrue(DeployableShieldGeometry.strokes(-.1, 2).isEmpty());
         assertTrue(DeployableShieldGeometry.strokes(1.1, 2).isEmpty());
+    }
+
+    @Test void cellGlowIsUniformAndCanBeDisabled() {
+        for(var mesh : List.of(new DeployableShieldGeometry(3).strokes(1),
+                new DeployableShieldGeometry(new ShieldGrid(4,4,.5f,ShieldGrid.Expansion.BOTTOM_UP)).strokes(1),
+                new SphericalShieldGeometry(3,new SphericalShield(180,.5f)).strokes(1),
+                new SphericalShieldGeometry(3,new SphericalShield(360,.5f)).strokes(1))) {
+            var start=mesh.getFirst();
+            assertEquals(.9f,start.alphaAt(PatternGeometry.glowPhase(false,10,1)));
+            assertNotEquals(start.alphaAt(0),start.alphaAt(.5));
+            assertTrue(mesh.stream().anyMatch(line->line.cellPhase()!=start.cellPhase()));
+            for(var line:mesh){
+                assertEquals(start.cellPhase(),line.cellPhase());
+                if(line.b().equals(start.a()))break;
+            }
+        }
     }
 
     private static Set<Set<Vec3>> edgePositions(List<PatternGeometry.Stroke> strokes) {
@@ -81,7 +137,8 @@ class DeployableShieldGeometryTest {
             vertices.add(stroke.a());
             vertices.add(stroke.b());
         }
-        // Euler's formula for this connected planar grid, excluding the outside face.
-        return strokes.size() - vertices.size() + 1;
+        // Independent closed hexagons have six distinct vertices apiece.
+        assertEquals(strokes.size(),vertices.size());
+        return vertices.size()/6;
     }
 }

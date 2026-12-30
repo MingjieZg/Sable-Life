@@ -8,6 +8,11 @@ public final class SurfaceFieldSettings {
         return module.type().equals("visual_shockwave") && module.value("shockPattern") == ShieldVisualPacket.MODULE_PATTERN;
     }
     public static boolean visible(VirtualModule m,String key){
+        if (m.type().equals("energy_orb") && !ModuleFields.selfTargeting(m)
+                && switch (key) {
+                    case "target", "targetRange", "lineOfSight", "orbTracking" -> true;
+                    default -> false;
+                }) return false;
         if (key.equals("lineOfSight")) return switch (m.type()) {
             case "mortar" -> m.value("aimMode") == 1;
             case "arrow", "gun", "slash" -> m.value("shotAim") == 1;
@@ -23,6 +28,13 @@ public final class SurfaceFieldSettings {
             if(List.of("filterColor","filterStrength","filterFadeIn","filterFadeOut").contains(key))return m.value("filterEnabled")==1;
             boolean patternEnabled = m.value("shockWaveEnabled") == 1;
             boolean shield = isDeployableShield(m);
+            if(key.equals("shockInterval") && SphericalShield.held(m))return false;
+            if (key.startsWith("sphere")) return patternEnabled && m.value("shockPattern")==SphericalShield.PATTERN;
+            if (key.equals("visualSize") && m.value("shockPattern")==SphericalShield.PATTERN) return false;
+            if (key.equals("shieldGlow")) return patternEnabled && (shield || m.value("shockPattern")==SphericalShield.PATTERN);
+            if (key.startsWith("shield"))
+                return patternEnabled && shield && (key.equals("shieldLayout") || m.value("shieldLayout")==0);
+            if (shield && key.equals("visualSize")) return patternEnabled && m.value("shieldLayout")==1;
             if (key.equals("shockPattern")) return patternEnabled;
             if(key.equals("visualTrailScope"))return patternEnabled && m.value("shockPattern")==17;
             if(m.value("shockPattern")==17 && List.of("visualPlacement","visualStart","visualSize").contains(key))return false;

@@ -9,6 +9,9 @@ import dev.sablelife.SableLife;
 import dev.sablelife.compat.sable.SableBodyProbe;
 import dev.sablelife.heart.HeartBlockEntity;
 import dev.sablelife.item.CommandWandItem;
+import dev.sablelife.item.WandFleet;
+import dev.sablelife.module.ModuleLinearMovement;
+import dev.sablelife.module.VirtualModule;
 import dev.sablelife.item.CommandWandItem.Input;
 import dev.sablelife.item.CommandWandItem.Operation;
 import dev.sablelife.module.CommandTarget;
@@ -140,5 +143,229 @@ public final class CommandWandLifeGameTests {
         } finally {
             buffer.release();
         }
+    }
+    @GameTest(template="combat",batch="fleet_roundtrip")
+    public static void fleetRoundTrip(GameTestHelper h) {
+        var wand=new ItemStack(SableLife.COMMAND_WAND.get());
+        var original=new net.minecraft.nbt.CompoundTag();
+        original.putUUID("Core",java.util.UUID.randomUUID());
+        original.putString("Dimension","minecraft:overworld");
+        CustomData.update(DataComponents.CUSTOM_DATA,wand,t->t.put("SableLifeCommandCore",original));
+        var rows=WandFleet.read(wand);
+        h.assertTrue(rows.size()==1 && !rows.getFirst().getBoolean("Off") && CommandWandItem.enabledModulesMask(wand)==15,"legacy defaults");
+        var buf=new RegistryFriendlyByteBuf(Unpooled.buffer(),h.getLevel().registryAccess());
+        try {
+            var rename=new WandFleet.Rename(0,rows.hashCode(),8,"组".repeat(24));
+            WandFleet.Rename.CODEC.encode(buf,rename);
+            h.assertTrue(rename.equals(WandFleet.Rename.CODEC.decode(buf)),"Rename codec");
+            boolean rejected=false;
+            try { WandFleet.Rename.CODEC.encode(buf,new WandFleet.Rename(0,0,8,"z".repeat(25))); }
+            catch(io.netty.handler.codec.EncoderException expected){ rejected=true; }
+            buf.clear();
+            h.assertTrue(rejected,"Oversized name");
+            var set=new WandFleet.Request(0,rows.hashCode(),WandFleet.GROUP,0,2);
+            WandFleet.Request.CODEC.encode(buf,set);
+            h.assertTrue(WandFleet.edit(rows,WandFleet.Request.CODEC.decode(buf)) && !WandFleet.edit(rows,set),"replayed edit");
+            h.assertTrue(!WandFleet.edit(rows,new WandFleet.Request(0,rows.hashCode(),WandFleet.GROUP,0,9)),"invalid group");
+            h.assertTrue(!WandFleet.edit(rows,new WandFleet.Request(0,rows.hashCode(),WandFleet.REMOVE,8,0)),"invalid row");
+            var max=new WandFleet.Snapshot(0,rows.hashCode(),java.util.Collections.nCopies(16,new WandFleet.Info("A".repeat(128),0,1,1)));
+            WandFleet.Snapshot.CODEC.encode(buf,max);
+            h.assertTrue(max.equals(WandFleet.Snapshot.CODEC.decode(buf)) && buf.readableBytes()==0,"status packet");
+            buf.writeByte(0).writeInt(0).writeByte(17);
+            try { WandFleet.Snapshot.CODEC.decode(buf); throw new AssertionError("oversized list"); }
+            catch(IllegalArgumentException expected) {}
+        } finally {buf.release();}
+        h.succeed();
+    }
+
+    @GameTest(template="combat",batch="fleet_capacity",timeoutTicks=80)
+    public static void fullFleetOrders(GameTestHelper h) {
+        var level = h.getLevel();
+        var player = TestActors.creative(level);
+        var wand = SableLife.COMMAND_WAND.get().getDefaultInstance();
+        player.setItemInHand(InteractionHand.MAIN_HAND,wand);
+        var cores = new java.util.ArrayList<HeartBlockEntity>();
+        player.setShiftKeyDown(true);
+        for (int i=0; i<16; i++) {
+            var pos = h.absolutePos(new BlockPos(1+i%4*4, 42, 1+i/4*4));
+            placeCore(level, pos);
+            aim(player, pos.getCenter());
+            h.assertTrue(send(h,player,Operation.BIND), "binding " + i);
+            var core = assemble(h,pos);
+            h.assertTrue(core.activateForRespawn(), "activating " + i);
+            cores.add(core);
+        }
+        var extra = h.absolutePos(new BlockPos(2, 50, 3));
+        placeCore(level,extra);
+        aim(player,extra.getCenter());
+        h.assertTrue(!send(h,player,Operation.BIND) && WandFleet.read(wand).size()==16, "overflow");
+        player.setShiftKeyDown(false);
+        var ground = extra.south(6);
+        level.setBlockAndUpdate(ground,Blocks.STONE.defaultBlockState());
+        h.runAfterDelay(5,()->{
+            aim(player,ground.getCenter());
+            long before=System.nanoTime();
+            boolean accepted=send(h,player,Operation.DESTINATION);
+            System.out.println("FLEET_16_ORDER_NS " + (System.nanoTime()-before));
+            h.assertTrue(accepted, "16 waypoints");
+            for(var c:cores) {
+                var order=c.modules().commandTarget().current(level,CommandTarget.LINEAR_MOVEMENT);
+                h.assertTrue(order!=null && ground.above().equals(order.destination()), "missing waypoint");
+            }
+            var rows=WandFleet.read(wand);
+            for (int i=0; i<rows.size(); i++) rows.get(i).putInt("Group",i%8+1);
+            h.assertTrue(WandFleet.edit(rows,new WandFleet.Request(0,rows.hashCode(),WandFleet.PICK,0,8)), "G8");
+            var list=new net.minecraft.nbt.ListTag();
+            list.addAll(rows);
+            CustomData.update(DataComponents.CUSTOM_DATA,wand,t->t.put("SableLifeCommandCores",list));
+        });
+        h.runAfterDelay(12,()->{
+            var pig=net.minecraft.world.entity.EntityType.PIG.create(level);
+            pig.setPos(ground.getCenter().add(0,3,0));
+            level.addFreshEntity(pig);
+            aim(player,pig.getBoundingBox().getCenter());
+            h.assertTrue(send(h,player,Operation.ENTITY), "group command");
+            for(int i=0;i<cores.size();i++){
+                var orders=cores.get(i).modules().commandTarget();
+                h.assertTrue(pig.getUUID().equals(orders.weaponTarget(level)) == (i%8==7), "wrong G8 recipient " + i);
+                h.assertTrue(orders.current(level,CommandTarget.LINEAR_MOVEMENT).destination().equals(ground.above()), "lost destination");
+            }
+            pig.discard();
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="combat",batch="fleet_focus",timeoutTicks=60)
+    public static void twoUnitsShareFireAndMove(GameTestHelper h) {
+        var level=h.getLevel();
+        var player=TestActors.creative(level);
+        var stack=SableLife.COMMAND_WAND.get().getDefaultInstance();
+        player.setItemInHand(InteractionHand.MAIN_HAND,stack);
+        var cores=new java.util.ArrayList<HeartBlockEntity>();
+        for(int i=0;i<2;i++){
+            var pos=h.absolutePos(new BlockPos(3+i*7,40,3));
+            placeCore(level,pos);
+            aim(player,pos.getCenter());
+            player.setShiftKeyDown(true);
+            h.assertTrue(send(h,player,Operation.BIND) && send(h,player,Operation.BIND),"bind");
+            player.setShiftKeyDown(false);
+            var core=assemble(h,pos);
+            cores.add(core);
+            for(String type:List.of("sensor","gun")){
+                var m=core.modules().add(type);
+                m.anchors(List.of(dev.sablelife.module.ModuleAnchor.create(core,core.getBlockPos(),net.minecraft.core.Direction.SOUTH)));
+                m.edit("trigger",type.equals("sensor")?0:2,"");
+                m.edit("target",1,"");m.edit("radius",20,"");m.edit("targetRange",20,"");
+                m.edit("shotAim",1,"");m.edit("lineOfSight",0,"");
+            }
+            h.assertTrue(core.activateForRespawn(),"activate");
+        }
+        h.assertTrue(WandFleet.read(stack).size()==2,"duplicate binding");
+        var reload=ItemStack.parseOptional(level.registryAccess(),(net.minecraft.nbt.CompoundTag)stack.save(level.registryAccess()));
+        h.assertTrue(WandFleet.read(stack).equals(WandFleet.read(reload)),"reload");
+        player.setItemInHand(InteractionHand.MAIN_HAND,reload);
+        var base=h.absolutePos(new BlockPos(6,40,3)).getCenter();
+        var closer=net.minecraft.world.entity.EntityType.PIG.create(level);
+        var far=net.minecraft.world.entity.EntityType.PIG.create(level);
+        for(var pig:List.of(closer,far)){
+            pig.setNoAi(true);pig.setNoGravity(true);
+            pig.setPos(base.add(0,-.45,pig==closer?3:9));level.addFreshEntity(pig);
+        }
+        // Keep the focus target alive through the volley for the subsequent movement check.
+        far.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH).setBaseValue(200);
+        far.setHealth(200);
+        int[] masks={CommandTarget.TARGET_SENSOR,CommandTarget.WEAPON_TARGETING,CommandTarget.SUPPORTED_MODULES};
+        for(int i=0;i<3;i++){
+            int mask=masks[i];
+            h.runAfterDelay(5+5*i,()->{
+                aim(player,far.getBoundingBox().getCenter());
+                h.assertTrue(CommandWandItem.handle(player,Input.settings(5,mask)) && send(h,player,Operation.ENTITY),"focus "+mask);
+                for(var c:cores){
+                    var sensor=c.modules().all().get(0);
+                    var gun=c.modules().all().get(1);
+                    var target=c.modules().events().sensorTarget(c,sensor.id());
+                    h.assertTrue(target==((mask&CommandTarget.TARGET_SENSOR)!=0?far:closer),"sensor "+mask+" "+target);
+                    if (mask == CommandTarget.TARGET_SENSOR) {
+                        var move = new VirtualModule("linear_movement");
+                        move.anchors(gun.anchors());
+                        for (int mode=0; mode<=4; mode++) {
+                            move.edit("moveAim", mode, "");
+                            h.assertTrue(VirtualModule.load(move.save()).value("moveAim") == mode, "movement mode " + mode);
+                        }
+                        h.assertTrue(ModuleLinearMovement.plan(c, move) == null, "missing sensor acquired a target");
+                        move.facingSensor(sensor.id());
+                        move = VirtualModule.load(move.save());
+                        var linked = ModuleLinearMovement.plan(c, move);
+                        var point = far.getBoundingBox().getCenter();
+                        h.assertTrue(linked != null && !linked.commanded()
+                                && Math.abs(linked.goal().subtract(point).horizontalDistance()-2) < .01,
+                                "linked sensor did not use commanded target + stop distance");
+                    }
+                    var from=dev.sablelife.module.ModuleCombat.nozzle(c,gun);
+                    var dirs=dev.sablelife.module.ProjectileAim.directions(c,gun,from);
+                    var expected=((mask&CommandTarget.WEAPON_TARGETING)!=0?far:closer).getBoundingBox().getCenter().subtract(from).normalize();
+                    h.assertTrue(dirs.size()==1 && dirs.getFirst().dot(expected)>.99,"weapon "+mask+" "+dirs);
+                    if (mask == CommandTarget.SUPPORTED_MODULES) {
+                        gun.edit("trigger", 0, "");
+                        gun.edit("arrows", 1, "");
+                        new dev.sablelife.module.ModuleCombat().tick(c);
+                        gun.edit("trigger", 2, "");
+                        var shots = level.getEntitiesOfClass(dev.sablelife.attack.ModuleShot.class,
+                                net.minecraft.world.phys.AABB.ofSize(from, 1, 1, 1));
+                        h.assertTrue(shots.size() == 1 && shots.getFirst().getDeltaMovement().normalize().dot(expected) > .99,
+                                "gun failed to fire at designated target");
+                    }
+                }
+            });
+        }
+        var ground=BlockPos.containing(base.add(0,-1,7));
+        var initial=new java.util.ArrayList<Vec3>();
+        h.runAfterDelay(20,()->{
+            level.setBlockAndUpdate(ground,Blocks.STONE.defaultBlockState());
+            aim(player,ground.getCenter());
+            h.assertTrue(send(h,player,Operation.DESTINATION),"move order");
+            h.assertTrue(far.isAlive() && far.getHealth() < 200, "focus volley did not hit a surviving target");
+            for(var c:cores){
+                h.assertTrue(c.modules().events().sensorTarget(c,c.modules().all().getFirst().id())==far,"waypoint lost sensor order");
+                h.assertTrue(far.getUUID().equals(c.modules().commandTarget().weaponTarget(level)), "waypoint lost weapon target");
+                var move=TravelInterruptGameTests.movement(c,net.minecraft.core.Direction.NORTH,true);
+                c.modules().changed();
+                initial.add(dev.sablelife.module.ModuleArena.corePosition(c));
+                var plan=dev.sablelife.module.ModuleLinearMovement.plan(c,move);
+                h.assertTrue(plan!=null && plan.delta().z>0,"movement did not turn");
+            }
+        });
+        h.runAfterDelay(25, () -> {
+            aim(player, closer.getBoundingBox().getCenter());
+            h.assertTrue(send(h,player,Operation.ENTITY), "ground then target");
+            for (var c : cores) {
+                var orders = c.modules().commandTarget();
+                h.assertTrue(closer.getUUID().equals(orders.weaponTarget(level))
+                        && closer.getUUID().equals(orders.sensorTarget(level)), "retarget did not update both");
+                for (int bit : new int[]{CommandTarget.TARGET_ALIGNMENT, CommandTarget.LINEAR_MOVEMENT}) {
+                    var waypoint = orders.current(level,bit);
+                    h.assertTrue(waypoint != null && ground.above().equals(waypoint.destination())
+                            && waypoint.expires() == level.getGameTime()+95, "retarget replaced or extended waypoint");
+                }
+            }
+        });
+        h.runAfterDelay(33,()->{
+            for(int i=0;i<2;i++){
+                var after=dev.sablelife.module.ModuleArena.corePosition(cores.get(i));
+                h.assertTrue(after.z>initial.get(i).z+.2,"no movement "+after+" vs "+initial.get(i));
+            }
+            closer.discard();
+            for (var c : cores) {
+                var commands = c.modules().commandTarget();
+                h.assertTrue(commands.sensorTarget(level) == null, "removed target retained");
+                h.assertTrue(commands.current(level, CommandTarget.LINEAR_MOVEMENT) != null, "target death cancelled waypoint");
+                commands.entity(far, level.getGameTime()+20, CommandTarget.SUPPORTED_MODULES);
+                commands.destination(ground, level.getGameTime());
+                h.assertTrue(commands.current(level, CommandTarget.LINEAR_MOVEMENT).entity()==far, "waypoint expiry lost target");
+                commands.entity(far, level.getGameTime(), CommandTarget.SUPPORTED_MODULES);
+                h.assertTrue(commands.sensorTarget(level) == null && commands.current(level) == null, "expired order retained");
+            }
+            h.succeed();
+        });
     }
 }

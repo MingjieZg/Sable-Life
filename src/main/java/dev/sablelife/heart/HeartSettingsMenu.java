@@ -134,6 +134,9 @@ public final class HeartSettingsMenu extends AbstractContainerMenu {
             if (!blueprint.isEmpty()) tag.put("BlueprintFactionView", blueprint);
         }
         tag.putInt("targetPriority",heart.relations().priority());
+        tag.putInt(CoreRelations.RANDOM_MAX, heart.relations().randomMax());
+        tag.putInt(CoreRelations.RANDOM_TICKS, heart.relations().randomTicks());
+        tag.putInt("targetSort", heart.relations().targetSort());
         tag.putBoolean("targetDamagePriority", heart.relations().targetDamagePriority());
         tag.putInt("targetDamageDuration", heart.relations().targetDamageDuration());
         tag.putInt("targetDamageCooldown", heart.relations().targetDamageCooldown());

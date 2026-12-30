@@ -75,6 +75,14 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
         // Copy only the dedicated view. The dashboard can contain large unrelated module data.
         return snapshotData().getUnsafe().getCompound("PriorityTargets").copy();
     }
+    // Additional type restrictions shared by the module picker and Move Set action picker.
+    public static boolean canChooseModule(CompoundTag snapshot, String type) {
+        return switch (type) {
+            case "command" -> snapshot.getBoolean("CommandEditable");
+            case "message_display" -> messageEditable(snapshot);
+            default -> true;
+        };
+    }
     public static boolean messageEditable(CompoundTag snapshot) {
         return snapshot.contains("MessageEditable") ? snapshot.getBoolean("MessageEditable") : snapshot.getBoolean("RespawnAllowed");
     }
@@ -109,6 +117,7 @@ public final class HeartDashboardMenu extends AbstractContainerMenu {
             priority.putString("RelationStatus", priorityStatus);
             tag.put("PriorityTargets", priority);
         }
+        tag.putUUID("DashboardCore",DashboardSelection.editorKey(heart));
         if (selected != null) tag.putUUID("Selected", selected);
         if (stepReturn != null && stepReturn.module().equals(selected)) {
             tag.putUUID("StepModule", selected);

@@ -7,6 +7,7 @@ import java.util.*;
 
 /** Event-relative sound layers. Zero duration means natural completion (BGM keeps its native loop). */
 public final class SoundTimeline {
+    public static final int DEFAULT_RADIUS = 64;
     public static final int LIMIT=32, MAX_TICKS=12000;
     public record Row(UUID id,String sound,int start,float volume,float pitch,float radius,int duration,int fade,boolean enabled) {
         public Row(UUID id,String sound,int start,float volume,float pitch,float radius,int duration,boolean enabled) { this(id,sound,start,volume,pitch,radius,duration,0,enabled); }
@@ -25,7 +26,7 @@ public final class SoundTimeline {
     public boolean edit(String operation,UUID id,double value,String sound){
         if(!Double.isFinite(value))return false;
         int index=-1;for(int i=0;i<rows.size();i++)if(rows.get(i).id.equals(id)){index=i;break;}
-        if(operation.equals("add")){if(rows.size()>=LIMIT||!valid(sound))return false;rows.add(new Row(UUID.randomUUID(),sound,0,1,1,32,0,true));authored=true;revision++;return true;}
+        if(operation.equals("add")){if(rows.size()>=LIMIT||!valid(sound))return false;rows.add(new Row(UUID.randomUUID(),sound,0,1,1,DEFAULT_RADIUS,0,true));authored=true;revision++;return true;}
         if(operation.equals("clear")){rows.clear();authored=true;revision++;return true;}
         if(index<0)return false;var r=rows.get(index);
         switch(operation){

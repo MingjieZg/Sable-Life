@@ -297,9 +297,88 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
 
     private int reorderDestination=-1,reorderExpires;
     private int parameterSlots, rowPitch, detailX, inputX, applyX, detailWidth;
+    private DashboardPageMemory.View view=new DashboardPageMemory.View();
+    private boolean restoreProperties, detailReady;
+    private String currentSection="";
+
+    private void rememberProperties() {
+        if (!detailReady || last.equals(NONE) || parameters.isEmpty()) return;
+        var memory=view.modules.computeIfAbsent(last,k->new DashboardPageMemory.Properties());
+        memory.active=currentSection;
+        int first=Math.clamp(parameterPage*Math.max(1,parameterSlots),0,parameters.size()-1);
+        memory.positions.put(currentSection,new DashboardPageMemory.Position(parameters.get(first).key(),parameterPage));
+    }
+
+    private List<String> sidebarKeys() {
+        return folderRows.stream().map(row->row.header()?"folder:"+row.group():row.module().id().toString()).toList();
+    }
+
+    private void rememberSidebar() {
+        if(!selectionRestored || groupDestination!=null || !moduleQuery.isBlank()) return;
+        view.grouped=viewChosen?grouped:null;
+        view.collapsed=Set.copyOf(collapsedGroups);
+        view.selection=selected;
+        var keys=sidebarKeys();
+        int first=page*sidebarCapacity();
+        int index=keys.indexOf(selected.toString());
+        if(index>=first && index<first+sidebarCapacity()) first=index;
+        view.sidebar=first<keys.size()?new DashboardPageMemory.Position(keys.get(first),page):null;
+    }
+    private final List<Button> propertyTabs=new java.util.ArrayList<>();
+    private List<PropertyLayout.Section> visibleTabs=List.of();
+    private int propertyY=63;
+
+    private void selectPropertyTab(int index) {
+        var state=view.modules.get(selected);
+        if(state==null || index>=visibleTabs.size()) return;
+        var tab=visibleTabs.get(index);
+        if(tab.orb()==OrbSection.APPEARANCE) {
+            var module=selected();
+            if(!detailReady || !parameterEditorsEnabled || module==null || !module.type().equals("energy_orb")) return;
+            rememberProperties();
+            clearParameterFocus();
+            minecraft.setScreen(new OrbPreviewScreen(this,module));
+            return;
+        }
+        if(state.active.equals(tab.id())) return;
+        rememberProperties();
+        clearParameterFocus();
+        state.active=tab.id();
+        restoreProperties=true;
+        sync();
+    }
+
+    private void layoutPropertyTabs(VirtualModule module,PropertyLayout.Section state) {
+        int y=state==null?63:63+rowPitch+2;
+        if(propertyY!=y) {
+            propertyY=y;
+            for(int i=0;i<fields.size();i++) {
+                int top=topPos+y+i*rowPitch;
+                fields.get(i).setY(top);
+                for(var group:List.of(choices,applyButtons,rgbButtons,noneButtons,soundFolders,vanillaFolders,outputPreviews,outputRemovals))
+                    group.get(i).setY(top-1);
+            }
+        }
+        parameterSlots=slotsAt(propertyY);
+        int count=visibleTabs.size();
+        for(int i=0;i<propertyTabs.size();i++) {
+            var button=propertyTabs.get(i);
+            button.visible=i<count;
+            if(!button.visible) continue;
+            int start=i*(detailWidth+2)/count;
+            int end=(i+1)*(detailWidth+2)/count;
+            button.setX(leftPos+detailX+start);
+            button.setWidth(end-start-2);
+            var tab=visibleTabs.get(i);
+            button.active=tab.orb()!=OrbSection.APPEARANCE || (detailReady && parameterEditorsEnabled);
+            button.setMessage(tab.title(module));
+            LifeUiStyle.selectedTab(button,state==tab);
+        }
+    }
     private int sidebarSlots = 8;
     private int sidebarPitch;
     private float textScale() { return LifeUiStyle.scale(); }
+    private int slotsAt(int y) { return Math.max(1,(pagerY()-y)/rowPitch); }
     private int pagerY() { return imageHeight - 99; }
     private int triggerY() { return imageHeight - 73; }
     private int markY() { return imageHeight - 51; }
@@ -312,10 +391,10 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         LifeUiStyle.cycle(direction);
         // Changing layout must not silently discard typed edits.
         for (int i = 0; i < fields.size(); i++) if (fields.get(i).isFocused() && fields.get(i).active) apply(i);
-        if (name.isFocused()) { action("edit", "name", 0, name.getValue()); name.setFocused(false); }
-        if (channel.isFocused()) applyChannel();
-        if(rampEnd!=null&&rampEnd.isFocused())applyRampRange(rampRow);
-        parameterPage = 0; rebuildWidgets();
+        if (name.active && name.isFocused()) { action("edit", "name", 0, name.getValue()); name.setFocused(false); }
+        if (channel.active && channel.isFocused()) applyChannel();
+        if(rampEnd!=null&&rampEnd.isFocused())applyRange(rampRow);
+        rebuildWidgets();
     }
     private boolean selectionRestored;
     private Button samples, hurtSettings;
@@ -343,6 +422,10 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
     private List<ModuleFields.Field> parameters = List.of();
     private boolean parameterEditorsEnabled;
     private EditBox rampEnd;
+    private boolean randomRange;
+    private static boolean rangeField(String key) {
+        return key.equals("redstoneRampStart") || key.equals(dev.sablelife.heart.CoreRelations.RANDOM_TICKS);
+    }
     private int rampRow=-1;
     private int rampHalf(){return (applyX-inputX-20)/2;}
     public HeartDashboardScreen(HeartDashboardMenu menu,Inventory inventory,Component title){super(menu,inventory,title);imageWidth=360;imageHeight=234;}
@@ -388,7 +471,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
     public List<String> availableTypes() {
         var data = menu.snapshot();
         return data.getList("AvailableTypes", 8).stream().map(value -> value.getAsString())
-                .filter(type -> !type.equals("message_display") || HeartDashboardMenu.messageEditable(data)).toList();
+                .filter(type -> HeartDashboardMenu.canChooseModule(data, type)).toList();
     }
     private List<VirtualModule> sidebarModules() { return filteredModules; }
     private void refreshSidebar(){var result=new ArrayList<VirtualModule>();for(int i=0;i<modules.size();i++){var m=modules.get(i);if(ModuleSearch.matches(m,ModuleText.name(m.type()).getString(),i+1,moduleQuery)||!moduleQuery.isBlank()&&m.group().toLowerCase(Locale.ROOT).contains(moduleQuery.toLowerCase(Locale.ROOT)))result.add(m);}filteredModules=List.copyOf(result);folderRows=grouped ? layout.rows(modules,filteredModules,collapsedGroups,!moduleQuery.isBlank())
@@ -432,20 +515,22 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
     private int frequencyButtonX() { return inputX; }
     private int frequencyButtonWidth() { return Math.max(45,Math.min(65,Math.round(detailWidth*.2f))); }
     @Override protected void init() {
+        int sidebarFirst=page*sidebarCapacity();
         refreshSidebar();
         int oldFirst=parameterPage*parameterSlots;
         String topField=oldFirst<parameters.size()?parameters.get(oldFirst).key():null;
         imageWidth = Math.max(300, Math.min(480, width - 14));
         imageHeight = Math.max(200, height - 14);
-        int propertySpace = imageHeight - 99 - 63;
         rowPitch = Math.max(12,(int)Math.ceil((font.lineHeight+8)*textScale()));
-        parameterSlots = Math.max(1, propertySpace / rowPitch);
+        parameterSlots = slotsAt(63);
         sidebarPitch = Math.max(14,(int)Math.ceil(font.lineHeight*textScale())+8);
         sidebarSlots = Math.max(1,(imageHeight - 44 - 47)/sidebarPitch);
-        if(topField!=null)for(int i=0;i<parameters.size();i++)if(parameters.get(i).key().equals(topField)){parameterPage=i/parameterSlots;break;}
-        if(groupDestination==null&&groupSelection.isEmpty()&&sidebarIndex(selected)>=0)page=sidebarIndex(selected)/sidebarSlots;
+        if(topField!=null)for(int i=0;i<parameters.size();i++)if(parameters.get(i).key().equals(topField)){parameterPage=i/slotsAt(propertyY);break;}
+        if(groupDestination==null && groupSelection.isEmpty())
+            page=Math.min(lastSidebarPage(),sidebarFirst/sidebarCapacity());
         detailX = Math.min(143,Math.max(103,Math.round(imageWidth*.30f))); detailWidth = imageWidth - detailX - 11;
         inputX = detailX + Math.round(detailWidth * .46f); applyX = imageWidth - 49;
+        propertyY=63;
         super.init(); rows.clear(); edits.clear(); fields.clear(); applyButtons.clear(); choices.clear(); soundFolders.clear(); vanillaFolders.clear(); noneButtons.clear();rgbButtons.clear();
         outputPreviews.clear(); outputRemovals.clear();
         int headerRight = detailX + detailWidth;
@@ -534,7 +619,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         }).setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("manual.sablelife.help")));
         edits.add(button(Component.literal("✓"), applyX, 33, 38, () -> { action("edit", "name", 0, name.getValue()); name.setFocused(false); }));
         for (int i = 0; i < parameterSlots; i++) {
-            int index = i, y = 63 + i * rowPitch;
+            int index = i, y = propertyY + i * rowPitch;
             var box = new EditBox(font, leftPos + inputX, topPos + y, applyX - inputX - 32, rowPitch - 2, Component.empty());
             box.setMaxLength(8); box.setFilter(s -> BUILTIN_NUMBER.matcher(s).matches()); fields.add(box); addRenderableWidget(box);
             var apply = button(Component.literal("✓"), applyX, y - 1, 38, () -> apply(index)); apply.setHeight(rowPitch - 1); applyButtons.add(apply); edits.add(apply);
@@ -558,6 +643,13 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         }
         rampEnd=new EditBox(font,0,0,40,rowPitch-2,tr("redstoneRampEnd"));
         rampEnd.setMaxLength(2);rampEnd.setFilter(s->TWO_DIGIT_NUMBER.matcher(s).matches());addRenderableWidget(rampEnd);
+        propertyTabs.clear();
+        for(int i=0;i<6;i++) {
+            int index=i;
+            var control=button(Component.empty(),detailX,62,1,()->selectPropertyTab(index));
+            control.setHeight(rowPitch-1);
+            propertyTabs.add(control);
+        }
         previousParameters = button(Component.literal("‹"), detailX, pagerY(), 27, () -> changeParameterPage(-1));
         nextParameters = button(Component.literal("›"), imageWidth - 38, pagerY(), 27, () -> changeParameterPage(1));
         trigger = button(Component.empty(), detailX, triggerY(), detailWidth - 89, () -> chooseTrigger(1));
@@ -640,13 +732,13 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             box.setFocused(false);
             return;
         }
-        if(field.key().equals("redstoneRampStart")){applyRampRange(index);return;}
+        if(rangeField(field.key())){applyRange(index);return;}
         try {
             double n = Double.parseDouble(box.getValue());
             double min = field.min() / field.scale(), max = field.max() / field.scale();
             if (!Double.isFinite(n) || n < min || n > max) { box.setTextColor(0xFF7777); return; }
             double stored = n * field.scale();
-            if (ChatControl.supports(selected().type())) {
+            if (ChatControl.supports(selected().type()) || field.key().equals(dev.sablelife.heart.CoreRelations.RANDOM_TICKS)) {
                 // Durations use whole ticks. Reject fractions while tolerating double round-off.
                 if (Math.abs(stored - Math.rint(stored)) > 1e-9) { box.setTextColor(0xFF7777); return; }
                 stored = Math.rint(stored);
@@ -654,13 +746,19 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             action("edit", field.key(), stored, ""); box.setFocused(false); box.setTextColor(0xE0E0E0);
         } catch (NumberFormatException ignored) { box.setTextColor(0xFF7777); }
     }
-    private void applyRampRange(int row){
+    private void applyRange(int row){
         if(row<0||row>=fields.size()||!rampEnd.visible||!rampEnd.active)return;
         var start=fields.get(row);
         try{
-            int from=Integer.parseInt(start.getValue()),to=Integer.parseInt(rampEnd.getValue());
-            if(from<0||from>15||to<0||to>15)throw new NumberFormatException();
-            action("edit","redstoneRampRange",0,from+"|"+to);
+            if (randomRange) {
+                int range = RandomInterval.range(start.getValue(), rampEnd.getValue());
+                if (range == 0) throw new NumberFormatException();
+                action("edit",dev.sablelife.heart.CoreRelations.RANDOM_RANGE,range,"");
+            } else {
+                int from=Integer.parseInt(start.getValue()),to=Integer.parseInt(rampEnd.getValue());
+                if(from<0||from>15||to<0||to>15)throw new NumberFormatException();
+                action("edit","redstoneRampRange",0,from+"|"+to);
+            }
             start.setFocused(false);rampEnd.setFocused(false);start.setTextColor(0xE0E0E0);rampEnd.setTextColor(0xE0E0E0);
         }catch(NumberFormatException invalid){start.setTextColor(0xFF7777);rampEnd.setTextColor(0xFF7777);}
     }
@@ -690,6 +788,12 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
     private void chooseProperty(VirtualModule module, String key, int direction, List<Integer> ids,
                                 Component title, java.util.function.IntFunction<Component> label) {
         int revision = snapshot.getInt("Revision");
+        if (module.type().equals("energy_orb") && key.equals("blastStyle")) {
+            VisualEffectPickerScreen.orbBlast(this,title,module,ids,label,
+                    value -> PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId,
+                            revision,module.id(),"edit",key,value,"")));
+            return;
+        }
         VisualEffectPickerScreen.choose(this, title, ids, (int)module.value(key), direction, label,
                 value -> PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId,
                         revision, module.id(), "edit", key, value, "")));
@@ -776,6 +880,18 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         if (field.key().equals("commandEditor")) { minecraft.setScreen(new CommandProgramScreen(menu, minecraft.player.getInventory(), title, m.id())); return; }
         if (field.key().equals("messageEditor")) { minecraft.setScreen(new MessageDisplayScreen(this, menu, m.id())); return; }
         if (field.key().equals("moveSetEditor")) { minecraft.setScreen(new MoveSetScreen(menu, minecraft.player.getInventory(), title, m.id())); return; }
+        if (m.type().equals("sensor") && field.key().equals(ModuleFields.SENSOR_PRIORITY)) {
+            int revision = snapshot.getInt("Revision");
+            var names = field.choices().stream().map(key -> tr("choice_" + key)).toList();
+            VisualEffectPickerScreen.targetPriority(this, ModulePropertyHelp.label(m, field.key()), names,
+                    (int) m.value(field.key()), value -> PacketDistributor.sendToServer(new ModuleNetworking.Action(
+                            menu.containerId, revision, m.id(), "edit", field.key(), value, "")),
+                    m.targetSequence().mode() != TargetSequence.OFF,
+                    () -> minecraft.setScreen(new TargetSequenceScreen(this, m, text ->
+                            PacketDistributor.sendToServer(new ModuleNetworking.Action(menu.containerId, revision,
+                                    m.id(), "edit", TargetSequence.KEY, 0, text)))));
+            return;
+        }
         if (field.key().equals("sequenceSteps")) { action("sequence", "", 0, ""); return; }
         if(field.key().equals("accumReset")){action("accum_reset","",0,"");return;}
         if(field.key().equals("watchedPart")){mark(true);return;}
@@ -789,9 +905,15 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         } else {
             boolean survival = snapshot.getBoolean("SurvivalCore");
             var ids = java.util.stream.IntStream.range((int)field.min(), (int)field.min()+field.choices().size())
+                    // Wireframe remains readable for old orbs only.
+                    .filter(id -> !field.key().equals("orbShell") || id != 2)
                     .filter(id -> !(field.key().equals("ownerFaction") && m.value("ownerAction") == 1 && id == 2))
                     .filter(id -> !survival || dev.sablelife.heart.SurvivalLifeCorePolicy.targetModeAllowed(m,field.key(),id))
                     .boxed().toList();
+            // Keep the two targeting choices together without changing saved world/sound IDs.
+            if (field.key().equals("moveAim")) {
+                ids = List.of(0, 1, 4, 2, 3).stream().filter(ids::contains).toList();
+            }
             chooseProperty(m, field.key(), direction, ids, ModulePropertyHelp.label(m,field.key()),
                     id -> tr(field.key().equals("ignoreConditions") && snapshot.getBoolean("ControlCore") && id == 2
                             ? "choice_move_ignore" : "choice_" + field.choiceKey(id)));
@@ -919,6 +1041,14 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             datapackRevision = currentDatapackRevision;
             decodedData = data; snapshot = data.copyTag(); layout.load(snapshot); modules.clear(); statuses.clear(); var list = snapshot.getList("Modules", 10);
             for (int i = 0; i < list.size(); i++) { modules.add(VirtualModule.load(list.getCompound(i))); statuses.add(list.getCompound(i).getString("Status")); }
+            if(!selectionRestored && snapshot.getBoolean("Ready") && snapshot.hasUUID("DashboardCore")) {
+                view=DashboardPageMemory.view(snapshot.getUUID("DashboardCore"));
+                collapsedGroups.addAll(view.collapsed);
+                collapsedGroups.retainAll(groups());
+                viewChosen=view.grouped!=null;
+                if(viewChosen) grouped=view.grouped;
+                view.modules.keySet().retainAll(modules.stream().map(VirtualModule::id).collect(java.util.stream.Collectors.toSet()));
+            }
             if(!viewChosen)grouped=!groups().isEmpty();
             refreshSidebar();
             if(visualReorderRevision>=0 && snapshot.getInt("Revision")!=visualReorderRevision){
@@ -942,17 +1072,25 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         if (!selectionRestored && snapshot.getBoolean("Ready")) {
             if (snapshot.hasUUID("Selected")) selected = snapshot.getUUID("Selected");
             selectionRestored = true;
-            if(groupDestination==null&&sidebarIndex(selected)>=0)page=sidebarIndex(selected)/sidebarSlots;
+            if(selected.equals(view.selection) && view.sidebar!=null)
+                page=view.sidebar.restore(sidebarKeys(),sidebarCapacity());
+            else if(groupDestination==null&&sidebarIndex(selected)>=0)page=sidebarIndex(selected)/sidebarSlots;
         }
 
         if (selected() == null)
             selected = sidebarModules().isEmpty() ? NONE : sidebarModules().getFirst().id();
         if(beforeAdd!=null){var added=modules.stream().filter(m->m.type().equals(addingType)&&!beforeAdd.contains(m.id())&&snapshot.hasUUID("Selected")&&m.id().equals(snapshot.getUUID("Selected"))).findFirst();if(added.isPresent()){selected=added.get().id();if(!sidebarModules().contains(added.get())){moduleQuery="";moduleSearch.setValue("");}collapsedGroups.remove(added.get().group());refreshSidebar();page=Math.max(0,sidebarIndex(selected))/sidebarCapacity();beforeAdd=null;}else if(tickCount>addExpires)beforeAdd=null;}
         page = Math.min(page, lastSidebarPage());
-        var m=selected();boolean editable=snapshot.getBoolean("Editable")&&!(m!=null&&m.type().equals("command")&&!snapshot.getBoolean("CommandEditable"));boolean usable=m!=null&&m.known()&&!List.of("server_disabled","unknown").contains(statuses.get(modules.indexOf(m)));
+        var m=selected();
+        boolean blueprintSelected = m != null && m.type().equals("blueprint_spawn");
+        boolean editable = snapshot.getBoolean("Editable");
+        boolean usable=m!=null&&m.known()&&!List.of("server_disabled","unknown").contains(statuses.get(modules.indexOf(m)));
         if (m != null && snapshot.getBoolean("PartialAuthoring")
                 && (!snapshot.hasUUID("Selected") || !selected.equals(snapshot.getUUID("Selected")))) editable = false;
         if (m != null && m.type().equals("message_display") && !HeartDashboardMenu.messageEditable(snapshot)) editable = false;
+        // Selection, reordering and removing blueprints remain available without game master rights.
+        boolean listEditable = editable;
+        if (m != null && (blueprintSelected || m.type().equals("command")) && !snapshot.getBoolean("CommandEditable")) editable = false;
         boolean controlCore = snapshot.getBoolean("ControlCore");
         releaseLife.visible = !controlCore;
         releaseLife.active = snapshot.getBoolean("Ready");
@@ -974,7 +1112,13 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         }
         boolean selectionChanged = !last.equals(selected);
         boolean editableParameters = editable && usable;
-        if (selectionChanged) parameterPage = 0;
+        if(selectionChanged) {
+            rememberProperties();
+            restoreProperties=true;
+            parameterPage=0;
+        }
+        detailReady=m!=null && !snapshot.getBoolean("AuthoringOversized") && (!snapshot.getBoolean("PartialAuthoring")
+                || snapshot.hasUUID("Selected") && selected.equals(snapshot.getUUID("Selected")));
         if (selectionChanged || previousRevision != snapshot.getInt("Revision")
                 || parameterEditorsEnabled && !editableParameters) {
             clearParameterFocus();
@@ -1057,7 +1201,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                 nextFields=nextFields.stream().filter(f -> !SoundCategories.LEGACY.contains(f.key())).toList();
             if (m.type().equals("sound_sensor") && m.value("hearOutput")==0)
                 nextFields=nextFields.stream().filter(f -> !f.key().equals("hearPulse")).toList();
-            boolean sensor = m.value("facingSource") == 1;
+            boolean sensor = m.type().equals("linear_movement") ? m.value("moveAim") == 4 : m.value("facingSource") == 1;
             if (m.type().equals("relative_follow") || m.type().equals("target_state_sensor")) {
                 boolean position = m.value("followMode") != 1;
                 nextFields = nextFields.stream().filter(f -> switch (f.key()) {
@@ -1120,6 +1264,10 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                     && (!snapshot.getBoolean("ControlCore") || !dev.sablelife.heart.RedstoneCorePolicy.disabledField(m, f.key()))).toList();
         if(m!=null)nextFields=nextFields.stream().filter(f->dev.sablelife.module.SurfaceFieldSettings.visible(m,f.key())).toList();
         if(m!=null)nextFields=nextFields.stream().filter(f->ProjectileTracer.visible(m,f.key())).toList();
+        if (m != null && (m.type().equals("arrow") || m.type().equals("gun") || m.type().equals("energy_orb")) && m.value("pierceEnabled")==0)
+            nextFields=nextFields.stream().filter(f->!f.key().equals("pierceCount") && !f.key().equals("pierceRetention")).toList();
+        if (m != null && m.type().equals("energy_orb"))
+            nextFields = nextFields.stream().filter(f -> OrbSection.of(f.key())!=OrbSection.APPEARANCE && OrbPreviewScreen.visible(m,f.key())).toList();
         if (m != null && m.type().equals(VirtualModule.SENSOR_MINE))
             nextFields = nextFields.stream().filter(field -> ModuleFields.mineFieldVisible(m, field.key())).toList();
         if (m != null && m.type().equals("ender_dodge")) {
@@ -1175,9 +1323,31 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                 wirelessFields.add(new ModuleFields.Field(ADD_OUTPUT_ROW, 0, 0, 0, 1, List.of("mark")));
             nextFields = List.copyOf(wirelessFields);
         }
+        if (m != null && m.type().equals("sensor") && (m.targetSequence().mode() == TargetSequence.TIME
+                || m.value(ModuleFields.SENSOR_PRIORITY) != dev.sablelife.heart.CoreRelations.RANDOM_SORT))
+            nextFields = nextFields.stream().filter(f -> !f.key().equals(dev.sablelife.heart.CoreRelations.RANDOM_TICKS)).toList();
+        if (m != null && !ModuleFields.selfTargeting(m))
+            nextFields = nextFields.stream().filter(f -> !f.key().equals(ModuleFields.SENSOR_PRIORITY)).toList();
+        visibleTabs=m==null ? List.of() : PropertyLayout.tabs(m.type(),nextFields);
+        var memory=m==null ? null : view.modules.computeIfAbsent(m.id(),id->new DashboardPageMemory.Properties());
+        PropertyLayout.Section tab=null;
+        if(!visibleTabs.isEmpty()) {
+            tab=visibleTabs.getFirst();
+            for(var candidate:visibleTabs) if(candidate.orb()!=OrbSection.APPEARANCE && candidate.id().equals(memory.active)) {tab=candidate;break;}
+        }
+        layoutPropertyTabs(m,tab);
+        String section=tab==null?"":tab.id();
+        if(!section.equals(currentSection)) restoreProperties=true;
+        currentSection=section;
+        if(m!=null) nextFields=PropertyLayout.rows(m,nextFields,tab);
         if (!nextFields.equals(parameters)) clearParameterFocus();
         parameters = nextFields;
-        if(selectionChanged&&m!=null){var position=DashboardPageMemory.get(m.id());if(position!=null)parameterPage=position.restore(parameters.stream().map(ModuleFields.Field::key).toList(),parameterSlots);}
+        if(detailReady && restoreProperties) {
+            memory.active=section;
+            var position=memory.positions.get(section);
+            parameterPage=position==null?0:position.restore(parameters.stream().map(ModuleFields.Field::key).toList(),parameterSlots);
+            restoreProperties=false;
+        }
         if(!pendingRgb.isEmpty()&&m!=null&&m.value(pendingRgb+"Rgb")==pendingRgbMode){for(int i=0;i<parameters.size();i++)if(parameters.get(i).key().equals(pendingRgb))parameterPage=i/parameterSlots;pendingRgb="";}
         parameterPage = Math.min(parameterPage, Math.max(0, (parameters.size() - 1) / parameterSlots));
         boolean assigningGroup = groupDestination != null;
@@ -1220,12 +1390,18 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             }
         }
         boolean messageSelected = m != null && m.type().equals("message_display");
-        add.active=(messageSelected?snapshot.getBoolean("Editable"):editable)&&modules.size()<moduleLimit(snapshot);add.setMessage(tr("add_short"));copyModule.active=editable&&add.active&&usable&&m!=null&&sidebarModules().contains(m);
+        boolean addEditable = messageSelected ? snapshot.getBoolean("Editable") : listEditable;
+        int limit = moduleLimit(snapshot);
+        add.active = addEditable && modules.size() < limit;
+        add.setTooltip(addEditable && !add.active
+                ? Tooltip.create(Component.translatable("dashboard.sablelife.module_limit_reached", limit)) : null);
+        add.setMessage(tr("add_short"));
+        copyModule.active=editable&&add.active&&usable&&m!=null&&sidebarModules().contains(m);
 
         int selectedIndex=modules.indexOf(m);
         boolean visual=grouped;
-        moveModuleUp.active=editable && (visual?canMoveRow(-1):selectedIndex>0);
-        moveModuleDown.active=editable && (visual?canMoveRow(1):selectedIndex>=0&&selectedIndex<modules.size()-1);
+        moveModuleUp.active=listEditable && (visual?canMoveRow(-1):selectedIndex>0);
+        moveModuleDown.active=listEditable && (visual?canMoveRow(1):selectedIndex>=0&&selectedIndex<modules.size()-1);
         add.visible = copyModule.visible = moveModuleUp.visible = moveModuleDown.visible = !assigningGroup && !selectingGroups;
         moveToGroup.visible = ungroupSelection.visible = cancelGroupSelection.visible = !assigningGroup && selectingGroups;
         ungroupSelection.active = modules.stream().anyMatch(entry -> groupSelection.contains(entry.id()) && !entry.group().isEmpty());
@@ -1240,7 +1416,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         LifeUiStyle.bookmark(savePreset,categoryColor);
         LifeUiStyle.bookmark(preview, categoryColor);
         boolean loot = usable && m.type().equals("loot"), wireless = usable && !loot && ((int) m.value("trigger") == 2 || (int) m.value("trigger") == 3);
-        name.visible = m != null; name.setEditable(editable && usable); channel.setEditable(editable && wireless);
+        name.visible = m != null; name.active = editable && usable; name.setEditable(name.active); channel.setEditable(editable && wireless);
         channel.active = editable && wireless; channel.setTextColor(editable && wireless ? 0xE0E0E0 : 0x666666);
         channelApply.active = editable && wireless;
         channel.setTooltip(net.minecraft.client.gui.components.Tooltip.create(tr("channel_unbound_help")));
@@ -1253,7 +1429,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             if (!channel.isFocused() || !last.equals(selected)) channel.setValue(Integer.toString((int) m.value("channel") + 1));
             for (int i = 0; i < fields.size(); i++) {
                 var box = fields.get(i); box.setEditable(editable && usable);
-                int index = parameterPage * parameterSlots + i; boolean exists = index < parameters.size()&&!parameters.get(index).key().startsWith("__rgb_pad_");
+                int index = parameterPage * parameterSlots + i; boolean exists = i < parameterSlots && index < parameters.size()&&!parameters.get(index).key().startsWith("__rgb_pad_");
                 var field = exists ? parameters.get(index) : null;
                 box.visible = exists && !field.choice(); applyButtons.get(i).visible = box.visible;
                 choices.get(i).visible = exists && field.choice();
@@ -1303,11 +1479,15 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                     }
                     continue;
                 }
-                if(exists&&field.key().equals("redstoneRampStart")){
+                if(exists&&rangeField(field.key())){
                     rampRow=i;box.setWidth(rampHalf());rampEnd.setX(leftPos+inputX+rampHalf()+14);rampEnd.setY(box.getY());rampEnd.setWidth(applyX-inputX-rampHalf()-20);
                     rampEnd.visible=true;rampEnd.active=editable&&usable;rampEnd.setEditable(editable&&usable);
-                    rampEnd.setTooltip(ModulePropertyHelp.tooltip(m,new ModuleFields.Field("redstoneRampEnd",0,15,15,1,List.of())));
-                    if(!rampEnd.isFocused()&&!box.isFocused()||selectionChanged)rampEnd.setValue(Integer.toString((int)m.value("redstoneRampEnd")));
+                    randomRange = field.key().equals(dev.sablelife.heart.CoreRelations.RANDOM_TICKS);
+                    rampEnd.setMaxLength(randomRange ? 6 : 2);
+                    rampEnd.setFilter(randomRange ? s -> s.matches("[0-9]*[.]?[0-9]{0,2}") : s -> TWO_DIGIT_NUMBER.matcher(s).matches());
+                    rampEnd.setTooltip(ModulePropertyHelp.tooltip(m,randomRange ? field : new ModuleFields.Field("redstoneRampEnd",0,15,15,1,List.of())));
+                    if(!rampEnd.isFocused()&&!box.isFocused()||selectionChanged)
+                        rampEnd.setValue(randomRange ? RandomInterval.seconds(m.randomMax()) : Integer.toString((int)m.value("redstoneRampEnd")));
                 }
                 if (exists) {
                     boolean automaticAim = m.type().equals("wireless_redstone")&&m.value("redstoneStrengthMode")==2&&List.of("redstoneInvert","redstoneMode","redstonePulse").contains(field.key()) || field.key().equals("targetMultiple") && (m.type().equals("mortar") ? m.value("aimMode") != 1 : m.type().equals("laser") ? m.value("laserAim") != 1 : m.type().equals("quake") ? m.value("quakeOrigin") != 1 : m.type().equals("homing") ? false : List.of("sphere_blast","pull","freeze","pulse").contains(m.type()) ? !TargetCastOrigin.targeted(m) : List.of("arrow","gun","slash").contains(m.type()) ? m.value("shotAim")!=1 : m.value("strikeMode") != 2)
@@ -1337,7 +1517,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                     }
                     boolean unavailable = automaticAim || releaseRampOverridesBuffer;
                     box.setEditable(editable && usable && !unavailable); box.active = editable && usable && !unavailable && !isNone;
-                    applyButtons.get(i).active = box.active; choices.get(i).active = (editable || soundField || field.key().equals("effects") || field.key().equals("particles") || field.key().endsWith("Particles") || field.key().equals("sequenceSteps") || field.key().equals("moveSetEditor") || field.key().equals("blueprintEditor") || field.key().equals("commandEditor") || field.key().equals("arenaBuffGroups") || field.key().equals("armorRules") || field.key().equals("healthPhaseRules") || field.key().equals("signalRules")) && usable && !automaticAim && !isNone;
+                    applyButtons.get(i).active = box.active; choices.get(i).active = (editable || soundField || field.key().equals("effects") || field.key().equals("particles") || field.key().endsWith("Particles") || field.key().equals("sequenceSteps") || field.key().equals("moveSetEditor") || field.key().equals("commandEditor") || field.key().equals("arenaBuffGroups") || field.key().equals("armorRules") || field.key().equals("healthPhaseRules") || field.key().equals("signalRules")) && usable && !automaticAim && !isNone;
                     box.setTextColor(unavailable ? 0x777777 : 0xE0E0E0);
                     var tooltip = ModulePropertyHelp.tooltip(m, field);
                     box.setTooltip(tooltip);
@@ -1355,9 +1535,10 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                     boolean playerName = field.key().equals("ownerPlayer");
                     box.setMaxLength(field.key().equals("spriteId") ? SpriteVisual.MAX_ID : chatLabel ? 40 : playerName ? 16 : field.key().equals("modelSkinName") ? ModelAppearance.NAME_LIMIT : ModelAppearance.text(field.key()) ? MobModels.ID_LIMIT : announcement ? ModuleFields.ARENA_ANNOUNCEMENT_LENGTH : addonOption ? 32
                             : precise ? 12 : smallInteger ? 2 : wholeNumber ? 3 : channelNumber ? 5 : 8);
-                    if ((!box.isFocused() && !(field.key().equals("redstoneRampStart")&&rampEnd.isFocused())) || !last.equals(selected)) {
+                    if ((!box.isFocused() && !(rangeField(field.key())&&rampEnd.isFocused())) || !last.equals(selected)) {
                         double value = m.value(field.key()) / field.scale();
-                        box.setValue(field.key().equals("spriteId") ? SpriteVisual.selectedTexture(m) : chatLabel || playerName || ModelAppearance.text(field.key()) ? m.text(field.key()) : announcement ? ArenaBattleTitle.input(m, field.key()) : addonOption ? Double.toString(value)
+                        box.setValue(field.key().equals(dev.sablelife.heart.CoreRelations.RANDOM_TICKS) ? RandomInterval.seconds((int)m.value(field.key()))
+                                : field.key().equals("spriteId") ? SpriteVisual.selectedTexture(m) : chatLabel || playerName || ModelAppearance.text(field.key()) ? m.text(field.key()) : announcement ? ArenaBattleTitle.input(m, field.key()) : addonOption ? Double.toString(value)
                                 : formatParameterNumber(m, field.key(), value, precise));
                         if (ArenaBattleTitle.isTemplate(field.key())) box.moveCursorToStart(false);
                     }
@@ -1399,12 +1580,15 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                         if (forcedVanillaKnockback) choices.get(i).active = false;
                         Component label = ChatSetupScreen.handles(field.key()) ? ChatSetupScreen.label(field.key(),m,snapshot)
                                 : field.key().equals("signalRules")?Component.translatable(StateConditions.supports(m.type())?"signal_rules.sablelife.state_count":"signal_rules.sablelife.count",m.signalRules().rows().size()):field.key().equals("healthPhaseRules")?Component.translatable("phase_rules.sablelife.count",m.healthPhaseRules().rows().size()):field.key().equals("armorRules")?Component.translatable("armor_rules.sablelife.count",m.armorRules().rows().size()):field.key().equals("gyroCalibrate")?tr(snapshot.getList("Modules",10).getCompound(modules.indexOf(m)).getBoolean("GyroCalibrated")?"gyro_recalibrate":"gyro_record"):field.key().equals("arenaRespawnRecord")?Component.translatable("arena_respawn.sablelife.record"+(snapshot.getList("Modules",10).getCompound(modules.indexOf(m)).getCompound("RespawnRuntime").getBoolean("Recorded")?"ed":"")):field.key().equals("arenaBuffGroups")?Component.translatable("arena_buffs.sablelife.count",m.arenaBuffs().groups().size()):checkbox ? Component.literal(m.value(field.key()) == 1 || forcedVanillaKnockback ? "✓" : "") : VirtualModule.particleStage(field.key())!=null ? Component.translatable("particles.sablelife.count",m.movementParticles(VirtualModule.particleStage(field.key())).particles().size()) : field.key().equals("particles") ? Component.translatable("particles.sablelife.count", m.particles().size()) : field.key().equals("effects") ? Component.translatable("effects.sablelife.count", m.effects().size())
+                                : field.key().equals("shockMode") && dev.sablelife.module.SphericalShield.held(m) ? tr("choice_signal_hold")
                                 : field.key().equals("ignoreConditions") && controlCore && m.value("ignoreConditions") == 2
                                         ? tr("choice_move_ignore")
                                 : field.choices().equals(List.of("item")) ? projectileAppearance(m)
                                 : field.key().equals(ModuleFields.INTERACTION_ITEM) ? interactionItemLabel(m)
                                 : field.choices().equals(List.of("library")) ? Component.translatable("sound_timeline.sablelife.count",m.soundTimeline(field.key()).rows().size())
                                 : tr("choice_" + field.choiceKey((int) m.value(field.key())));
+                        if (field.key().equals(ModuleFields.SENSOR_PRIORITY) && m.targetSequence().mode() != TargetSequence.OFF)
+                            label = tr(TargetSequence.KEY);
                         if (field.key().equals("spriteTexture") && m.value("spriteTexture")==SpriteVisual.CUSTOM && !m.text("spriteId").isEmpty())
                             label=Component.literal(m.text("spriteId"));
                         if (field.key().equals("dodgeDirections")) label=Component.translatable("dashboard.sablelife.dodgeCount", Integer.bitCount(dev.sablelife.module.DodgeDirections.active(m)));
@@ -1468,7 +1652,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             trigger.setMessage(tr("trigger_" + (int) m.value("trigger")));
             trigger.setTooltip(m.value("trigger") == 2 ? net.minecraft.client.gui.components.Tooltip.create(tr("trigger_internal_help")) : null); toggle.setMessage(tr(m.enabled() ? "disable" : "enable"));
         } else { rgbButtons.forEach(b->b.visible=false);name.setValue(""); channel.setValue(""); fields.forEach(b -> { b.setValue(""); b.visible = false; }); applyButtons.forEach(b -> b.visible = false); choices.forEach(b -> b.visible = false); soundFolders.forEach(b -> b.visible = false); vanillaFolders.forEach(b -> b.visible = false); noneButtons.forEach(b -> b.visible = false); }
-        remove.active=editable&&m!=null;
+        remove.active=m!=null && (editable || blueprintSelected && listEditable);
         edits.forEach(b -> { if (m == null) b.visible = false; });
         if (m != null) { toggle.visible = remove.visible = mark.visible = trigger.visible = channelApply.visible = true; edits.getFirst().visible = true; }
         samples.visible = loot; samples.active = loot;
@@ -1484,7 +1668,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         if (m != null && (m.type().equals("message_display")
                 || m.type().equals(VirtualModule.ENTITY_PASS_THROUGH) && m.coreModule())) preview.visible = false;
         if (m != null && m.value("trigger") >= 4) channel.visible = channelApply.visible = false;
-        hurtSettings.visible = !snapshot.getBoolean("ControlCore") && m != null && !loot && m.value("trigger") == 5; hurtSettings.active = usable;
+        hurtSettings.visible = !snapshot.getBoolean("ControlCore") && m != null && !loot && m.value("trigger") == 5; hurtSettings.active = editable && usable;
         if(hurtSettings.visible) hurtSettings.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("hurt.sablelife.summary", Component.translatable("hurt.sablelife.mode_"+(int)m.value("hurtMode")), String.format(Locale.ROOT,"%.2f",m.value("hurtCooldown")/20))));
         if(m!=null&&m.type().equals("surface_field")){trigger.visible=channel.visible=channelApply.visible=hurtSettings.visible=mark.visible=preview.visible=false;}
         if(m!=null&&m.type().equals("part_break")&&m.listensToPart())trigger.visible=channel.visible=channelApply.visible=hurtSettings.visible=false;
@@ -1500,7 +1684,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                     tr("power_" + row.getString("PowerSource")), pos.toShortString(), row.getInt("PowerLevel"))
                     : tr("power_mark_invalid");
             powerMark.active = editable && trigger.active;
-            powerPreview.active = valid;
+            powerPreview.active = valid && (!blueprintSelected || snapshot.getBoolean("CommandEditable"));
             LifeUiStyle.fill(powerMark, !m.customPower() ? 0 : valid ? 0xFF24583D : 0xFF803535);
             powerMark.setTooltip(Tooltip.create(info.copy().append("\n").append(tr("power_help"))));
             powerPreview.setTooltip(Tooltip.create(info));
@@ -1578,7 +1762,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
         if (key == 257 || key == 335) {
             if (name.visible && name.active && name.isFocused()) { action("edit", "name", 0, name.getValue()); name.setFocused(false); return true; }
             if (channel.visible && channel.active && channel.isFocused()) { applyChannel(); return true; }
-            if (rampEnd.visible && rampEnd.active && rampEnd.isFocused()) { applyRampRange(rampRow); return true; }
+            if (rampEnd.visible && rampEnd.active && rampEnd.isFocused()) { applyRange(rampRow); return true; }
             for (int i = 0; i < fields.size(); i++) {
                 var field = fields.get(i);
                 if (field.visible && field.active && field.isFocused()) { apply(i); return true; }
@@ -1597,8 +1781,15 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
         if (vertical == 0 || !snapshot.getBoolean("Editable") || selected() == null) return super.mouseScrolled(mouseX, mouseY, horizontal, vertical);
         if(rampEnd.visible&&rampEnd.active&&rampEnd.isMouseOver(mouseX,mouseY)){
+            if (randomRange) {
+                int tick = RandomInterval.ticks(rampEnd.getValue());
+                rampEnd.setValue(RandomInterval.seconds(Math.clamp(tick+(int)Math.signum(vertical),1,dev.sablelife.heart.CoreRelations.MAX_RANDOM_TICKS)));
+                applyRange(rampRow);
+                rampEnd.setFocused(true);
+                return true;
+            }
             int value;try{value=Integer.parseInt(rampEnd.getValue());}catch(NumberFormatException invalid){value=(int)selected().value("redstoneRampEnd");}
-            rampEnd.setValue(Integer.toString(Math.clamp(value+(int)Math.signum(vertical),0,15)));applyRampRange(rampRow);rampEnd.setFocused(true);return true;
+            rampEnd.setValue(Integer.toString(Math.clamp(value+(int)Math.signum(vertical),0,15)));applyRange(rampRow);rampEnd.setFocused(true);return true;
         }
         if(channel.visible&&channel.active&&channel.isMouseOver(mouseX,mouseY)){
             int value;try{value=Integer.parseInt(channel.getValue());}catch(NumberFormatException ignored){value=(int)selected().value("channel")+1;}
@@ -1673,7 +1864,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             float scale = Math.min(textScale(), (rowPitch - 2f) / Math.max(font.lineHeight, lines * font.lineHeight));
             if(key.equals("redstoneFrequency"))scale=Math.min(scale,(frequencySlotsX()-detailX-4f)/Math.max(1,font.width(label)));
             g.pose().pushPose();
-            g.pose().translate(detailX, 63 + i * rowPitch + (rowPitch - 2 - lines * font.lineHeight * scale) / 2, 0);
+            g.pose().translate(detailX, propertyY + i * rowPitch + (rowPitch - 2 - lines * font.lineHeight * scale) / 2, 0);
             g.pose().scale(scale, scale, 1);
             boolean locked = vanillaKnockbackLocked(m, key) || releaseRampLocksBuffer(m, key);
             g.drawWordWrap(font, label, 0, 0, labelWidth, locked ? 0xA397AC : 0xE6D8EA);
@@ -1685,13 +1876,13 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                 int available = imageWidth - noteX - 11;
                 float hintScale = Math.min(textScale(), available / (float) Math.max(1, font.width(hint)));
                 g.pose().pushPose();
-                g.pose().translate(noteX, 63 + i * rowPitch + (rowPitch - 2 - font.lineHeight * hintScale) / 2, 0);
+                g.pose().translate(noteX, propertyY + i * rowPitch + (rowPitch - 2 - font.lineHeight * hintScale) / 2, 0);
                 g.pose().scale(hintScale, hintScale, 1);
                 g.drawString(font, hint, 0, 0, 0xBDC5D4, false); g.pose().popPose();
             }
             if (key.equals("redstoneFrequency")) {
                 var frequencyModule=selected();
-                int slotSize=Math.min(16,rowPitch-2), rowY=63+i*rowPitch;
+                int slotSize=Math.min(16,rowPitch-2), rowY=propertyY+i*rowPitch;
                 if(frequencyModule!=null) for(int frequency=0;frequency<2;frequency++) {
                     int slotX=frequencySlotsX()+frequency*(slotSize+5);
                     g.fill(slotX,rowY,slotX+slotSize,rowY+slotSize,frequency==0?0xFFCC666E:0xFF6D9ACC);
@@ -1703,7 +1894,7 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                 int noteX = frequencyButtonX()+frequencyButtonWidth()+4, available = Math.max(1,imageWidth-noteX-11);
                 float hintScale = Math.min(textScale(), available / (float) Math.max(1, font.width(hint)));
                 g.pose().pushPose();
-                g.pose().translate(noteX, 63 + i * rowPitch + (rowPitch - 2 - font.lineHeight * hintScale) / 2, 0);
+                g.pose().translate(noteX, propertyY + i * rowPitch + (rowPitch - 2 - font.lineHeight * hintScale) / 2, 0);
                 g.pose().scale(hintScale, hintScale, 1); g.drawString(font, hint, 0, 0, 0xBDC5D4, false); g.pose().popPose();
             }
             if (key.equals("phaseChannel")) {
@@ -1711,12 +1902,12 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                 int noteX = inputX + 44, available = applyX - noteX - 4;
                 float hintScale = Math.min(textScale(), Math.min(available / (float) Math.max(1, Math.max(font.width(internal), font.width(external))), (rowPitch - 4f) / (2 * font.lineHeight)));
                 g.pose().pushPose();
-                g.pose().translate(noteX, 63 + i * rowPitch + (rowPitch - 2 - 2 * font.lineHeight * hintScale) / 2, 0);
+                g.pose().translate(noteX, propertyY + i * rowPitch + (rowPitch - 2 - 2 * font.lineHeight * hintScale) / 2, 0);
                 g.pose().scale(hintScale, hintScale, 1);
                 g.drawString(font, internal, 0, 0, 0xBDC5D4, false);
                 g.drawString(font, external, 0, font.lineHeight, 0xBDC5D4, false); g.pose().popPose();
             }
-            if (key.equals("redstoneRampStart") && rampEnd.visible) {
+            if (rangeField(key) && rampEnd.visible) {
                 var start = fields.get(i);
                 float centerX = (start.getX() + start.getWidth() + rampEnd.getX()) / 2f - leftPos;
                 float centerY = start.getY() - topPos + start.getHeight() / 2f;
@@ -1724,25 +1915,28 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
                 g.pose().pushPose();
                 g.pose().translate(centerX - 3.5f, centerY - 2.5f, 0);
                 g.fill(0, 2, 7, 3, color);
-                g.fill(4, 0, 5, 5, color);
-                g.fill(5, 1, 6, 4, color);
+                if (!randomRange) {
+                    g.fill(4, 0, 5, 5, color);
+                    g.fill(5, 1, 6, 4, color);
+                }
                 g.pose().popPose();
             }
-            if (!field.choice() && !key.equals("phaseChannel")&&!key.equals("redstoneRampStart") && !ModuleFields.textInput(key)) {
+            if (!field.choice() && !key.equals("phaseChannel")&&!rangeField(key) && !ModuleFields.textInput(key)) {
                 double minimum = field.min() / field.scale();
                 double maximum = displayedMaximum(m, field);
                 String upper = maximum == Math.rint(maximum) ? Integer.toString((int) maximum) : Double.toString(maximum);
                 String lower = minimum == Math.rint(minimum) ? Integer.toString((int) minimum) : Double.toString(minimum);
                 String hint = minimum < 0 ? lower + "…" + upper : "≤" + upper;
                 float hintScale = Math.min(textScale(), 26f / Math.max(1, font.width(hint)));
-                g.pose().pushPose(); g.pose().translate(applyX - 28, 66 + i * rowPitch, 0); g.pose().scale(hintScale, hintScale, 1);
+                g.pose().pushPose(); g.pose().translate(applyX - 28, propertyY + 3 + i * rowPitch, 0); g.pose().scale(hintScale, hintScale, 1);
                 g.drawString(font, hint, 0, 0, 0xBDC5D4, false); g.pose().popPose();
             }
         }
         if (parameters.size() > parameterSlots)
             LifeUiStyle.drawPageNumber(g,font,Component.literal((parameterPage+1)+" / "+((parameters.size()+parameterSlots-1)/parameterSlots)),
                     previousParameters,nextParameters,leftPos,topPos);
-        boolean running = snapshot.getList("Modules", 10).getCompound(modules.indexOf(m)).getBoolean("TriggerPowered");
+        var runtimeRow=snapshot.getList("Modules",10).getCompound(modules.indexOf(m));
+        boolean running=runtimeRow.getBoolean("TriggerPowered");
         String runtime = m.type().equals("loot") ? "loot_detach" : running ? "runtime_running" : "runtime_waiting";
         if (running && m.type().equals("quake")) runtime = "runtime_quake_" + snapshot.getList("Modules", 10).getCompound(modules.indexOf(m)).getString("QuakePhase");
         if (running && m.type().equals("pull")) runtime = "runtime_pull_" + snapshot.getList("Modules", 10).getCompound(modules.indexOf(m)).getString("PullPhase");
@@ -1829,18 +2023,47 @@ public final class HeartDashboardScreen extends AbstractContainerScreen<HeartDas
             runtimeLabel = data.getString("NavigationTarget").isEmpty() ? tr("runtime_target_waiting")
                     : Component.translatable("dashboard.sablelife.navigation_tracking", data.getString("NavigationTarget"), data.getInt("NavigationLeft"), data.getInt("NavigationRight"), data.getInt("NavigationUp"), data.getInt("NavigationDown"));
         }
-        if(snapshot.getBoolean("ControlCore"))runtimeLabel=Component.translatable("control.sablelife."+snapshot.getString("ControlStatus"));
+        if(m.type().equals("move_set")) {
+            var state=runtimeRow.getCompound("MoveSetRuntime");
+            if(running) runtimeLabel=tr("runtime_move_wait");
+            if(state.hasUUID("Current")) {
+                var moves=m.moveSet().moves();
+                for(int i=0;i<moves.size();i++) {
+                    var config=moves.get(i).config();
+                    if(!config.id().equals(state.getUUID("Current"))) continue;
+                    var moveName=config.name().isBlank()?Component.translatable("moveset.sablelife.move_number",i+1):Component.literal(config.name());
+                    runtimeLabel=Component.translatable("dashboard.sablelife.runtime_move_now",moveName,
+                            String.format(Locale.ROOT,"%.2f",state.getInt("Elapsed")/20.0));
+                    running=true;
+                    break;
+                }
+            }
+        }
+        if(runtimeRow.contains("OrbPhase")) {
+            runtimeLabel=tr("runtime_orb_"+runtimeRow.getString("OrbPhase"));
+            running=true;
+        } else if(running && runtimeRow.getBoolean("WaitingForAim")) runtimeLabel=tr("runtime_target_waiting");
+        else if(running && runtimeRow.contains("ShotInterval"))
+            runtimeLabel=Component.translatable("dashboard.sablelife.runtime_shot_interval",
+                    String.format(Locale.ROOT,"%.2f",runtimeRow.getInt("ShotInterval")/20.0));
+        if(snapshot.getBoolean("ControlCore") && !(m.type().equals("move_set") && running))
+            runtimeLabel=Component.translatable("control.sablelife."+snapshot.getString("ControlStatus"));
         if (running && ModuleFields.sensorDistanceOutput(m)) {
             var state = snapshot.getList("Modules", 10).getCompound(modules.indexOf(m));
             if (state.contains("SensorSignal")) runtimeLabel = runtimeLabel.copy().append(" | ").append(
                     Component.translatable("dashboard.sablelife.runtime_sensor_distance_signal", state.getInt("SensorSignal")));
         }
+        String validity = runtimeRow.getString("Status");
+        if (!validity.isEmpty() && !validity.equals("valid"))
+            runtimeLabel = tr("status_" + validity);
+        int runtimeColor = ModuleStatusColor.classify(runtimeLabel, running).rgb;
         float runtimeScale = Math.min(textScale(), detailWidth / (float) Math.max(1, font.width(runtimeLabel)));
         g.pose().pushPose(); g.pose().translate(detailX, imageHeight - 31, 0); g.pose().scale(runtimeScale, runtimeScale, 1);
-        g.drawString(font, runtimeLabel, 0, 0, running ? 0x7BE3AA : 0xBDA5D0, false); g.pose().popPose();
+        g.drawString(font, runtimeLabel, 0, 0, runtimeColor, false); g.pose().popPose();
     }
     @Override public void removed() {
-        if(selected()!=null)DashboardPageMemory.remember(selected,parameters.stream().map(ModuleFields.Field::key).toList(),parameterPage,parameterSlots);
+        rememberProperties();
+        rememberSidebar();
         super.removed();
     }
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {

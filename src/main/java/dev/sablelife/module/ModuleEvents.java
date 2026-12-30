@@ -35,12 +35,34 @@ public final class ModuleEvents {
     private final Set<UUID> sensorOutputIds=new HashSet<>();
     private final Set<UUID> sensorTargets=new HashSet<>();
     private final Map<UUID, Integer> sensorSignals = new HashMap<>();
-    private record SensorSelection(long tick, int revision, SightMemory.Target target) {}
+    private record SensorSelection(long tick, int revision, SightMemory.Target target, UUID command) {}
     private static final class SensorLock {
         final SightMemory sight = new SightMemory();
         boolean damageRanked;
     }
     private final Map<UUID, SensorLock> sensorMemory = new HashMap<>();
+    private final Map<UUID, TargetSequence.Cursor> priorities = new HashMap<>();
+    private static final class Shuffle {
+        long deadline, lastRoll = Long.MIN_VALUE;
+        int interval, maximum, seed;
+        UUID previous, selected;
+        boolean inherited;
+
+        boolean advance(long now, int ticks, int max, int salt, dev.sablelife.heart.CoreRelations core, boolean restart) {
+            boolean fromCore = core != null;
+            if (!restart && ticks == interval && max == maximum && inherited == fromCore && now < deadline) return false;
+            // Editing a step can re-evaluate the same sensor after it already rolled this tick.
+            if (lastRoll != now) previous = selected;
+            lastRoll = now;
+            inherited = fromCore;
+            interval = ticks;
+            maximum = max;
+            deadline = fromCore ? core.randomDeadline(now) : now + dev.sablelife.heart.CoreRelations.sampleInterval(ticks, max);
+            seed = salt ^ Long.hashCode(fromCore ? core.randomWindow(now) : now);
+            return true;
+        }
+    }
+    private final Map<UUID, Shuffle> shuffles = new HashMap<>();
     private int sensorRevision;
     private final Map<UUID, SensorSelection> sensorSelections = new HashMap<>();
     public boolean sensorDetected(UUID id){return sensorTargets.contains(id);}
@@ -54,6 +76,8 @@ public final class ModuleEvents {
     }
     public void clear() {
         if (owner != null) { sounds.forEach((id, state) -> stopAudio(owner, id, state)); ModuleSignals.clear(owner); owner.wireless().programOutputs("sensor",Map.of());owner.wireless().programOutputs("navigation",Map.of());owner.wireless().clearModuleFrequencies(sensorOutputIds); }
+        priorities.clear();
+        shuffles.clear();
         sensorOutputIds.clear();sensorTargets.clear();sensorSignals.clear();sensorSelections.clear(); sensorMemory.clear(); sounds.clear(); redstone.clear(); navigation.clear(); owner = null;
     }
     public static boolean supported(String type) { return type.equals("sensor") || type.equals("sound") || type.equals("trigger_sound") || type.equals("bgm") || type.equals("navigation"); }
@@ -131,6 +155,8 @@ public final class ModuleEvents {
         ModuleSignals.updateWeakFaces(heart, weakFaces, markedFaces);
         ModuleSignals.update(heart, Map.of());
         navigation.retain(activeNavigation);
+        priorities.keySet().retainAll(activeSensors);
+        if (!shuffles.isEmpty()) shuffles.keySet().retainAll(activeSensors);
         sensorMemory.keySet().retainAll(activeSensors);
         sensorSelections.entrySet().removeIf(entry -> entry.getValue().tick() != level.getGameTime()
                 || !activeSensors.contains(entry.getKey()));
@@ -141,8 +167,13 @@ public final class ModuleEvents {
                             Map<ModuleSignals.Face, Integer> weakFaces) {
         var anchor = module.anchors().getFirst();
         boolean distanceOutput = ModuleFields.sensorDistanceOutput(module);
-        var aim = distanceOutput ? sensorAim(heart, module.id()) : null;
-        boolean detected = distanceOutput ? aim != null : detect(level, heart, module);
+        int sort = (int) module.value(ModuleFields.SENSOR_PRIORITY);
+        boolean random = (sort == 0 ? heart.relations().targetSort() : sort) == dev.sablelife.heart.CoreRelations.RANDOM_SORT;
+        boolean track = distanceOutput || heart.modules().commandTarget().sensorTarget(level)!=null || module.targetSequence().mode() != TargetSequence.OFF || random;
+        if (!track && !shuffles.isEmpty()) shuffles.remove(module.id());
+        if (module.targetSequence().mode() == TargetSequence.OFF) priorities.remove(module.id());
+        var aim = track ? sensorAim(heart, module.id()) : null;
+        boolean detected = track ? aim != null : detect(level, heart, module);
         if (detected) sensorTargets.add(module.id());
         int strength = distanceOutput ? distanceSignal(module, anchor, heart, aim)
                 : (detected != (module.value("sensorInvert") == 1) ? 15 : 0);
@@ -329,7 +360,7 @@ public final class ModuleEvents {
         sensorMemory.remove(module.id());
         var center = module.anchors().getFirst().world(heart, false);
         var shape = SensorShape.capture(heart, module);
-        return findSensorTarget(level, heart, module, center, shape, sight(level, heart, module, center), false) != null;
+        return findSensorTarget(level, heart, module, center, shape, sight(level, heart, module, center), false, null) != null;
     }
 
     public LivingEntity sensorTarget(HeartBlockEntity heart, UUID id) {
@@ -348,6 +379,7 @@ public final class ModuleEvents {
         var selection = sensorSelections.get(id);
         return selection != null && heart.getLevel() instanceof ServerLevel level
                 && selection.tick() == level.getGameTime() && selection.revision() == heart.modules().revision()
+                && java.util.Objects.equals(selection.command(),heart.modules().commandTarget().sensorTarget(level))
                 ? selection.target() : null;
     }
 
@@ -360,6 +392,8 @@ public final class ModuleEvents {
         var sensor = heart.modules().find(id);
         if (sensor == null || !sensor.type().equals("sensor") || !HeartModules.triggered(sensor, heart)) {
             if (update) {
+                priorities.remove(id);
+                shuffles.remove(id);
                 sensorSelections.remove(id);
                 sensorMemory.remove(id);
             }
@@ -367,22 +401,82 @@ public final class ModuleEvents {
         }
         long now = level.getGameTime();
         int revision = heart.modules().revision();
+        // A linked consumer can run before tickSensor. Share the live sequence sample in either order.
+        int priority = (int) sensor.value(ModuleFields.SENSOR_PRIORITY);
+        if (sensor.targetSequence().mode() != TargetSequence.OFF ||
+                (priority == 0 ? heart.relations().targetSort() : priority) == dev.sablelife.heart.CoreRelations.RANDOM_SORT)
+            update = true;
         if (update && sensorRevision != revision) {
             sensorMemory.clear();
             sensorRevision = revision;
         }
+        boolean restart = false;
+        int interval = 0, maximum = 0;
+        var program = sensor.targetSequence();
+        if (program.mode() != TargetSequence.OFF) {
+            var cursor = priorities.get(id);
+            if (cursor == null || !cursor.program.equals(program)) {
+                cursor = new TargetSequence.Cursor(program);
+                if (update) priorities.put(id, cursor);
+            }
+            if (update && cursor.update(now, heart.wireless())) {
+                restart = true;
+                sensorMemory.remove(id);
+                sensorSelections.remove(id);
+            }
+            var step = cursor.current();
+            if (step != null) {
+                priority = step.priority();
+                interval = step.randomTicks();
+                maximum = step.randomMax();
+            }
+        } else if (update) priorities.remove(id);
+        var command = heart.modules().commandTarget().sensorTarget(level);
         var selection = sensorSelections.get(id);
-        if (selection != null && selection.tick() == now && selection.revision() == revision) {
+        if (selection != null && selection.tick() == now && selection.revision() == revision
+                && java.util.Objects.equals(selection.command(),command)) {
             var target = selection.target();
             if (target == null || ModuleTargets.matchesTrackingTarget(heart, sensor,
                     ModuleTargets.resolveForModule(level, target.id(), heart, sensor))) return target;
         }
+        var order = ModuleTargets.order(heart, sensor, priority);
+        Shuffle shuffle = null;
+        boolean reroll = false;
+        if (order.sort() == dev.sablelife.heart.CoreRelations.RANDOM_SORT) {
+            shuffle = shuffles.computeIfAbsent(id, ignored -> new Shuffle());
+            if (priority == 0) {
+                interval = heart.relations().randomTicks();
+                maximum = heart.relations().randomMax();
+            }
+            else if (interval == 0) {
+                interval = (int) sensor.value(dev.sablelife.heart.CoreRelations.RANDOM_TICKS);
+                maximum = sensor.randomMax();
+            }
+            reroll = shuffle.advance(now, interval, maximum, priority == 0 ? heart.getBlockPos().hashCode() : id.hashCode(),
+                    priority == 0 ? heart.relations() : null, restart);
+            order = new ModuleTargets.TargetOrder(order.core(), order.sort(), shuffle.seed, shuffle.previous, order.type());
+        } else if (update && !shuffles.isEmpty()) shuffles.remove(id);
         var center = sensor.anchors().getFirst().world(heart, false);
         var shape = SensorShape.capture(heart, sensor);
         var sees = sight(level, heart, sensor, center);
+        if (command != null) {
+            var ordered = ModuleTargets.resolveForModule(level, command, heart, sensor);
+            if (ModuleTargets.matchesTrackingTarget(heart,sensor,ordered)) {
+                var point = targetCenter(level,ordered);
+                if (shape.contains(point.subtract(center)) && sees.test(ordered)) {
+                    var directed = new SightMemory.Target(command,point,true);
+                    if (update) {
+                        sensorMemory.remove(id);
+                        sensorSelections.put(id,new SensorSelection(now,revision,directed,command));
+                    }
+                    return directed;
+                }
+            }
+        }
         int ticks = SightMemory.ticks(sensor);
         var lock = ticks > 0 && sensorRevision == revision ? sensorMemory.get(id) : null;
-        boolean damagePriority = heart.relations().targetDamagePriority();
+        boolean inherited = priority == 0;
+        boolean damagePriority = inherited && heart.relations().targetDamagePriority();
         boolean damageRanked = false;
         SightMemory.Target selected = null;
         if (lock != null) {
@@ -396,7 +490,8 @@ public final class ModuleEvents {
                     boolean withinLast = shape.contains(last.point().subtract(center));
                     if (withinCurrent || withinLast) {
                         if (SightMemory.canRecheck(center, point) && sees.test(old)) {
-                            if (withinCurrent) selected = new SightMemory.Target(last.id(), point, true);
+                            // Explicit priorities re-rank visible targets while retaining last-seen memory.
+                            if (withinCurrent && inherited && !reroll) selected = new SightMemory.Target(last.id(), point, true);
                         } else if (withinLast) {
                             selected = update ? memory.remember(now, ticks) : new SightMemory.Target(last.id(), last.point(), false);
                         }
@@ -412,11 +507,11 @@ public final class ModuleEvents {
             } else if (update && damagePriority) {
                 if (lock.damageRanked && heart.damagePriorityCooldown(now) > 0) {
                     lock.damageRanked = false;
-                    var fallback = findSensorTarget(level, heart, sensor, center, shape, sees, true);
+                    var fallback = findSensorTarget(level, heart, sensor, center, shape, sees, true, order);
                     if (fallback != null) selected = fallback;
                 } else if (Math.floorMod(now, 5) == Math.floorMod(id.hashCode(), 5)) {
                     var challengers = ModuleTargets.damageChallengers(level, heart, selected.id(), sensor);
-                    var challenger = selectSensorTarget(heart, sensor, level, center, shape, sees, true, challengers, true);
+                    var challenger = selectSensorTarget(heart, sensor, level, center, shape, sees, true, challengers, true, order);
                     if (challenger != null) {
                         selected = challenger;
                         damageRanked = true;
@@ -425,7 +520,7 @@ public final class ModuleEvents {
             }
         }
         if (selected == null) {
-            selected = findSensorTarget(level, heart, sensor, center, shape, sees, true);
+            selected = findSensorTarget(level, heart, sensor, center, shape, sees, true, order);
             damageRanked = update && ticks > 0 && damagePriority && selected != null
                     && heart.targetDamageScore(selected.id(), now) > 0;
         }
@@ -437,7 +532,8 @@ public final class ModuleEvents {
                 currentLock.sight.see(selected.id(), selected.point());
                 currentLock.damageRanked |= damageRanked;
             }
-            sensorSelections.put(id, new SensorSelection(now, revision, selected));
+            if (shuffle != null && selected != null) shuffle.selected = selected.id();
+            sensorSelections.put(id, new SensorSelection(now, revision, selected, command));
         }
         return selected;
     }
@@ -455,12 +551,12 @@ public final class ModuleEvents {
 
     private static SightMemory.Target findSensorTarget(ServerLevel level, HeartBlockEntity heart, VirtualModule sensor,
                                                         Vec3 center, SensorShape shape, Predicate<LivingEntity> sees,
-                                                        boolean chooseBest) {
+                                                        boolean chooseBest, ModuleTargets.TargetOrder order) {
         if (sensor.value("priorityOnly") == 1 && !heart.relations().hasPriorityMobs()) return null;
         long started = CoreProfiler.begin(level.getServer());
         var candidates = ModuleTargets.queryForModule(level, heart, sensor, shape.bounds(center),
                 target -> ModuleTargets.matchesTrackingTarget(heart, sensor, target));
-        var best = selectSensorTarget(heart, sensor, level, center, shape, sees, chooseBest, candidates, false);
+        var best = selectSensorTarget(heart, sensor, level, center, shape, sees, chooseBest, candidates, false, order);
         if (started != 0) CoreProfiler.endWork(heart, CoreProfiler.Work.SENSOR_SCAN, started, 1);
         return best;
     }
@@ -468,12 +564,12 @@ public final class ModuleEvents {
     private static SightMemory.Target selectSensorTarget(HeartBlockEntity heart, VirtualModule sensor, ServerLevel level,
                                                           Vec3 center, SensorShape shape, Predicate<LivingEntity> sees,
                                                           boolean chooseBest, List<LivingEntity> candidates,
-                                                          boolean checkTracking) {
+                                                          boolean checkTracking, ModuleTargets.TargetOrder order) {
         SightMemory.Target best = null;
-        int bestRank = Integer.MAX_VALUE;
+        LivingEntity previous = null;
         double bestDamage = 0;
         double bestDistance = Double.POSITIVE_INFINITY;
-        boolean damagePriority = chooseBest && heart.relations().targetDamagePriority();
+        boolean damagePriority = chooseBest && order.core() != null && heart.relations().targetDamagePriority();
         long now = damagePriority ? level.getGameTime() : 0;
         for (var entity : candidates) {
             if (checkTracking && !ModuleTargets.matchesTrackingTarget(heart, sensor, entity)) continue;
@@ -483,15 +579,15 @@ public final class ModuleEvents {
             var id = entity.getUUID();
             double damage = damagePriority ? heart.targetDamageScore(id, now) : 0;
             if (damage < bestDamage) continue;
-            int rank = chooseBest ? ModuleTargets.rank(heart, entity) : 0;
+            int rank = best == null ? 0 : order.compare(entity, previous);
             double distance = delta.lengthSqr();
-            if (best != null && damage == bestDamage && (rank > bestRank || rank == bestRank
+            if (best != null && damage == bestDamage && (rank > 0 || rank == 0
                     && (distance > bestDistance || distance == bestDistance && id.compareTo(best.id()) >= 0))) continue;
             if (!sees.test(entity)) continue;
             best = new SightMemory.Target(id, point, true);
             if (!chooseBest) break;
             bestDamage = damage;
-            bestRank = rank;
+            previous = entity;
             bestDistance = distance;
         }
         return best;

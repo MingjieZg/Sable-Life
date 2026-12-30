@@ -157,8 +157,12 @@ public final class HeartWirelessGameTests {
         h.assertTrue(heart.wireless().output(next) == 0, "The new channel output power while dormant");
         heart.tryActivate(player);
         heart.wireless().tick(level);
+        h.assertTrue(heart.wireless().channel(next).value(6) == 3 && heart.wireless().output(next) == 0,
+                "New internal sequence channel must wait for a programmed output");
+        heart.wireless().programOutputs("new-channel-test", java.util.Map.of(next, 15, 0, 15));
+        heart.wireless().tick(level);
         h.assertTrue(heart.wireless().output(next) == 15 && heart.wireless().output(0) == 0,
-                "The enabled channel did not start its default waveform on activation");
+                "Only the newly enabled sequence channel should transmit");
         h.succeed();
     }
 

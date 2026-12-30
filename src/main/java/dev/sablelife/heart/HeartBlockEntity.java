@@ -799,6 +799,24 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
         if (key.equals("ownerName")) return OwnershipService.manual(this, player, text);
         if(controlCore)return false;
         if(isSurvivalCore()&&!SurvivalLifeCorePolicy.allowsSetting(key))return false;
+        if (key.equals(CoreRelations.RANDOM_RANGE)) {
+            if (!canToggleBreaking(player) || !text.isEmpty() || !relations.randomRange(value)) return false;
+            changed();
+            return true;
+        }
+        if (key.equals(CoreRelations.RANDOM_TICKS)) {
+            if (!canToggleBreaking(player) || !Double.isFinite(value) || value != Math.rint(value)
+                    || value < 1 || value > CoreRelations.MAX_RANDOM_TICKS) return false;
+            relations.randomTicks((int)value);
+            changed();
+            return true;
+        }
+        if (key.equals("targetSort")) {
+            if (!canToggleBreaking(player) || !Double.isFinite(value) || value < 1 || value > CoreRelations.RANDOM_SORT || value != Math.rint(value)) return false;
+            relations.targetSort((int) value);
+            changed();
+            return true;
+        }
         if(key.equals("targetPriority")){if(!canToggleBreaking(player)||!Double.isFinite(value)||value<0||value>3||value!=Math.rint(value))return false;relations.priority((int)value);changed();return true;}
         if (key.equals("targetDamagePriority")) {
             if (!canToggleBreaking(player) || (value != 0 && value != 1)) return false;
@@ -1428,11 +1446,34 @@ public final class HeartBlockEntity extends com.simibubi.create.content.decorati
     }
 
     public Component status() {
-        int count = level == null ? 0 : SableBodyProbe.inspect(level, worldPosition).connectedBodies().size();
-        return Component.translatable("message.sablelife.status", health.state().name(), health.current(), health.maximum(), count)
-                .append(Component.literal(" | ")).append(displayName())
-                .append(Component.literal(" | Breaking: " + allowBreaking() + " | Loot: " + deathLoot + " | XP: " + displayedExperience() + (deathExperienceLevels?" levels":" points")))
-                .append(Component.literal(" | Lost parts: " + (level instanceof ServerLevel server ? LifeLifecycle.get(server.getServer()).lostParts(creatureId) : "")));
+        Component core = isControlCore() || isSurvivalCore() ? getBlockState().getBlock().getName()
+                : Component.translatable("message.sablelife.life_core");
+        return inspection(core, health, displayName());
+    }
+
+    static Component inspection(Component core, HeartHealth health, Component name) {
+        var state = health.state();
+        int color = switch (state) {
+            case DORMANT -> 0xAAAAAA;
+            case ALIVE -> 0x55FF55;
+            case DYING -> 0xFFAA00;
+            case DEAD -> 0xFF5555;
+        };
+        return Component.translatable("message.sablelife.status", core,
+                Component.translatable("message.sablelife.state." + state.name().toLowerCase(java.util.Locale.ROOT)).withColor(color),
+                Component.literal("HP: " + statusHp(health.current()) + "/" + statusHp(health.maximum())).withColor(0xFF8888),
+                name);
+    }
+
+    private static String statusHp(float hp) {
+        return new java.math.BigDecimal(Float.toString(hp)).stripTrailingZeros().toPlainString();
+    }
+
+    public void showInspection(Player player) {
+        player.displayClientMessage(status(), false);
+        if (health.state() != HeartState.ALIVE) {
+            player.displayClientMessage(interactionHint(), true);
+        }
     }
 
     public Component interactionHint() {

@@ -17,7 +17,12 @@ public final class SurfaceSpreadGameTests {
     public static void spreadSettings(GameTestHelper h) {
         for (String type : new String[]{"particles","flame"}) {
             var m = new VirtualModule(type);
-            h.assertTrue(SurfaceSpread.of(m).distance() == 0, "Legacy defaults");
+            h.assertTrue(SurfaceSpread.of(m).distance() == (type.equals("flame") ? 4 : 0), "New spread default " + type);
+            var legacy = m.save();
+            legacy.getCompound("Settings").remove("surfaceSpread");
+            h.assertTrue(SurfaceSpread.of(VirtualModule.load(legacy)).distance() == 0, "Legacy spread default " + type);
+            m.edit("surfaceSpread",0,"");
+            h.assertTrue(SurfaceSpread.of(VirtualModule.load(m.save())).distance() == 0, "Disabled spread must persist");
             for (var field : ModuleFields.forType(type)) {
                 if (field.key().equals("surfaceSpread") || field.key().equals("spreadFade"))
                     h.assertTrue(field.nextChoice(0,-1)==1 && field.nextChoice(1,1)==0,"Toggle wrap");

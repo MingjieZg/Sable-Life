@@ -11,6 +11,7 @@ public final class ModuleColors {
          case "distortion_trail" -> List.of(ModuleFields.WINGTIP_TRAIL_COLOR);
          case VirtualModule.LIGHT_SOURCE -> List.of("lightColor");
          case "ground_strike" -> List.of("strikeColor");
+         case "energy_orb" -> List.of("orbColor", "orbShellColor", "orbReturnColor", "blastColor");
          case "laser" -> List.of("beamColor");
          case "quake" -> List.of("quakeColor");
          case "pull" -> List.of("pullWarningColor", "pullCenterColor");

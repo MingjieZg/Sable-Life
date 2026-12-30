@@ -98,8 +98,7 @@ public class HeartBlock extends CopycatBlock {
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof HeartBlockEntity heart) {
             if (player.isShiftKeyDown()) heart.tryActivate(player);
             else {
-                player.displayClientMessage(heart.status(), false);
-                player.displayClientMessage(heart.interactionHint(), true);
+                heart.showInspection(player);
                 if (heart.canAccessEditor(player)) heart.openLastEditor(player);
             }
         }

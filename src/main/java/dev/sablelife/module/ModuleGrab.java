@@ -48,7 +48,7 @@ public final class ModuleGrab {
         var bounds = new net.minecraft.world.phys.AABB(point, point).inflate(radius);
         return heart.modules().weaponSight().results(level, heart, m, bounds,
                 target -> matches(target, m) && target.getBoundingBox().getCenter().distanceToSqr(point) <= radius * radius,
-                ModuleTargets.comparator(heart, target -> target.getBoundingBox().getCenter().distanceToSqr(point)),
+                ModuleTargets.comparator(heart, m, target -> target.getBoundingBox().getCenter().distanceToSqr(point)),
                 target -> ModuleTargets.attackVisible(level, heart, m, point, target, null) ? target : null,
                 null, false).anyMatch(target -> grab(heart, m, source, target)) ? 1 : 0;
     }

@@ -40,6 +40,17 @@ public final class CommandWandClient {
                 && NetworkRegistry.hasChannel(mc.player.connection, Input.TYPE.id());
     }
 
+    @SubscribeEvent
+    public static void key(InputEvent.Key event) {
+        var mc = Minecraft.getInstance();
+        if (event.getAction() == org.lwjgl.glfw.GLFW.GLFW_PRESS && event.getKey() == org.lwjgl.glfw.GLFW.GLFW_KEY_TAB
+                && mc.screen == null && holdingWand(mc)
+                && NetworkRegistry.hasChannel(mc.player.connection, dev.sablelife.item.WandFleet.Request.TYPE.id())) {
+            mc.options.keyPlayerList.setDown(false);
+            mc.setScreen(new WandFleetScreen(mc.player.getInventory().selected));
+        }
+    }
+
     public static boolean highlights(Entity entity) {
         var mc = Minecraft.getInstance();
         return hover != null && hover.entity() == entity && entity.isAlive()

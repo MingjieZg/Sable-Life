@@ -25,6 +25,7 @@ final class CommandWandScreen extends Screen {
             new ModuleOption(ModuleText.name("navigation"), CommandTarget.TARGET_ALIGNMENT, "screen.sablelife.command_wand_alignment_tip"),
             new ModuleOption(ModuleText.name("auto_facing"), CommandTarget.AUTO_FACING, "screen.sablelife.command_wand_facing_tip"),
             new ModuleOption(ModuleText.name("linear_movement"), CommandTarget.LINEAR_MOVEMENT, "screen.sablelife.command_wand_movement_tip"),
+            new ModuleOption(ModuleText.name("sensor"), CommandTarget.TARGET_SENSOR, "screen.sablelife.command_wand_sensor_tip"),
             new ModuleOption(Component.translatable("screen.sablelife.command_wand_weapon"), CommandTarget.WEAPON_TARGETING,
                     "screen.sablelife.command_wand_weapon_tip"));
     private static final int FOOTER_Y = FIRST_TOGGLE_Y + ROW_SPACING * MODULES.size() + 2;

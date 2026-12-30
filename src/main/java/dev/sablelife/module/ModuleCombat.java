@@ -40,7 +40,7 @@ public final class ModuleCombat {
         Quaterniond rotation;
         Vec3 emittedCenter;
         Quaterniond emittedRotation;
-        boolean pulseTarget;
+        boolean pulseTarget, waitingForAim;
         String particleSignature;
         final Map<UUID, Long> hits = new HashMap<>();
         final Map<UUID, Integer> meleeHitCounts = new HashMap<>();
@@ -53,6 +53,13 @@ public final class ModuleCombat {
     }
     private final Map<UUID, State> states = new HashMap<>();
     private final MeleeBlockBreaker terrain = new MeleeBlockBreaker();
+    void describeShot(VirtualModule module,long now,net.minecraft.nbt.CompoundTag row) {
+        var state=states.get(module.id());
+        if(state==null) return;
+        if(state.due>now) row.putInt("ShotInterval",(int)(state.due-now));
+        else if(state.waitingForAim) row.putBoolean("WaitingForAim",true);
+    }
+
     public boolean pulseTarget(UUID id) { var state = states.get(id); return state != null && state.pulseTarget; }
     public void clear() {
         states.values().forEach(state -> state.finishFlames(false));
@@ -77,7 +84,16 @@ public final class ModuleCombat {
                 case "melee" -> melee(world, heart, module, state);
                 case "flame" -> flame(world, heart, module, state);
                 case "mortar" -> { if (ready(world, heart, module, state)) mortars(world, heart, module, ShotTrajectory.firingVelocities(world, heart, module)); }
-                case "gun", "arrow" -> { if(world.getGameTime()>=state.due){var directions=ProjectileAim.directions(heart,module,nozzle(heart,module));if(!directions.isEmpty()&&ready(world,heart,module,state)){if(module.type().equals("gun"))shots(world,heart,module,directions);else arrows(world,heart,module,directions);}} }
+                case "gun", "arrow" -> {
+                    if(world.getGameTime()>=state.due) {
+                        var directions=ProjectileAim.directions(heart,module,nozzle(heart,module));
+                        state.waitingForAim=directions.isEmpty();
+                        if(!directions.isEmpty() && ready(world,heart,module,state)) {
+                            if(module.type().equals("gun")) shots(world,heart,module,directions);
+                            else arrows(world,heart,module,directions);
+                        }
+                    }
+                }
                 case "pulse" -> {
                     var centers=TargetCastOrigin.targeted(module)?TargetCastOrigin.castPoints(heart,module,ModuleTargets.attackAim(heart,module)):List.of(origin(heart,module,false));
                     var groups=centers.stream().map(center->pulseTargets(world,heart,module,center)).toList();state.pulseTarget=groups.stream().anyMatch(group->group.stream().anyMatch(e->dev.sablelife.heart.CoreRelations.targetAllowed(world,heart.creatureId(),e)));
@@ -125,7 +141,7 @@ public final class ModuleCombat {
         }
         if (!spawned) return null;
         fireSound(world, module, origin);
-        mortarWarning(world, module, origin, velocity);
+        mortarWarning(world, heart, module, origin, velocity);
         return shell;
     }
     private boolean ready(ServerLevel world, HeartBlockEntity heart, VirtualModule module, State state) {
@@ -264,8 +280,12 @@ public final class ModuleCombat {
         return module.emitter()!=null?module.emitter().position():offsetStart(heart, module, module.anchors().getFirst().world(heart, surface));
     }
     public static Vec3 nozzle(HeartBlockEntity heart, VirtualModule module) { return module.emitter()!=null?module.emitter().position():origin(heart, module, false).add(baseDirection(heart, module).scale(.55)); }
-    private static Vec3 clip(ServerLevel world, Vec3 start, Vec3 end) {
-        var hit = world.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
+    private static net.minecraft.world.phys.BlockHitResult flameClip(ServerLevel world, LauncherFilter launcher, Vec3 start, Vec3 end) {
+        var ray = new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null);
+        return world.clip(launcher.filter(ray));
+    }
+    private static Vec3 clip(ServerLevel world, LauncherFilter launcher, Vec3 start, Vec3 end) {
+        var hit = flameClip(world, launcher, start, end);
         return hit.getType() == HitResult.Type.MISS ? end : SableBodyProbe.toWorld(world, hit.getLocation());
     }
     private static final class FlameFront {
@@ -275,7 +295,9 @@ public final class ModuleCombat {
         final MoveOutcome.Attempt outcome;
         boolean terrainImpact, evaluated;
         double distance;
-        FlameFront(Vec3 point, Vec3 direction, FlameFanGeometry fan, MoveOutcome.Run outcome) {
+        final LauncherFilter launcher;
+        FlameFront(LauncherFilter launcher, Vec3 point, Vec3 direction, FlameFanGeometry fan, MoveOutcome.Run outcome) {
+            this.launcher = launcher;
             this.point = point;
             this.direction = direction;
             this.fan = fan;
@@ -306,7 +328,7 @@ public final class ModuleCombat {
         boolean emitted=(ModuleHurt.once(module) || world.getGameTime() % emissionPeriod == 0) && (module.emitter()!=null||heart.modules().hurtTriggers.start(module));
         double fanAngle = FlameFanGeometry.angle(module);
         boolean funded=emitted&&dev.sablelife.heart.SurvivalTokens.chargeCast(heart,module,1);
-        if (funded) state.flames.add(new FlameFront(start, direction,
+        if (funded) state.flames.add(new FlameFront(LauncherFilter.of(heart), start, direction,
                 fanAngle > 0 ? FlameFanGeometry.create(start, direction, range, width, fanAngle) : null,
                 moveOutcome(heart, module)));
         if ((!heart.isSurvivalCore()||funded)&&ready(world, heart, module, state)) fireSound(world, module, start);
@@ -329,7 +351,7 @@ public final class ModuleCombat {
                 continue;
             }
             var clipEnd = FlameSpread.enabled(module) ? intended.add(flame.direction.scale(1e-5)) : intended;
-            var terrainHit=world.clip(new ClipContext(previous,clipEnd,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,(net.minecraft.world.entity.Entity)null));
+            var terrainHit=flameClip(world, flame.launcher, previous, clipEnd);
             var end=terrainHit.getType()==HitResult.Type.MISS?intended:SableBodyProbe.toWorld(world,terrainHit.getLocation());
             if (terrainHit.getType()==HitResult.Type.BLOCK && !flame.terrainImpact) {
                 state.spread.impact(world,module,terrainHit,flame.direction,moveOutcome(heart,module));
@@ -346,7 +368,7 @@ public final class ModuleCombat {
                 if (along < -half || along > previous.distanceTo(end) + half
                         || delta.subtract(flame.direction.scale(Math.clamp(along, 0, previous.distanceTo(end)))).lengthSqr() > Math.pow(radius + half, 2)
                         || extended && !ModuleShot.loadedProjectilePath(world, previous, point, 0)
-                        || clip(world, previous, point).distanceToSqr(point) > .0001) continue;
+                        || clip(world, flame.launcher, previous, point).distanceToSqr(point) > .0001) continue;
                 hurtFlameTarget(world, heart, module, state, victim, flame.outcome, (float)module.value("damage"));
             }
             for (var hit : dev.sablelife.combat.BodySphereQuery.querySweep(world, heart.creatureId(), previous, end, radius))
@@ -385,7 +407,7 @@ public final class ModuleCombat {
                     new Vec3(0, box.getYsize() / 2, 0), new Vec3(0, 0, box.getZsize() / 2));
             if (volumes.stream().noneMatch(volume -> volume.intersects(hitbox))
                     || extended && !SensorGeometry.loadedRay(world, fan.origin(), point)
-                    || clip(world, fan.origin(), point).distanceToSqr(point) > .0001) continue;
+                    || clip(world, front.launcher, fan.origin(), point).distanceToSqr(point) > .0001) continue;
             hurtFlameTarget(world, heart, module, state, victim, front.outcome, (float)module.value("damage"));
         }
         for (var hit : dev.sablelife.combat.BodySphereQuery.queryVolumes(world, heart.creatureId(), fan.origin(), volumes))
@@ -395,8 +417,7 @@ public final class ModuleCombat {
         var to = fan.point(end, 0, 0);
         if (!front.terrainImpact && (!extended || ModuleShot.loadedProjectilePath(world, from, to, 0))) {
             var clipEnd = FlameSpread.enabled(module) ? to.add(fan.forward().scale(1e-5)) : to;
-            var terrain = world.clip(new ClipContext(from, clipEnd,
-                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
+            var terrain = flameClip(world, front.launcher, from, clipEnd);
             if (terrain.getType() == HitResult.Type.BLOCK) {
                 front.terrainImpact = true;
                 state.spread.impact(world,module,terrain,fan.forward(),moveOutcome(heart,module));
@@ -471,7 +492,7 @@ public final class ModuleCombat {
                     var shot = direction.scale(8).add(side.scale(distance * Math.cos(angle))).add(up.scale(distance * Math.sin(angle))).normalize();
                     var arrow = new ModuleArrow(world, origin.x, origin.y, origin.z, new ItemStack(Items.ARROW), new ItemStack(Items.BOW));
                     arrow.configure(module);
-                    arrow.getPersistentData().putUUID("SableLifeAttackOwner", heart.creatureId());
+                    arrow.launcher(heart);
                     ModuleDamage.nameProjectile(arrow,heart);dev.sablelife.attack.AttackHitCredit.attach(arrow,heart,module);
                     var effects=ModuleEffects.forCore(heart,module);
                     ModuleBlast.configure(arrow,module,effects);
@@ -500,7 +521,7 @@ public final class ModuleCombat {
             for (var velocity : velocities) {
                 if (!world.addFreshEntity(new ModuleShot(world, origin, velocity, module, heart))) continue;
                 if (++spawned == 1) fireSound(world, module, origin);
-                mortarWarning(world, module, origin, velocity);
+                mortarWarning(world, heart, module, origin, velocity);
             }
         } finally {
             if (rate != 0 && spawned != velocities.size())
@@ -508,9 +529,9 @@ public final class ModuleCombat {
         }
     }
 
-    private static void mortarWarning(ServerLevel world, VirtualModule module, Vec3 origin, Vec3 velocity) {
+    private static void mortarWarning(ServerLevel world, HeartBlockEntity heart, VirtualModule module, Vec3 origin, Vec3 velocity) {
         if (module.emitter() != null && world.players().isEmpty()) return;
-        ShotTrajectory.ring(world, null, ShotTrajectory.trace(world, origin, velocity).landing(),
+        ShotTrajectory.ring(world, null, ShotTrajectory.trace(world, origin, velocity, dev.sablelife.attack.LauncherFilter.of(heart)).landing(),
                 module.value("blastRadius"), ModuleColors.packed(module, "mortarWarningColor"));
     }
 

@@ -75,6 +75,7 @@ public final class ModuleNetworking {
                 case "commands" -> CommandProgram.MAX_TEXT + 8;
                 case "msg_row" -> MessageProgram.MAX_TEXT;
                 case "edit" -> switch (key) {
+                    case TargetSequence.KEY -> TargetSequence.MAX_TEXT;
                     case SpriteVisual.EDIT -> SpriteVisual.EDIT_LIMIT;
                     case SoundCategories.KEY -> SoundCategories.LIMIT;
                     case SoundCategories.EDIT -> 2*SoundCategories.LIMIT+1;
@@ -151,6 +152,18 @@ public final class ModuleNetworking {
             registrar.optional().playToClient(EntityPassThroughPacket.TYPE, EntityPassThroughPacket.CODEC,
                     (packet, context) -> EntityPassThroughState.receive(context.player(), packet));
         }
+        registrar.optional().playToServer(dev.sablelife.item.WandFleet.Request.TYPE,dev.sablelife.item.WandFleet.Request.CODEC,
+                (packet,context) -> {
+                    if(context.player() instanceof net.minecraft.server.level.ServerPlayer player)
+                        dev.sablelife.item.WandFleet.handle(player,packet);
+                });
+        registrar.optional().playToServer(dev.sablelife.item.WandFleet.Rename.TYPE,dev.sablelife.item.WandFleet.Rename.CODEC,
+                (packet,context) -> {
+                    if(context.player() instanceof net.minecraft.server.level.ServerPlayer player)
+                        dev.sablelife.item.WandFleet.handle(player,packet);
+                });
+        registrar.optional().playToClient(dev.sablelife.item.WandFleet.Snapshot.TYPE,dev.sablelife.item.WandFleet.Snapshot.CODEC,
+                (packet,context) -> dev.sablelife.client.WandFleetScreen.receive(packet));
         registrar.optional().playToServer(dev.sablelife.item.CommandWandItem.Input.TYPE,
                 dev.sablelife.item.CommandWandItem.Input.CODEC, (packet, context) -> {
                     if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) {
@@ -240,6 +253,12 @@ public final class ModuleNetworking {
                 (packet, context) -> dev.sablelife.client.PatternVisualClient.receiveSprite(packet.sprite(), packet.height()));
         registrar.optional().playToClient(SpriteVisual.TYPE, SpriteVisual.CODEC,
                 (packet, context) -> dev.sablelife.client.PatternVisualClient.receiveSprite(packet));
+        registrar.optional().playToClient(SphericalShield.State.TYPE, SphericalShield.State.CODEC,
+                (packet, context) -> dev.sablelife.client.PatternVisualClient.receiveSphere(packet));
+        registrar.optional().playToClient(SphericalShield.Packet.TYPE, SphericalShield.Packet.CODEC,
+                (packet, context) -> dev.sablelife.client.PatternVisualClient.receive(packet.visual(), packet.shape()));
+        registrar.optional().playToClient(ShieldGrid.Packet.TYPE, ShieldGrid.Packet.CODEC,
+                (packet, context) -> dev.sablelife.client.PatternVisualClient.receiveShield(packet.shield(), packet.grid()));
         registrar.optional().playToClient(ShieldVisualPacket.TYPE, ShieldVisualPacket.CODEC,
                 (packet, context) -> dev.sablelife.client.PatternVisualClient.receiveShield(packet));
         registrar.playToClient(ShockwavePacket.TYPE,ShockwavePacket.CODEC,(p,ctx)->dev.sablelife.client.ShockwaveClient.receive(p));
@@ -253,6 +272,10 @@ public final class ModuleNetworking {
                 (p,ctx)->dev.sablelife.client.DeathFireworkClient.receive(p));
         registrar.optional().playToClient(ParticleBurst.TYPE,ParticleBurst.CODEC,
                 (p,ctx)->dev.sablelife.client.ParticleBurstClient.receive(p));
+        registrar.optional().playToClient(OrbParticleBurst.TYPE,OrbParticleBurst.CODEC,
+                (packet,context)->packet.forEachPath(dev.sablelife.client.ParticleVisualClient::receive));
+        registrar.optional().playToClient(OrbBurst.TYPE,OrbBurst.CODEC,
+                (packet,context)->dev.sablelife.client.OrbBurstClient.receive(packet));
         registrar.playToClient(ParticleTravelPacket.TYPE,ParticleTravelPacket.CODEC,(p,ctx)->dev.sablelife.client.ParticleVisualClient.receive(p));
         registrar.playToClient(MarkState.TYPE, MarkState.CODEC, (p, ctx) -> dev.sablelife.client.HeartDashboardScreen.marking = p.active);
         registrar.playToClient(BattleMusic.TYPE, BattleMusic.CODEC, (p, ctx) -> dev.sablelife.client.BattleMusicClient.receive(p));

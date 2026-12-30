@@ -13,7 +13,7 @@ assert len(ids)==len(set(ids)), 'Duplicate chapter ID'
 assert ids[:7]==['getting_started','core','module_management','marking_system','preview_system','triggers','wireless_channels'], 'Requested opening guide order differs'
 assert not {'retaliation','death_unloading','sound_timeline','combat_compatibility'}.intersection(ids), 'Retired standalone guides are still listed'
 categories={}
-category_source=(root/'src/main/java/dev/sablelife/client/ModuleCategory.java').read_text(encoding='utf-8')
+category_source=(root/'src/main/java/dev/sablelife/module/ModuleCatalog.java').read_text(encoding='utf-8')
 for names,category in re.findall(r'case (.*?) -> (WEAPON|SIGNAL);',category_source):
     categories.update({name:category for name in re.findall(r'"([a-z_]+)"',names)})
 groups=[0 if not e.get('module') else {'SIGNAL':1,'WEAPON':2}.get(categories.get(e['module']),3) for e in catalog['entries']]

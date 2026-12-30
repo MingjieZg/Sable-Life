@@ -18,7 +18,7 @@ import java.util.*;
 public final class ModuleSummonedWeapon {
     private static final int MAX_MORTAR_SHELLS = 64;
     public static final Set<String> ATTACKS = Set.of("gun", "arrow", "flame", "laser", "slash", "ground_strike",
-            "quake", "pull", "freeze", "pulse", "grab", "mortar", "sphere_blast", VirtualModule.SENSOR_MINE, "homing");
+            "quake", "pull", "freeze", "pulse", "grab", "mortar", "sphere_blast", VirtualModule.SENSOR_MINE, "homing", "energy_orb");
     public record Frame(Vec3 item,Vec3 muzzle,Vec3 direction,Quaterniond aim,Quaterniond visual){}
     private static final class Visual extends Display.ItemDisplay {
         Visual(ServerLevel level){super(EntityType.ITEM_DISPLAY,level);}
@@ -35,6 +35,7 @@ public final class ModuleSummonedWeapon {
             attack=VirtualModule.load(source.save());attack.edit("enabled",1,"");attack.edit("trigger",0,"");attack.edit("shotAim",0,"");attack.edit("laserAim",0,"");attack.edit("sweepAngle",0,"");attack.edit("verticalSweepAngle",0,"");attack.edit("target",summon.value("target"),"");
             if (!source.type().equals(VirtualModule.SENSOR_MINE)) attack.edit("releasePosition", 0, "");
             attack.edit("quakeOrigin",0,"");lifecycle=VirtualModule.load(summon.save());
+            if (source.type().equals("energy_orb")) attack.anchors(summon.anchors());
             sphere = source.type().equals("sphere_blast") ? new ModuleSphereBlast() : null;
             fixedPoint=point;fixedDirection=forward;direction=forward;this.localOffset=localOffset;this.spawnAt=spawnAt;end=spawnAt+(long)summon.value("summonDuration");attackAt=spawnAt+(long)summon.value("summonWindup");this.audioId=audioId;
         }
@@ -63,6 +64,7 @@ public final class ModuleSummonedWeapon {
         else if (s.attack.type().equals("homing")) homing.stop(s.audioId);
         else if (s.started && level != null) ModuleAudio.stop(level, s.audioId);
         if (s.started && s.frame != null && level != null) lifecycle(level, s.lifecycle, s.frame.item(), false);
+        if (s.attack.type().equals("energy_orb")) s.attack.emitter(null);
         s.target = null;
         s.finished = true;
     }
@@ -163,7 +165,7 @@ public final class ModuleSummonedWeapon {
                     var last = observeTarget(heart, m, point, targetRange, now, member.memory, memoryTicks);
                     if (last == null) {
                         member.memory.clear();
-                        member.target = group.targets.select(member.target, point, targetRange, member.targetRevision != revision, sightSource);
+                        member.target = group.targets.select(member.target, point, targetRange, member.targetRevision != revision, sightSource, m);
                         var selected = group.targets.point(member.target);
                         if (selected != null && memoryTicks > 0) last = member.memory.see(member.target, selected);
                     } else member.target = last.id();
@@ -201,6 +203,7 @@ public final class ModuleSummonedWeapon {
                             if (shell != null) mortarShells.add(shell);
                         }
                     }
+                    case "energy_orb" -> heart.modules().orbs.summon(heart,member.attack,m,selectedTarget,targeting);
                     case "homing" -> homing.tick(heart, member.attack, selectedTarget, targeting);
                     case VirtualModule.SENSOR_MINE -> {
                         if (!member.mineAttempted && (!targeting || selectedTarget != null || !MineSpread.targetsFeet(member.attack))) {
@@ -247,7 +250,7 @@ public final class ModuleSummonedWeapon {
         HeartBlockEntity sightSource = m.value("lineOfSight") == 1 ? heart : null;
         if(targeting)targets.prepare((ServerLevel)heart.getLevel(),heart.creatureId(),(int)m.value("target"),points,targetRange,heart.getLevel().getGameTime());
         var dust=new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.25F,1,.5F),1);var aimDust=new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.3F,.65F,1),1);var frames=new ArrayList<Frame>(points.size());double half=m.value("displaySize")/2;int detail=points.size()>8?2:8,rays=points.size()>8?4:12;
-        for(var point:points){var aim=direction;var target=targeting?targets.point(targets.select(null,point,targetRange,true,sightSource)):null;if(target!=null&&target.distanceToSqr(point)>1e-9)aim=turn(direction,target.subtract(point),m.value("summonTurnSpeed"));var frame=frame(m,point,aim);
+        for(var point:points){var aim=direction;var target=targeting?targets.point(targets.select(null,point,targetRange,true,sightSource,m)):null;if(target!=null&&target.distanceToSqr(point)>1e-9)aim=turn(direction,target.subtract(point),m.value("summonTurnSpeed"));var frame=frame(m,point,aim);
             frames.add(frame);
             for(int axis=0;axis<3;axis++)for(int i=0;i<=detail;i++){var v=new org.joml.Vector3d();v.setComponent(axis,-half+2*half*i/detail);frame.visual.transform(v);var p=point.add(v.x,v.y,v.z);((ServerLevel)player.level()).sendParticles(player,dust,true,p.x,p.y,p.z,1,0,0,0,0);}
             for(int i=0;i<=rays;i++){var p=frame.muzzle.add(frame.direction.scale(3.*i/rays));((ServerLevel)player.level()).sendParticles(player,aimDust,true,p.x,p.y,p.z,1,0,0,0,0);}

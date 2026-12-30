@@ -39,16 +39,20 @@ public final class FlightAudioClient {
         Vec3 point;
         int missing;
         boolean passed;
+        double traveled;
         Track(FlightPacket p, ProjectileAudio mix) {
             this.mix=mix;
             point=p.point();
             step=p.step();
+            // Ignore flyby layers sent for linear slashes by older servers.
+            passed=p.source()<0;
             // The next client tick is the first playback sample, including one-tick rows.
             start=tick+1-p.age();
         }
         void move(Vec3 next) {
             if (!passed && !mix.flyby().isEmpty()) {
-                Vec3 hit=mix.pass(point,next,ear);
+                Vec3 hit=mix.pass(point,next,ear,traveled);
+                if (traveled < ProjectileAudio.MIN_FLYBY_TRAVEL) traveled+=point.distanceTo(next);
                 if (hit!=null) {
                     passed=true;
                     for (var r:mix.flyby()) {

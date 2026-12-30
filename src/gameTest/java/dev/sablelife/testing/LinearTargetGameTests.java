@@ -217,7 +217,7 @@ public final class LinearTargetGameTests {
             var destination = command.current(level, CommandTarget.LINEAR_MOVEMENT);
             h.assertTrue(destination != null && destination.destination().equals(ground.above())
                             && destination.enabledModulesMask() == CommandTarget.ALL_MODULES
-                            && command.current(level, CommandTarget.WEAPON_TARGETING) == null,
+                            && command.current(level, CommandTarget.WEAPON_TARGETING) == entityOrder,
                     "A right-click destination leaked into weapon targeting");
             pig.discard();
             h.succeed();
@@ -436,6 +436,7 @@ public final class LinearTargetGameTests {
             var navigation = new TargetNavigation();
 
             movement.edit("moveAim", 1, "");
+            order.clear();
             order.entity(pig, expires, mask);
             navigation.tick(level, heart, alignment, new HashMap<>());
             var entityFacing = new ModuleAutoFacing();

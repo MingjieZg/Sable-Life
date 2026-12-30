@@ -1,9 +1,12 @@
 package dev.sablelife.module;
 
 import java.util.List;
+import dev.sablelife.heart.CoreRelations;
 
 /** Shared defaults and limits for current virtual modules. Scale converts ticks to UI seconds. */
 public final class ModuleFields {
+    // Reserved to keep later saved effects and their network IDs stable.
+    public static final int RETIRED_PATTERN = 14;
     public static final int MAX_ATTACK_REACH = 256;
     public static final int MOVE_TARGET_DISTANCE_MAX = 128;
     public static final String STEP_EXTRA = "stepExtra";
@@ -20,6 +23,8 @@ public final class ModuleFields {
     private static final Field LEGACY_ARMOR_WHOLE_BODY = c("armorWholeBody", "off", "on");
     public static final String INTERACTION_USE_ITEM = "interactionUseItem";
     public static final String INTERACTION_ITEM = "interactionItem";
+    public static final String SENSOR_TYPE = "sensorTypePriority";
+    public static final String SENSOR_PRIORITY = "sensorPriority";
     public static final String SENSOR_OUTPUT_MODE = "sensorOutputMode";
     public static final String SENSOR_DISTANCE_MIN = "sensorDistanceMin";
     public static final String SENSOR_DISTANCE_MAX = "sensorDistanceMax";
@@ -54,6 +59,12 @@ public final class ModuleFields {
     public static final int ARENA_ANNOUNCEMENT_LENGTH = 256;
     public static final int ARENA_BATTLE_MIN_TICKS = 100;
     public static final int ARENA_BATTLE_MAX_TICKS = 72000;
+    private static final class PierceFields {
+        static final Field ENABLED=c("pierceEnabled","off","on");
+        static final Field COUNT=n("pierceCount",1,16,3);
+        static final Field RETENTION=n("pierceRetention",0,100,100);
+    }
+
     public static boolean mineFieldVisible(VirtualModule module, String key) {
         int spread = (int) module.value("mineSpread");
         boolean insideRing = spread == 3 && module.value(MINE_RING_FILL) == 1;
@@ -104,7 +115,19 @@ public final class ModuleFields {
             return choices.get(Math.clamp(value - (int) min, 0, choices.size() - 1));
         }
     }
-    private static List<Field> impactVisualFields(List<Field> base){var result=new java.util.ArrayList<>(base);result.addAll(List.of(c("impactVisual","impact_default","impact_custom"),c("impactParticles","particles"),c("impactSpreadMode","impact_follow","impact_independent"),n("impactSpreadRadius",0,32,2),n("impactCount",1,128,24)));return List.copyOf(result);}
+    private static List<Field> impactVisualFields(List<Field> base) {
+        var fields = new java.util.ArrayList<>(base);
+        fields.add(c("impactVisual","impact_default","impact_custom"));
+        return impactParticleFields(fields,24);
+    }
+    private static List<Field> impactParticleFields(List<Field> base,int count) {
+        var fields = new java.util.ArrayList<>(base);
+        fields.add(c("impactParticles","particles"));
+        fields.add(c("impactSpreadMode","impact_follow","impact_independent"));
+        fields.add(n("impactSpreadRadius",0,32,2));
+        fields.add(n("impactCount",1,128,count));
+        return List.copyOf(fields);
+    }
     private static List<Field> arenaWithTitles(List<Field> base) {
         var fields = new java.util.ArrayList<>(base);
         fields.add(c(ArenaBattleTitle.ENABLED_KEY, "off", "on"));
@@ -116,9 +139,24 @@ public final class ModuleFields {
     private static Field t(String key, double min, double max, double value) { return new Field(key, min, max, value, 20, List.of()); }
     private static Field c(String key, String... values) { return new Field(key, 0, values.length - 1, 0, 1, List.of(values)); }
     private static Field defaultOn(String key) { return new Field(key, 0, 1, 1, 1, List.of("off", "on")); }
+    private static Field orbColor(String key,int initial) {
+        return new Field(key,0,6,initial,1,List.of("strike_red","strike_orange","strike_blue",
+                "strike_purple","strike_green","strike_white","strike_yellow"));
+    }
     private static Field target(int initial) { return new Field("target",0,ModuleTargets.CHOICES.size()-1,initial,1,ModuleTargets.CHOICES); }
     private static Field ownerTarget(int initial){return new Field("target",0,4,initial,1,ModuleTargets.OWNER_CHOICES);}
     private static Field direction() { return c("direction", "marked", "down", "up", "north", "south", "west", "east"); }
+    private static List<Field> orbExplosion(List<Field> base) {
+        var fields = new java.util.ArrayList<>(explosive(base,true));
+        fields.add(c("blastStyle","orb_particles","orb_energy","orb_wave","orb_implode","orb_nova","orb_particle_burst"));
+        fields.add(n("blastParticleCount",1,128,96));
+        fields.add(c("blastTint","orb_inherit","orb_custom"));
+        fields.add(orbColor("blastColor",1));
+        fields.add(n("blastVisualRadius",0,64,0));
+        fields.add(t("blastDuration",2,100,20));
+        return fields;
+    }
+
     private static List<Field> explosive(List<Field> fields, boolean enabled) {
         var result = new java.util.ArrayList<>(fields);
         result.add(new Field("explode", 0, 1, enabled ? 1 : 0, 1, List.of("off", "on")));
@@ -158,12 +196,12 @@ public final class ModuleFields {
             return CACHE.computeIfAbsent(type, ignored -> addon.options().stream()
                     .map(option -> n("addon_" + option.key(), option.minimum(), option.maximum(), option.initial())).toList());
         }
-        return VirtualModule.TYPES.contains(type) ? CACHE.computeIfAbsent(type, ModuleFields::buildForType) : List.of();
+        return VirtualModule.TYPES.contains(type) ? CACHE.computeIfAbsent(type, ModuleFields::withTargetPriority) : List.of();
     }
     private static final java.util.Map<String,List<Field>> CACHE = new java.util.concurrent.ConcurrentHashMap<>();
     private static String attackSightAfter(String type) {
         return switch (type) {
-            case "mortar", "homing", "arrow", "gun", "slash", "summoned_weapon" -> "targetRange";
+            case "energy_orb", "mortar", "homing", "arrow", "gun", "slash", "summoned_weapon" -> "targetRange";
             case "laser" -> "beamLength";
             case "ground_strike" -> "strikeRange";
             case "quake" -> "quakeDetectRange";
@@ -196,6 +234,57 @@ public final class ModuleFields {
     private static Field variant(String key, String ids) {
         return c(key, java.util.Arrays.stream(("default "+ids).split(" "))
                 .map(id -> "variant_"+id).toArray(String[]::new));
+    }
+
+    public static Field sensorPriorityField() {
+        var choices = new java.util.ArrayList<>(targetPriorityField().choices());
+        choices.add("sensor_random");
+        return c(SENSOR_PRIORITY, choices.toArray(String[]::new));
+    }
+
+    public static Field targetPriorityField() {
+        return c(SENSOR_PRIORITY, "sensor_core", "sensor_nearest", "sensor_high_hp", "sensor_low_hp", "sensor_high_pct", "sensor_low_pct",
+                        "sensor_high_max_hp", "sensor_low_max_hp");
+    }
+
+    public static boolean selfTargeting(VirtualModule m) {
+        return switch (m.type()) {
+            case "move_set" -> !ModuleMoveSet.ignoresTarget(m) && m.value("facingSource") == 0;
+            case VirtualModule.MOB_MODEL -> m.value("modelTrack") == 1 && m.value("facingSource") == 0;
+            case VirtualModule.ALTITUDE -> m.value("altMode") == 1 && m.value("facingSource") == 0;
+            case "auto_facing", "navigation", "relative_follow", "target_state_sensor" -> m.value("facingSource") == 0;
+            case "linear_movement" -> m.value("moveAim") == 1;
+            case "arrow", "gun", "slash" -> m.value("shotAim") == 1;
+            case "energy_orb" -> m.value("orbAim") == 0;
+            case "laser" -> m.value("laserAim") == 1;
+            case "mortar" -> m.value("aimMode") == 1;
+            case "quake" -> m.value("quakeOrigin") == 1;
+            case "ground_strike" -> m.value("strikeMode") == 2;
+            case "summoned_weapon" -> m.value("summonAim") == 1;
+            case VirtualModule.SENSOR_MINE -> MineSpread.targetsFeet(m);
+            case "sphere_blast", "pull", "freeze", "pulse" -> TargetCastOrigin.targeted(m);
+            default -> true;
+        };
+    }
+
+    private static List<Field> withTargetPriority(String type) {
+        var fields = buildForType(type);
+        String after = switch (type) {
+            case "move_set" -> "facingSource";
+            case "grab" -> "grabTarget";
+            case "freeze" -> "freezeTarget";
+            case "auto_facing", "navigation", "relative_follow", "target_state_sensor", "linear_movement",
+                    VirtualModule.ALTITUDE, VirtualModule.MOB_MODEL, VirtualModule.SENSOR_MINE,
+                    "arrow", "gun", "slash", "laser", "energy_orb", "homing", "mortar", "ground_strike", "quake",
+                    "sphere_blast", "pull", "pulse", "summoned_weapon" -> "target";
+            default -> null;
+        };
+        if (after == null) return fields;
+        var result = new java.util.ArrayList<>(fields);
+        int index = 0;
+        while (index < fields.size() && !fields.get(index).key().equals(after)) index++;
+        result.add(Math.min(index + 1, fields.size()), targetPriorityField());
+        return List.copyOf(result);
     }
 
     private static List<Field> buildForType(String type) {
@@ -334,9 +423,9 @@ public final class ModuleFields {
                     "displayRotX", "displayRotY", "displayRotZ");
             case "surface_field" -> List.of("fieldRelease","target","fieldShape","fieldRadius","fieldLength","fieldWidth","fieldAngle","fieldPlacement","fieldDuration","damage","hitInterval","fieldBurn","burn","particles","density","effects","fieldBlast","fieldBlastDelay","blastDamage","blastBlocks","fieldBlastParticles","blastSound");
             case "flame" -> List.of("direction", "shotHorizontal", "shotVertical", "range", "damage", "flameDirectHit", "interval", "flameSpeed", "particles", "effects", "flameShape", "flameFanAngle", "width", "burn", "fireSound");
-            case "arrow" -> List.of("shotAim","target","targetMultiple","targetRange","startDistance", "projectile", "projectileRotationX", "projectileRotationY", "projectileRotationZ", "arrowFaceCamera", "particles", "direction", "shotHorizontal", "shotVertical", "damage", "interval", "speed", "arrows", "projectileSize", "arrowHitbox", "arrowResidue", "endRadius", "explode", "blastDamage", "blastRadius", "blastBlocks", "effects", "fireSound", "arrowLandSound");
-            case "gun" -> List.of("shotAim","target","targetMultiple","targetRange","startDistance", "projectile", "projectileRotationX", "projectileRotationY", "projectileRotationZ", "particles", "direction", "shotHorizontal", "shotVertical", "damage", "interval", "speed", "range", "arrows", "bulletHitbox", "endRadius", "explode", "blastDamage", "blastRadius", "blastBlocks", "effects", "fireSound");
-            case "homing" -> List.of("projectile", "projectileHitbox", "homingCount", "homingOffset", "homingHeight", "homingFan", "homingPlane", "homingRotation", "homingVerticalRotation", "direction", "homingDeploy", "chargeTime", "target", "targetMultiple", "targetRange", "lineOfSight", "homingMode", "homingTracking", "speed", "homingLife", "damage", "explode", "blastDamage", "blastRadius", "blastBlocks", "blastSound", "interval", "particles", "effects", "chargeSound", "fireSound", "impactSound");
+            case "arrow" -> List.of("shotAim","target","targetMultiple","targetRange","startDistance", "projectile", "projectileRotationX", "projectileRotationY", "projectileRotationZ", "arrowFaceCamera", "particles", "direction", "shotHorizontal", "shotVertical", "damage", "pierceEnabled", "pierceCount", "pierceRetention", "interval", "speed", "arrows", "projectileSize", "arrowHitbox", "arrowResidue", "endRadius", "explode", "blastDamage", "blastRadius", "blastBlocks", "effects", "fireSound", "arrowLandSound");
+            case "gun" -> List.of("shotAim","target","targetMultiple","targetRange","startDistance", "projectile", "projectileRotationX", "projectileRotationY", "projectileRotationZ", "particles", "direction", "shotHorizontal", "shotVertical", "damage", "pierceEnabled", "pierceCount", "pierceRetention", "interval", "speed", "range", "arrows", "bulletHitbox", "endRadius", "explode", "blastDamage", "blastRadius", "blastBlocks", "effects", "fireSound");
+            case "homing" -> List.of("projectile", "projectileHitbox", "homingCount", "homingOffset", "homingHeight", "homingFan", "homingPlane", "homingRotation", "homingVerticalRotation", "direction", "homingDeploy", "chargeTime", "target", "targetMultiple", "targetRange", "lineOfSight", "homingMode", "homingTracking", "speed", "homingLife", "homingIntercept", "damage", "explode", "blastDamage", "blastRadius", "blastBlocks", "blastSound", "interval", "particles", "effects", "chargeSound", "fireSound", "impactSound");
             case "mortar" -> List.of("startDistance", "projectile", "projectileRotationX", "projectileRotationY", "projectileRotationZ", "particles", "projectileHitbox", "damage", "aimMode", "target", "targetMultiple", "targetRange", "lineOfSight", "interval", "speed", "launchAngle", "direction", "explode", "blastDamage", "blastRadius", "mortarWarningColor", "impactVisual","impactParticles","impactSpreadMode","impactSpreadRadius","impactCount", "blastBlocks", "effects", "fireSound");
             case "grab" -> List.of("grabTarget","grabRadius","grabWarning","grabDuration","startDistance","grabOffsetX","grabOffsetY","interval","particles","warningSound","grabSound");
             case "freeze" -> List.of("freezeTarget","releasePosition","targetMultiple","castTargetRange","direction","startDistance","fieldShape","freezeRadius","fieldLength","fieldWidth","freezeHeight","fieldAngle","fieldPlacement","freezeWarning","freezeDuration","interval","particles","warningSound","freezeSound");
@@ -348,7 +437,7 @@ public final class ModuleFields {
                     "particleExpandLength", "particleExpandWidth", "particleExpandHeight", "startDistance", "direction", "particleRadius", "particleRingHeight", "particleLength", "particleDistribution", "particleFill", "particleLineMode", "particlePropagation", "particleSpeed", "particleSpin",
                     "particleStartSize","particleEndSize","particleAccel","particleGravity","particleNoise",
                     "particleAngleX","particleAngleY","particleAngleZ","interval", "density", "trail", "motionOnly", "drift");
-            case "sensor" -> List.of("radius", "innerRadius", "frontWidth", "target", "priorityOnly", "shape", "lineOfSight", "direction",
+            case "sensor" -> List.of("radius", "innerRadius", "frontWidth", "target", SENSOR_TYPE, SENSOR_PRIORITY, CoreRelations.RANDOM_TICKS, "priorityOnly", "shape", "lineOfSight", "direction",
                     SENSOR_OUTPUT_MODE, SENSOR_DISTANCE_MIN, SENSOR_DISTANCE_MAX, "sensorChannel", "sensorPower", "sensorInvert", "redstoneFrequency");
             case "sound" -> List.of("approach", "hurt", "radius", "volume", "pitch", "cooldown", "ambient", "ambientMin", "ambientMax");
             case "trigger_sound" -> List.of("triggerSound", "soundMode", "volume", "pitch", "cooldown", "interval", "contactMode", "contactSound", "contactDirection", "contactDistance", "contactCooldown");
@@ -379,12 +468,10 @@ public final class ModuleFields {
             if(!withStart.contains("startDistance"))withStart.add(Math.min(3, withStart.size()), "startDistance");
             order = List.copyOf(withStart);
         }
-        if (List.of("arrow", "gun", "mortar", "homing", "slash").contains(type)) {
+        if (List.of("arrow", "gun", "mortar", "homing").contains(type)) {
             var audioOrder = new java.util.ArrayList<>(order);
-            if (!type.equals("slash")) {
-                fields.add(c("flightSound","library"));
-                audioOrder.add("flightSound");
-            }
+            fields.add(c("flightSound","library"));
+            audioOrder.add("flightSound");
             audioOrder.addAll(List.of("flybySound","flybyDistance","flybySpeed"));
             order = List.copyOf(audioOrder);
             fields.add(c("flybySound","library"));
@@ -452,7 +539,7 @@ public final class ModuleFields {
         for (var f : arranged) {
             result.add(f);
             if(ModuleColors.color(type,f.key()))result.addAll(ModuleColors.fields(f.key(),ModuleColors.preset(type,(int)f.initial())));
-            if (List.of("warningSound", "chargeSound", "fallSound", "quakeSound").contains(f.key()) || type.equals("homing") && List.of("fireSound", "impactSound", "blastSound").contains(f.key())) {
+            if (List.of("warningSound", "chargeSound", "fallSound", "quakeSound").contains(f.key()) || (type.equals("homing") || type.equals("energy_orb")) && List.of("fireSound", "impactSound", "blastSound").contains(f.key())) {
                 result.add(n(f.key() + "Volume", 0, 4, 1)); result.add(n(f.key() + "Radius", 1, 256, 32));
             }
         }
@@ -534,21 +621,25 @@ public final class ModuleFields {
         case "surface_field" -> List.of(c("fieldRelease","field_impact"),target(2),c("fieldShape","field_circle","field_rectangle"),n("fieldRadius",.25,16,4),n("fieldLength",.25,32,8),n("fieldWidth",.25,32,2),n("fieldAngle",-180,180,0),c("fieldPlacement","field_centered","field_ahead"),t("fieldDuration",1,12000,160),n("damage",0,1000,3),t("hitInterval",1,12000,20),c("fieldBurn","off","on"),n("burn",0,30,3),c("particles","particles"),n("density",0,128,24),
                 c("fieldBlast","off","on"),t("fieldBlastDelay",0,12000,20),n("blastDamage",0,1000,20),c("blastBlocks","off","on"),c("fieldBlastParticles","particles"),c("blastSound","library"));
         case "health_adjustment" -> List.of(n("healthAmount",-1000000,1000000,10),c("healthUnits","health_hp","health_percent"),c("healthMode","health_once","health_periodic"),t("healthInterval",1,12000,20),c("healthLethal","off","on"));
-        case "visual_shockwave" -> List.of(c("filterEnabled","off","on"),new Field("filterColor",0,6,3,1,List.of("strike_red","strike_orange","strike_blue","strike_purple","strike_green","strike_white","strike_yellow")),n("filterStrength",0,1,.25),t("filterFadeIn",0,200,4),t("filterFadeOut",0,200,8),new Field("shockWaveEnabled",0,1,1,1,List.of("off","on")),c("shockPattern","shock_ring","shock_radial","visual_gather","visual_mechanical","visual_shield","visual_jet","visual_fissures","visual_echo","visual_symbols","visual_deployable_shield","visual_sprite","visual_heat","visual_flare","visual_vortex","visual_lines","visual_diamond","visual_barrier","visual_afterimage","visual_arc","visual_beam","visual_dome"),new Field("visualColor",0,6,2,1,List.of("strike_red","strike_orange","strike_blue","strike_purple","strike_green","strike_white","strike_yellow")),
+        case "visual_shockwave" -> List.of(c("filterEnabled","off","on"),new Field("filterColor",0,6,3,1,List.of("strike_red","strike_orange","strike_blue","strike_purple","strike_green","strike_white","strike_yellow")),n("filterStrength",0,1,.25),t("filterFadeIn",0,200,4),t("filterFadeOut",0,200,8),new Field("shockWaveEnabled",0,1,1,1,List.of("off","on")),c("shockPattern","shock_ring","shock_radial","visual_gather","visual_mechanical","visual_shield","visual_jet","visual_fissures","visual_echo","visual_symbols","visual_deployable_shield","visual_sprite","visual_heat","visual_flare","visual_vortex","off","visual_diamond","visual_barrier","visual_afterimage","visual_arc","visual_beam","visual_dome"),new Field("visualColor",0,6,2,1,List.of("strike_red","strike_orange","strike_blue","strike_purple","strike_green","strike_white","strike_yellow")),
                 c("spriteTexture","sprite_dot","sprite_ring","sprite_star","sprite_bolt","sprite_custom"),
                 n("spriteSize",.05,8,SpriteVisual.DEFAULT_SIZE),n("spriteHeight",.05,8,SpriteVisual.DEFAULT_SIZE),
                 n("spriteId",0,0,0),c("spriteFacing","sprite_face","sprite_camera"),n("spriteOpacity",0,1,1),
                 new Field("spriteBright",0,1,1,1,List.of("off","on")),
                 n("spriteX",-8,8,0),n("spriteY",-8,8,0),n("spriteZ",-8,8,0),n("spriteRoll",-180,180,0),
                 c("spriteAnimation","sprite_static","sprite_loop"),t("spritePeriod",1,200,3),
+                defaultOn("shieldGlow"), c("shieldLayout","shield_grid","shield_round"),
+                n("shieldWidth",1,64,4),n("shieldHeight",1,64,4),n("shieldCell",.1,4,.5),
+                c("shieldExpansion","shield_radial","shield_horizontal","shield_vertical","shield_bottom"),
                 n("heatWidth",.1,32,1.68),n("heatHeight",.1,32,2),n("heatDepth",.1,32,1.68),
+                n("sphereRadius",.1,32,2),n("sphereArc",5,360,180),n("sphereCell",.1,4,.5),
                 n("visualSize",.1,32,2),t("visualTime",1,1200,30),n("visualSpeed",.1,8,1),n("visualStart",0,128,.05),c("visualPlacement","visual_follow","visual_world"),c("visualTrailScope","trail_whole","trail_mark"),c("visualSymbol","symbol_exclamation","symbol_question","symbol_double_exclamation","symbol_question_exclamation","symbol_plus","symbol_ellipsis"),n("shockRadialStrength",0,1,.35),t("shockRadialTime",1,200,12),n("shockRadialClear",0,50,8),new Field("shockShakeEnabled",0,1,1,1,List.of("off","on")),new Field("shockZoomEnabled",0,1,1,1,List.of("off","on")),c("shockContact","off","on"),c("contactDirection","down","up","north","south","west","east"),n("contactDistance",.05,4,.25),t("contactCooldown",1,200,6),n("shockRadius",.5,128,18),c("shockReverse","off","on"),t("shockExpansion",1,200,9),n("shockWidth",.1,16,1.5),n("shockDistortion",0,1,.35),n("shockBlur",0,1,.25),n("shockShake",0,1,.15),n("shockShakeFrequency",.1,2,1),t("shockShakeTime",1,200,8),n("shockZoom",-100,30,4),t("shockZoomTime",1,200,10),n("shockRange",1,256,64),c("shockMode","shock_once","shock_repeat"),t("shockInterval",1,12000,40));
         case "hover_anchor" -> List.of(new Field("hoverX",0,1,1,1,List.of("off","on")),new Field("hoverY",0,1,1,1,List.of("off","on")),new Field("hoverZ",0,1,1,1,List.of("off","on")),c("hoverYaw","off","on"),c("hoverPitch","off","on"),c("hoverRoll","off","on"),c("hoverMode","hover_hard","hover_elastic"),n("hoverStrength",0,1000,20),n("hoverDamping",0,100,0),n("hoverOffset",0,16,2),n("hoverAngle",0,90,0));
         case "gyroscope" -> List.of(c("gyroCalibrate","gyro_record"),defaultOn("gyroPitch"),defaultOn("gyroRoll"),n("gyroTilt",0,180,20),n("gyroSpeed",.1,720,90),c("gyroReturn","gyro_level","gyro_limit"),new Field("gyroCollision",0,1,1,1,List.of("off","on")));
         case "auto_facing" -> List.of(c("facingSource","facing_self","facing_sensor","hear_point"),c("soundLink","select_sensor"),c("facingSensor","select_sensor"),ownerTarget(0),n("facingRange",1,256,64),n("facingSpeed",1,720,180),new Field("facingHorizontal",0,1,1,1,List.of("off","on")),c("facingVertical","off","on"),n("facingOffsetLeft",-64,64,0),n("facingOffsetUp",-64,64,0),c("facingCollision","off","on"),new Field("facingCreative",0,1,1,1,List.of("off","on")),c("lineOfSight","off","on"));
         case "slash" -> List.of(n("slashHorizontal",-180,180,0),n("slashVertical",-180,180,0),direction(),n("slashLength",.5,32,4),n("slashWidth",.1,8,.5),n("range",1,MAX_ATTACK_REACH,24),n("slashSpeed",1,80,16),n("slashCount",1,16,1),n("slashFan",0,180,60),n("slashRoll",-180,180,0),n("damage",0,1000,10),c("slashBlockable","off","on"),c("slashIgnite","off","on"),n("burn",0,30,3),target(2),t("interval",1,12000,40),c("slashVisual","slash_color","slash_particles"),new Field("slashColor",0,6,5,1,List.of("strike_red","strike_orange","strike_blue","strike_purple","strike_green","strike_white","strike_yellow")),c("particles","particles"),c("flightSound","library"),c("slashFlightSound","library"));
         case "sphere_blast" -> List.of(c("releasePosition","release_marked","release_target"),n("castTargetRange",1,256,32),n("sphereDistance",0,MAX_ATTACK_REACH,8),n("blastRadius",.5,16,4),target(2),n("damage",0,1000,20),t("chargeTime",0,1200,40),n("sphereChargeSpeed",.1,20,2),t("interval",1,12000,100),direction(),c("blastBlocks","off","on"),c("sphereChargeParticles","particles"),c("sphereBlastParticles","particles"),c("chargeSound","library"),c("blastSound","library"));
-        case "linear_movement" -> List.of(c("linearMode","move_teleport","move_travel"),c("moveAim","move_fixed","move_target","move_world","hear_point"),c("soundLink","select_sensor"),ownerTarget(0),n("moveTargetRange",1,256,64),n("moveStopDistance",0,128,2),c("moveTargetVertical","off","on"),new Field("facingCreative",0,1,1,1,List.of("off","on")),n("moveDistance",.1,128,8),n("moveHorizontal",-180,180,0),n("moveVertical",-180,180,0),direction(),t("chargeTime",0,1200,20),n("travelSpeed",.1,40,4),c("moveGravity","off","on"),c("moveStep","off","on"),n("moveStepHeight",.1,2,1),t("moveStepCooldown",4,200,6),c("moveObstruction","on","off"),c("moveForce","off","on"),t("interval",0,12000,100),
+        case "linear_movement" -> List.of(c("linearMode","move_teleport","move_travel"),c("moveAim","move_fixed","facing_self","move_world","hear_point","facing_sensor"),c("facingSensor","select_sensor"),c("soundLink","select_sensor"),ownerTarget(0),n("moveTargetRange",1,256,64),n("moveStopDistance",0,128,2),c("moveTargetVertical","off","on"),new Field("facingCreative",0,1,1,1,List.of("off","on")),n("moveDistance",.1,128,8),n("moveHorizontal",-180,180,0),n("moveVertical",-180,180,0),direction(),t("chargeTime",0,1200,20),n("travelSpeed",.1,40,4),c("scaleTravelSpeed","off","on"),c("moveGravity","off","on"),c("moveStep","off","on"),n("moveStepHeight",.1,2,1),t("moveStepCooldown",4,200,6),c("moveObstruction","on","off"),c("moveForce","off","on"),t("interval",0,12000,100),
                 c("moveChargeParticles","particles"),c("moveChargeSound","library"),n("moveChargeSoundVolume",0,4,1),n("moveChargeSoundRadius",1,256,32),
                 c("moveDepartureParticles","particles"),c("moveDepartureSound","library"),n("moveDepartureSoundVolume",0,4,1),n("moveDepartureSoundRadius",1,256,32),
                 c("moveArrivalParticles","particles"),c("moveArrivalSound","library"),n("moveArrivalSoundVolume",0,4,1),n("moveArrivalSoundRadius",1,256,32));
@@ -566,10 +657,35 @@ public final class ModuleFields {
                 t("warningTime", 5, 200, 20), n("strikeSpeed", .1, 8, 1), n("strikeHeight", 2, 64, 12),
                 c("strikeColor", "strike_red", "strike_orange", "strike_blue", "strike_purple", "strike_green", "strike_white", "strike_yellow"),
                 direction(), n("strikeStep", 1, 16, 3), t("waveDelay", 1, 100, 4)));
+        case "energy_orb" -> impactParticleFields(orbExplosion(List.of(
+                c("orbAim","orb_target","shot_straight"), c("orbPreview", "preview"), orbColor("orbColor", 2), orbColor("orbShellColor", 5),
+                orbColor("orbReturnColor", 4), c("orbCore","orb_sphere","orb_plasma","orb_dark","orb_crystal"),
+                c("orbRender","orb_3d","orb_2d"),
+                new Field("orbShell",0,5,1,1,List.of("orb_rings","off","orb_grid","orb_arcs","orb_vortex","orb_burst")),
+                n("orbSpin",0,720,90),
+                n("orbRingCount",1,6,2), n("orbRingWidth",.1,4,1), n("orbRingRadius",.8,1.5,1),
+                n("orbArcCount",1,8,3), n("orbArcWidth",.1,4,1),
+                n("orbVortexCount",1,12,3), n("orbVortexWidth",.1,4,1),
+                n("orbBurstCount",1,48,22), n("orbBurstWidth",.1,4,1), n("orbBurstLength",1,4,2),
+                n("orbGlow",0,1,0), c("orbRays","off","on"),
+                n("orbSize",.25,16,2), n("startDistance",0,128,1),
+                c("orbCharge","off","on"), t("chargeTime",1,1200,60), n("orbInitial",.1,16,.4),
+                new Field("orbFollow",0,1,1,1,List.of("orb_world","orb_marker")), c("orbInterrupt","off","on"),
+                n("orbBreakChannel",0,65535,0), c("chargeSound","library"),
+                c("orbDeflect","off","on"), c("orbMeasure","orb_hits","orb_damage"),
+                n("orbHits",1,1000,3), n("orbDamage",.1,100000,30), n("orbMargin",0,1,.15),
+                c("orbResponse","orb_return","orb_aim","orb_disperse"), n("orbMultiplier",.1,5,1.5),
+                n("orbDeflectChannel",0,65535,0), n("orbReturnChannel",0,65535,0),
+                target(0), n("targetRange",1,MAX_ATTACK_REACH,48), c("lineOfSight","off","on"),
+                n("orbTracking",0,1,0), n("speed",.05,4,.35), n("orbAccel",0,.25,0),
+                n("range",1,256,64), t("orbLife",1,1200,600), n("damage",0,1000,8), t("interval",1,12000,100), c("orbRepeat","off","on"),
+                PierceFields.ENABLED, PierceFields.COUNT, PierceFields.RETENTION,
+                c("fireSound","library"), c("impactSound","library"), c("blastSound","library"),
+                n("orbKnockback",0,4,1))),1);
         case "homing" -> explosive(List.of(c("projectile", "item"), n("projectileHitbox", .05, 2, .4), n("homingCount", 1, 32, 1),
                 n("homingOffset", .5, 32, 3), n("homingHeight", -16, 32, 2), n("homingFan", 0, 180, 120), c("homingPlane", "homing_arc", "homing_line", "homing_star", "homing_star_vertical", "homing_circle", "homing_circle_vertical", "homing_backslash", "homing_slash"), n("homingRotation", -180, 180, 0), n("homingVerticalRotation", -180, 180, 0), direction(), t("homingDeploy", 0, 200, 20),
                 t("chargeTime", 0, 1200, 40), target(0), n("targetRange", 1, MAX_ATTACK_REACH, 32), c("lineOfSight", "off", "on"),
-                c("homingMode", "homing_direct", "homing_shulker"), n("homingTracking", .01, 1, .5), n("speed", .05, 2, .3), t("homingLife", 1, 1200, 200), n("damage", 0, 1000, 6), t("interval", 1, 12000, 80),
+                c("homingMode", "homing_direct", "homing_shulker"), n("homingTracking", .01, 1, .5), n("speed", .05, 2, .3), t("homingLife", 1, 1200, 200), c("homingIntercept","off","on"), n("damage", 0, 1000, 6), t("interval", 1, 12000, 80),
                 c("particles", "particles"), c("chargeSound", "library"), c("fireSound", "library"), c("impactSound", "library"), c("blastSound", "library")), false);
         case "laser" -> List.of(c("laserAim", "fixed", "laser_auto"), n("laserTracking", .1, 1, 1), n("laserFollow", .01, 1, .1), target(0),
                 n("beamLength", 1, MAX_ATTACK_REACH, 32), c("laserBreakBlocks","off","on"),c("laserBreakMode","laser_clear_line","laser_cut_forward"),n("laserBreakSpeed",.1,128,16), n("damage", .1, 1000, 6), c(LASER_BLOCKABLE,"off","on"), t("chargeTime", 0, 1200, 40),
@@ -584,8 +700,8 @@ public final class ModuleFields {
         case VirtualModule.ENTITY_PASS_THROUGH -> List.of(c(VirtualModule.PASS_THROUGH_WHOLE_BODY, "off", "on"));
         case "melee" -> List.of(n("meleeLength",0,128,0), n("meleeWidth",0,128,0), n("meleeHeight",0,128,0), n("meleeHorizontal", -180, 180, 0), n("meleeVertical", -90, 90, 0), n("meleeHitLimit", 0, 1024, 0), c(MELEE_DISABLE_SHIELD,"off","on"), c(MELEE_SHIELD_BREAK_SOUND,"library"), c("meleeBreakBlocks","off","on"), c("meleeProtected","edit_protected"), c("meleeDebris","off","on"), c("meleeDrops","off","on"), n("damage", .1, 1000, 6), n("knockback", 0, 100, 1), new Field(MELEE_VANILLA_KNOCKBACK, 0, 1, 1, 1, List.of("off", "on")), n("burn", 0, 30, 0), t("interval", 1, 12000, 20));
         case "flame" -> List.of(n("range", 1, MAX_ATTACK_REACH, 6), n("damage", 1, 1000, 2), new Field("flameDirectHit", 0, 1, 1, 1, List.of("off", "on")), n("burn", 0, 30, 3), t("interval", 1, 100, 10), c("flameShape", "flame_cone", "flame_fan"), n("flameFanAngle", 5, 180, 60), n("width", .25, 4, .75), direction(), c("fireSound", "library"), n("flameSpeed", .1, 4, .8), c("particles","particles"));
-        case "arrow" -> explosive(List.of(c("projectile", "item"), n("projectileRotationX",-180,180,0), n("projectileRotationY",-180,180,0), n("projectileRotationZ",-180,180,0),c("arrowFaceCamera","off","on"), n("projectileSize", .1, 8, 1), n("arrowHitbox", .05, 2, .25), t("arrowResidue", 0, 12000, 200), c("fireSound", "library"), c("arrowLandSound", "library"), n("damage", 1, 1000, 5), t("interval", 2, 200, 20), n("speed", .5, 5, 2), n("arrows", 1, 9, 1), n("endRadius", 0, 8, 1), direction()), false);
-        case "gun" -> explosive(List.of(c("projectile", "item"), n("projectileRotationX",-180,180,0), n("projectileRotationY",-180,180,0), n("projectileRotationZ",-180,180,0), n("damage", 1, 1000, 5), t("interval", 1, 200, 10), n("speed", .5, 8, 4), n("arrows", 1, 9, 1), n("endRadius", 0, 8, 0), direction(), n("range", 1, 256, 64), c("fireSound", "library"), n("bulletHitbox", .05, 2, .2)), false);
+        case "arrow" -> explosive(List.of(c("projectile", "item"), n("projectileRotationX",-180,180,0), n("projectileRotationY",-180,180,0), n("projectileRotationZ",-180,180,0),c("arrowFaceCamera","off","on"), n("projectileSize", .1, 8, 1), n("arrowHitbox", .05, 2, .25), t("arrowResidue", 0, 12000, 200), c("fireSound", "library"), c("arrowLandSound", "library"), n("damage", 1, 1000, 5), PierceFields.ENABLED, PierceFields.COUNT, PierceFields.RETENTION, t("interval", 2, 200, 20), n("speed", .5, 5, 2), n("arrows", 1, 9, 1), n("endRadius", 0, 8, 1), direction()), false);
+        case "gun" -> explosive(List.of(c("projectile", "item"), n("projectileRotationX",-180,180,0), n("projectileRotationY",-180,180,0), n("projectileRotationZ",-180,180,0), n("damage", 1, 1000, 5), PierceFields.ENABLED, PierceFields.COUNT, PierceFields.RETENTION, t("interval", 1, 200, 10), n("speed", .5, 8, 4), n("arrows", 1, 9, 1), n("endRadius", 0, 8, 0), direction(), n("range", 1, 256, 64), c("fireSound", "library"), n("bulletHitbox", .05, 2, .2)), false);
         case "mortar" -> impactVisualFields(explosive(List.of(c("projectile", "item"), n("projectileRotationX",-180,180,0), n("projectileRotationY",-180,180,0), n("projectileRotationZ",-180,180,0), n("projectileHitbox", .05, 2, .15), n("damage", 0, 1000, 5), t("interval", 5, 1200, 60), n("speed", .5, 4, 2), n("launchAngle", 45, 85, 65), direction(), c("fireSound", "library"),
                 c("aimMode", "fixed", "target_position"), target(0), n("targetRange", 1, MAX_ATTACK_REACH, 64), c("lineOfSight", "off", "on"),
                 c("mortarWarningColor", "strike_red", "strike_orange", "strike_blue", "strike_purple", "strike_green", "strike_white", "strike_yellow")), true));
@@ -603,7 +719,10 @@ public final class ModuleFields {
                 n("startDistance", 0, 128, 0), direction(), n("particleRadius", .05, 32, 3), n("particleRingHeight",0,128,0), n("particleLength", .1, 128, 8),
                 c("particleDistribution", "particle_random", "particle_even"), c("particleFill", "particle_inside", "particle_surface"),
                 c("particleLineMode", "particle_line_place", "particle_line_spray"), c("particlePropagation", "particle_default", "particle_outward", "particle_inward"), n("particleSpeed", .01, 4, .25), c("particles", "particles"), t("interval", 1, 200, 2), n("density", 1, 128, 4), c("trail", "off", "on"), c("motionOnly", "off", "on"), n("drift", 0, .5, 0));
-        case "sensor" -> List.of(n("radius", 1, 256, 12), ownerTarget(0), c("priorityOnly", "off", "on"), c("lineOfSight", "on", "off"), c("shape", "ring", "front"), n("innerRadius", 0, 31, 0), n("frontWidth", .5, 16, 3), direction(),
+        case "sensor" -> List.of(n("radius", 1, 256, 12), ownerTarget(0),
+                c(SENSOR_TYPE, "sensor_core", "sensor_any_type", "sensor_players", "sensor_constructs", "sensor_mobs", "sensor_legacy_type"),
+                sensorPriorityField(), t(CoreRelations.RANDOM_TICKS, 1, CoreRelations.MAX_RANDOM_TICKS, CoreRelations.DEFAULT_RANDOM_TICKS),
+                c("priorityOnly", "off", "on"), c("lineOfSight", "on", "off"), c("shape", "ring", "front"), n("innerRadius", 0, 31, 0), n("frontWidth", .5, 16, 3), direction(),
                 c(SENSOR_OUTPUT_MODE, "sensor_fixed", "sensor_distance"), n(SENSOR_DISTANCE_MIN, 0, 256, 0), n(SENSOR_DISTANCE_MAX, 0, 256, 0),
                 n("sensorChannel",0,65535,0), n("sensorPower",1,15,15), c("sensorInvert","off","on"), c("redstoneFrequency","frequency"));
         case "sound" -> List.of(c("approach", "library"), c("hurt", "library"), n("radius", 1, 64, 16), n("volume", 0, 4, 1), n("pitch", .5, 2, 1), t("cooldown", 2, 1200, 20),

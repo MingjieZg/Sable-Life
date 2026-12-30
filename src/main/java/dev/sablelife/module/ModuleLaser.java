@@ -103,7 +103,7 @@ public final class ModuleLaser {
         java.util.function.ToDoubleFunction<LivingEntity> distance = target ->
                 ModuleTargets.attackPoint(level, heart, m, target, aim).distanceToSqr(start);
         java.util.function.Predicate<LivingEntity> eligible = target -> eligible(target, m) && distance.applyAsDouble(target) <= range * range;
-        var order = ModuleTargets.comparator(heart, distance);
+        var order = ModuleTargets.comparator(heart, m, distance);
         boolean multiple = m.value("targetMultiple") == 1;
         return ModuleTargets.attackResults(level, heart, m, bounds, eligible, order,
                 target -> canSee(level, heart, m, start, target) ? target : null, aim, multiple, remember)
