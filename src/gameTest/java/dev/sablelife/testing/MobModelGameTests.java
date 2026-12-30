@@ -6,6 +6,14 @@ import dev.sablelife.heart.HeartState;
 import dev.sablelife.module.*;
 import dev.sablelife.ownership.LoadedCoreIndex;
 import io.netty.buffer.Unpooled;
+import com.simibubi.create.AllBlocks;
+import com.simibubi.create.content.redstone.link.LinkBehaviour;
+import com.simibubi.create.content.redstone.link.RedstoneLinkBlock;
+import com.simibubi.create.content.redstone.link.RedstoneLinkBlockEntity;
+import dev.sablelife.api.core.CoreSignalApi;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RedstoneLampBlock;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -105,7 +113,7 @@ public final class MobModelGameTests {
         h.succeed();
     }
 
-    @GameTest(template="combat",batch="pilot_signal")
+    @GameTest(template="combat",batch="pilot_signal",timeoutTicks=20)
     public static void pilotDeathPulseExpires(GameTestHelper h) {
         var c = core(h);
         var m = model(c);
@@ -116,14 +124,68 @@ public final class MobModelGameTests {
         m.edit("pilotChannel",channel+1,"");
         m.edit("pilotDeath",2,"");
         m.edit("pilotBox",1,"");
+        long start = c.wireless().elapsed();
         hit(h,c,25);
+        h.assertTrue(c.modules().mobModels.hp(m)==0,"Pilot survived a lethal hit");
         h.assertTrue(c.wireless().output(channel)==0,"Pulse should start on the next tick");
-        h.runAfterDelay(2,()->{
-            h.assertTrue(c.wireless().output(channel)==15 && c.health().current()==1000,"Missing pilot death pulse");
+        // An assembled core may start ticking after the GameTest clock starts.
+        // Check every wireless tick, including both edges of the four-tick pulse.
+        h.onEachTick(() -> {
+            long tick = c.wireless().elapsed() - start;
+            h.assertTrue(c.health().current()==1000 && c.modules().mobModels.hp(m)==0,
+                    "Pilot death damaged the core or revived the pilot");
+            int expected = tick >= 1 && tick <= 4 ? 15 : 0;
+            h.assertTrue(c.wireless().output(channel)==expected,
+                    "Wrong pilot signal at wireless tick "+tick+", expected "+expected);
+            if (tick >= 8) h.succeed();
         });
-        h.runAfterDelay(8,()->{
-            h.assertTrue(c.wireless().output(channel)==0 && c.modules().mobModels.hp(m)==0,"Stuck pulse or revived pilot");
-            h.succeed();
+    }
+
+    @GameTest(template="combat",batch="pilot_external",timeoutTicks=150)
+    public static void pilotDeathLightsExternalLampOnce(GameTestHelper h) {
+        var level = h.getLevel();
+        var c = core(h);
+        var m = model(c);
+        int index = c.wireless().add();
+        var tx = c.wireless().channel(index);
+        tx.set(0,1);
+        tx.set(6,4);
+        var red = new ItemStack(Items.COPPER_INGOT);
+        var blue = new ItemStack(Items.QUARTZ);
+        tx.frequency(false,red);
+        tx.frequency(true,blue);
+        c.wireless().master(true);
+        m.edit("pilotChannel",index+1,"");
+        m.edit("pilotDeath",2,"");
+        m.edit("pilotBox",1,"");
+
+        var p = h.absolutePos(new BlockPos(4,30,7));
+        level.setBlockAndUpdate(p.below(),Blocks.IRON_BLOCK.defaultBlockState());
+        level.setBlockAndUpdate(p,AllBlocks.REDSTONE_LINK.getDefaultState()
+                .setValue(RedstoneLinkBlock.RECEIVER,true).setValue(RedstoneLinkBlock.FACING,Direction.UP));
+        var receiver = (RedstoneLinkBlockEntity)level.getBlockEntity(p);
+        receiver.loadWithComponents(new net.minecraft.nbt.CompoundTag(), level.registryAccess());
+        receiver.tick();
+        var link = receiver.getBehaviour(LinkBehaviour.TYPE);
+        link.setFrequency(true,red);
+        link.setFrequency(false,blue);
+        var lamp = p.east();
+        level.setBlockAndUpdate(lamp,Blocks.REDSTONE_LAMP.defaultBlockState());
+        var source = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("sablelife","pilot_death");
+        h.assertTrue(!CoreSignalApi.pulse(level,c.creatureId(),source,index+1,15,10),
+                "Addon pulse accepted external TX");
+        h.onEachTick(() -> {
+            long tick = h.getTick();
+            if (tick == 30) hit(h,c,25);
+            int expected = tick > 30 && tick <= 34 ? 15 : 0;
+            h.assertTrue(c.wireless().output(index)==expected && receiver.getReceivedSignal()==expected,
+                    "Wrong pilot TX or link strength at tick "+tick);
+            h.assertTrue(CoreSignalApi.read(level,c.creatureId(),index+1)==0,"External signal leaked to addon");
+            // Allow the lamp's own scheduled turn-off after the receiver goes low.
+            boolean lit = level.getBlockState(lamp).getValue(RedstoneLampBlock.LIT);
+            if (tick == 33) h.assertTrue(lit,"External pilot pulse never lit the lamp");
+            if (tick < 30 || tick >= 42) h.assertTrue(!lit,"Unexpected lamp power at tick "+tick);
+            if (tick == 125) h.succeed();
         });
     }
 

@@ -2202,7 +2202,7 @@
   "dashboard.sablelife.property_help.pilotHealth": "每次激活生命核心时该驾驶员的初始生命值。",
   "dashboard.sablelife.property_help.pilotMultiplier": "只影响驾驶员受到的伤害。设为 2 时受到双倍伤害。",
   "dashboard.sablelife.property_help.pilotDeath": "选择生命核心死亡时，即使核心满血也会进入死亡流程。",
-  "dashboard.sablelife.property_help.pilotChannel": "选择已有内部频道。驾驶员死亡时输出 4 刻强度为 15 的脉冲。0 为关闭。",
+  "dashboard.sablelife.property_help.pilotChannel": "选择「序列控制／内部」或「序列控制／外部发射」频道。外部发送需设置红蓝频率。驾驶员死亡时输出一次强度 15 的脉冲，持续 4 刻。填 0 关闭。",
   "manual.sablelife.mob_model.brief_usage": "标记方块。选择生物及变种、史蒂夫、Alex、玩家名或资源包皮肤，调整位置、旋转和缩放后预览。部分模型不支持坐姿或转头。生命核心可单独调整驾驶员受击框，开启「显示驾驶员血条」后，64 格内可见其独立血量。驾驶员实际扣血才播放受击音效。",
   "manual.sablelife.mob_model.brief_example": "例如，驾驶员设为 20 HP，死亡行为选驾驶员阵亡时核心死亡。使用资源包时选宽臂或细臂，填 crew:pilot，对应 assets/crew/textures/sablelife/skins/pilot.png（64×64，≤64 KiB）。按 F3 + T 重载。",
   "manual.sablelife.mob_model.brief_troubleshooting": "部件脱落或区块卸载时，模型和受击框会消失，标记和驾驶员血量保留。脱落部件仍按核心设置处理。标记方块被破坏后需重新标记。以上情况均不触发驾驶员死亡。模型不显示时，检查生物 ID、所需模组和触发条件。每个核心最多显示 16 个模型，已有实体受击框优先占用名额。",

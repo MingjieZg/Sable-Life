@@ -71,6 +71,8 @@ public final class HeartWireless {
     private final dev.sablelife.module.ProgramSignals programSources = new dev.sablelife.module.ProgramSignals();
     private java.util.Map<Integer, Integer> programOutputs = java.util.Map.of();
     private @Nullable AddonWirelessSignals addonSignals;
+    // Reuse the pulse clock, keeping built-in outputs separate from internal-only addon signals.
+    private @Nullable AddonWirelessSignals modulePulses;
     public record ModuleOutput(net.minecraft.world.item.ItemStack red, net.minecraft.world.item.ItemStack blue, int power) {}
     private final java.util.Map<java.util.UUID,Transmitter> moduleTransmitters=new java.util.HashMap<>();
     private static final class Latch { int held; boolean armed=true;
@@ -84,6 +86,7 @@ public final class HeartWireless {
         if (channel.programmed()) {
             if (!channel.configured()) return 0;
             int power = programOutputs.getOrDefault(index, 0);
+            if (modulePulses != null) power = Math.max(power, modulePulses.strength(index));
             return addonSignals != null && channel.value(6) == INTERNAL_PROGRAM_MODE
                     ? Math.max(power, addonSignals.strength(index)) : power;
         }
@@ -106,6 +109,17 @@ public final class HeartWireless {
 
     public int addonInternalStrength(int channel) {
         return addonInternalChannel(channel) ? powerAt(channel - 1, Math.max(0, elapsed - 1)) : 0;
+    }
+
+    /** Built-in events may drive either configured sequence mode. Channel numbers start at one. */
+    public boolean queueModulePulse(ResourceLocation source, int channel, int strength, int ticks) {
+        if (source == null || strength < 1 || strength > 15 || ticks < 1 || ticks > CoreSignalApi.MAX_PULSE_TICKS
+                || channel < 1 || channel > channels.size() || !addonAccess()) return false;
+        var target = channels.get(channel - 1);
+        if (!target.programmed() || !target.configured()) return false;
+        if (modulePulses == null) modulePulses = new AddonWirelessSignals();
+        modulePulses.pulse(source, channel - 1, strength, ticks);
+        return true;
     }
 
     public boolean queueAddonPulse(ResourceLocation source, int channel, int strength, int ticks) {
@@ -308,6 +322,10 @@ public final class HeartWireless {
         if (!heart.operational() || heart.isRemoved()) { stop(); return; }
         if (lastTick == level.getGameTime()) return;
         lastTick = level.getGameTime();
+        if (modulePulses != null) {
+            modulePulses.tick();
+            if (modulePulses.empty()) modulePulses = null;
+        }
         if (addonSignals != null) {
             addonSignals.tick();
             if (addonSignals.empty()) addonSignals = null;
@@ -354,6 +372,10 @@ public final class HeartWireless {
         configuredChannels = null;
         latchChannels = null;
         latches.remove(index);
+        if (modulePulses != null) {
+            modulePulses.removeChannel(index);
+            if (modulePulses.empty()) modulePulses = null;
+        }
         if (addonSignals != null && !addonChannel(channel)) {
             addonSignals.removeChannel(index);
             if (addonSignals.empty()) addonSignals = null;
@@ -390,6 +412,7 @@ public final class HeartWireless {
     public void stop() {
         overrideOutputUntil = Long.MIN_VALUE;
         addonSignals = null;
+        modulePulses = null;
         latches.clear();
         contributionSources.clear();programSources.clear();
         programOutputs = java.util.Map.of();

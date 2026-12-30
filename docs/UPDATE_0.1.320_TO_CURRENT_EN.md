@@ -4,6 +4,8 @@
 
 [Highlights since 0.1.518](releases/0.1.614_EN.md)
 
+- Pilot death now sends a single 4-tick pulse at strength 15 to either sequence mode. Set a red/blue frequency for external TX.
+
 - Afterimage animation speed now defaults to 0.3. Wireless channel rows now have consistent heights and spacing. The number of rows per page scales with UI density.
 - Selected creatures in the Command Wand fleet list have a green button background and retain their checkmark.
 - Aligned list entries with editing controls in the command editor, sound timeline and wireless channel settings. Adjusted button alignment in Move Set, the sprite picker and the manual.

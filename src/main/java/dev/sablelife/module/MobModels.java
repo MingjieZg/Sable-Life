@@ -127,7 +127,7 @@ public final class MobModels {
             nextSync = 0;
             if (m.value("pilotDeath") == 1) core.pilotDeath(source);
             else if (m.value("pilotDeath") == 2)
-                core.wireless().queueAddonPulse(PULSE, (int)m.value("pilotChannel"), 15, 4);
+                core.wireless().queueModulePulse(PULSE, (int)m.value("pilotChannel"), 15, 4);
         }
         return before - after;
     }
