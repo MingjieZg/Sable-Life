@@ -1,8 +1,12 @@
 # Blueprint features and Sable Photomancy
 
+[简体中文](PHOTOMANCY_COMPATIBILITY_ZH.md) · [Documentation](README.md) · 0.1.614
+
 Starting with Sable Life **0.1.314**, Arena automatic respawn accepts Sable Photomancy **1.0.1 or newer** when its required blueprint interfaces remain compatible. **1.0.1** is the compilation and native-test baseline, not an exact runtime version gate.
 
 Photomancy is optional for the mod, but required for Blueprint Spawner placement, natural blueprint spawning, recording Arena respawn templates and rebuilding structures after death. Other Sable Life modules remain available without these features. Arena template recording still requires a creative operator.
+
+For automatic presets, conflicts and world-specific counts, see [Wild encounters](WILD_ENCOUNTERS.md). Check the server log for compatibility errors before changing spawn limits.
 
 ## What is checked
 

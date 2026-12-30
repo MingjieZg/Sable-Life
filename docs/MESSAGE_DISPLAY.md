@@ -1,8 +1,8 @@
 # Message Display
 
-Edit the existing entries in `sablelife-server.toml`. Each core type has its own module switch and limits. The ordinary Heart Core keeps its existing permissions.
+Edit the existing entries in `sablelife-server.toml`. Each core has its own [module switch](MODULE_AVAILABILITY.md). The audience and cooldown limits below apply separately to Survival Heart Cores and Redstone Cores. Editing this module on an ordinary Heart Core requires Creative mode and operator permissions.
 
-在 `sablelife-server.toml` 中修改已有配置项。生存生命核心和红石核心分别设置，普通生命核心的权限保持不变。
+在 `sablelife-server.toml` 中修改已有配置项。三种核心各有独立的[模块开关](MODULE_AVAILABILITY_ZH.md)。以下接收范围与冷却限制分别适用于生存生命核心和红石核心。编辑普通生命核心的消息显示需要创造模式和管理员权限。
 
 ```toml
 [modules.survivalHeartCore]

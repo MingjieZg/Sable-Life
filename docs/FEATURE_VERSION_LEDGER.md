@@ -1,6 +1,8 @@
-# 功能累计编号
+# 功能累计编号 / Feature ledger
 
-2026-11-07 用户指定：后续编号按新增功能点累计，不按打包次数递增。
+0.1.614 本地测试包累计收录 338 项独立功能。编号用于追踪功能，同一版本重新打包、修改布局或整理文档不增加计数。各版本的具体变动见[中文更新清单](UPDATE_0.1.320_TO_CURRENT.md)。
+
+The 0.1.614 local test build covers 338 feature entries since 0.1.320. Rebuilds, layout adjustments and documentation edits keep the same count. See the [English changelog](UPDATE_0.1.320_TO_CURRENT_EN.md) for changes by version.
 
 ## 统计口径
 

@@ -1,6 +1,8 @@
 # Body combat API for addon authors
 
-This guide covers the experimental combat API on Minecraft **1.21.1 / NeoForge / Java 21**. The projectile, contact, and sphere methods date to Sable Life **0.1.313**. The melee phase methods are available in a **0.1.458-based test build**. Compile against a build that includes the methods you use and retest when upgrading.
+[简体中文](COMBAT_API_ZH.md) · [Documentation](README.md) · 0.1.614
+
+This guide covers the experimental combat API on Minecraft **1.21.1 / NeoForge / Java 21**. The projectile, contact, and sphere methods date to Sable Life **0.1.313**. The melee phase methods are available in **0.1.614**. Compile against a build that includes the methods you use and retest when upgrading.
 
 The implementation is [`dev.sablelife.api.BodyCombatApi`](../src/main/java/dev/sablelife/api/BodyCombatApi.java). Bodies are real Sable-owned blocks, not proxy living entities. The API applies damage through the Heart Core's damage handling, including its configured damage modifiers. It does not create a replacement entity hitbox.
 

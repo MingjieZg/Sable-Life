@@ -1,5 +1,7 @@
 # Creating a Sable Life module addon
 
+[简体中文](MODULE_ADDON_API_ZH.md) · [Documentation](README.md) · 0.1.614
+
 An addon is a separate NeoForge mod. Declare Sable Life as a required dependency on both sides and compile against the matching Sable Life JAR. Install the addon and Sable Life on the server and all clients. Register definitions in your mod constructor on both sides. Only the server creates and runs behavior instances.
 
 Use `dev.sablelife.api.module` for integration. The [Marker Chime example](../examples/module-addon/src/main/java/dev/sablelife/exampleaddon/ExampleModuleAddon.java) registers a function module with a numeric volume option and one marked block face. Give each module a stable `namespace:path` ID in your own namespace and supply the name, description and option translations in your own language resources.
@@ -35,7 +37,7 @@ In your NeoForge 1.21.1 project, place the Sable Life JAR in `libs/` and add it 
 
 ```groovy
 dependencies {
-    compileOnly files('libs/sablelife-neoforge-1.21.1-v0.1.404.jar')
+    compileOnly files('libs/sablelife-1.21.1-v0.1.614.jar')
 }
 ```
 
@@ -46,7 +48,7 @@ Use your own mod ID and copy the Sable Life dependency entry from the [example m
 - `ModuleDefinition` declares the module’s display category, supported core types, mark mode and numeric options. The dashboard saves and validates option values on the server. Keep IDs and option keys stable across versions.
 - `NONE` needs no mark. `POINT` uses one marked face. `AREA` uses the two corners accepted by the normal marking system. `ModuleContext` exposes the marks and their transformed world-space normals, plus the current core position.
 - `ModuleBehavior.onStart` runs when an operational core’s module first has a valid mark and an active trigger. `onTick` also runs that tick and continues while those conditions hold. `onStop` runs when the activation ends or the core runtime is cleared. The next activation uses a fresh instance. Store persistent player settings as options and keep temporary state in the behavior instance. Use the context within the callback.
-- Server administrators can disable individual IDs via `modules.disabledAddonModules` in `sablelife-server.toml`. The module picker and scheduler use the server’s decision. Addons inherit the core’s editing permissions and trigger modes, including Move Set action windows. Declare Survival support only when your behavior follows the server’s intended Energy and gameplay rules. Built-in Energy pricing applies to built-in skills.
+- Server administrators can disable individual IDs globally via `modules.disabledAddonModules` or by core via [per-core switches](MODULE_AVAILABILITY.md) in `sablelife-server.toml`. The module picker and scheduler use the server’s decision. Addons inherit the core’s editing permissions and trigger modes, including Move Set action windows. Declare Survival support only when your behavior follows the server’s intended Energy and gameplay rules. Built-in Energy pricing applies to built-in skills.
 
 ## Verify the candidate
 
@@ -152,6 +154,8 @@ Use `CoreStatusApi.read(level, creatureId)` on the server thread, or `context.co
 - `sensorTarget(level, coreId, sensorModuleId)` and `context.sensorTarget(sensorModuleId)` read a selection sampled by an existing Target Sensor in the current tick. A sensor configured for distance output, sight memory or used as a tracking source maintains this selection. The result includes its target ID, world-space aim point and visibility flag. Plain binary detection can run without retaining a target, and these calls do not start a new search.
 
 ### Search for targets
+
+This query uses the core. To configure a sensor’s separate order or a signal override in game, see [Target selection](TARGETING.md).
 
 Call `CoreTargetApi.search(level, coreId, query)` on the server thread. For example, `new CoreTargetApi.Query(24, CoreTargetApi.TargetType.ALL, 8, true)` requests up to eight eligible targets in a 24-block radius with line of sight.
 
